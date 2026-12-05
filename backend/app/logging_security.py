@@ -26,6 +26,7 @@ _KEY_PREFIX_RE = re.compile(
 _SENSITIVE_FIELDS = (
     "master_encryption_key",
     "quantloom_api_token",
+    "jwt_secret_key",
     "alpaca_api_key",
     "alpaca_api_secret",
     "finnhub_api_key",
@@ -53,6 +54,10 @@ def scrub_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
         val = str(getattr(settings, attr, "") or "").strip()
         if len(val) >= 4 and val in redacted:
             redacted = redacted.replace(val, "[REDACTED]")
+        if attr == "master_encryption_key" and "," in val:
+            for part in (p.strip() for p in val.split(",")):
+                if len(part) >= 4 and part in redacted:
+                    redacted = redacted.replace(part, "[REDACTED]")
 
     for raw in extra_secrets:
         token = str(raw or "").strip()

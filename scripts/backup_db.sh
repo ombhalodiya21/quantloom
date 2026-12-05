@@ -7,10 +7,22 @@ RETENTION_DAYS="${RETENTION_DAYS:-7}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$BACKUP_DIR"
 
+echo "[SECURITY WARNING] Database backups contain Fernet-encrypted BYOK credentials ONLY."
+echo "[SECURITY WARNING] Back up MASTER_ENCRYPTION_KEY separately in an offline password manager/KMS — backups CANNOT be decrypted without it!"
+
 if [[ -n "${DATABASE_URL:-}" && "${DATABASE_URL}" == postgresql* ]]; then
-  OUT_FILE="${BACKUP_DIR}/quantloom_pg_${STAMP}.sql.gz"
-  pg_dump "${DATABASE_URL}" | gzip > "${OUT_FILE}"
-  echo "[QuantLoom] PostgreSQL backup written to ${OUT_FILE}"
+  if ! command -v pg_dump >/dev/null 2>&1; then
+    echo "[ERROR] pg_dump is not installed on PATH; cannot back up PostgreSQL DATABASE_URL."
+    exit 1
+  fi
+  # Strip SQLAlchemy driver suffix (+asyncpg, +psycopg2, etc.) so libpq pg_dump accepts the URI
+  PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
+  PG_URL="${PG_URL/postgresql+psycopg2:\/\//postgresql://}"
+  PG_URL="${PG_URL/postgresql+psycopg:\/\//postgresql://}"
+  PG_URL="${PG_URL/postgres:\/\//postgresql://}"
+  OUT_FILE="${BACKUP_DIR}/quantloom_pg_${STAMP}.pg.dump"
+  pg_dump --format=custom --no-owner --no-acl "${PG_URL}" -f "${OUT_FILE}"
+  echo "[QuantLoom] PostgreSQL custom dump written to ${OUT_FILE}"
 else
   DB_PATH="${SQLITE_DB_PATH:-./backend/quantloom_paper.db}"
   if [[ ! -f "${DB_PATH}" ]]; then
@@ -27,6 +39,6 @@ else
   echo "[QuantLoom] SQLite hot backup written to ${RAW_COPY}.gz"
 fi
 
-# Enforce 7-day rolling retention
-find "${BACKUP_DIR}" -type f -name "quantloom_*.gz" -mtime +"${RETENTION_DAYS}" -delete
+# Enforce 7-day rolling retention across both PostgreSQL dumps and gzipped SQLite snapshots
+find "${BACKUP_DIR}" -type f \( -name "quantloom_*.gz" -o -name "quantloom_*.dump" \) -mtime +"${RETENTION_DAYS}" -delete
 echo "[QuantLoom] Retention cleanup complete (>${RETENTION_DAYS} days pruned)."

@@ -22,14 +22,17 @@ import {
   fetchPaperStrategies,
   fetchSystemTelemetry,
   fetchWorkspace,
+  flattenAllPositions,
   getQuotesWebSocketUrl,
   getStrategyLogsWebSocketUrl,
   pausePaperStrategy,
+  placeLiveOrder,
   resetKillSwitch,
   resetPaperAccount,
   resetRiskKillSwitch,
   resumePaperStrategy,
   runBacktest,
+  startLiveStrategy,
   stopPaperStrategy,
   submitPaperOrder,
   switchPaperBrokerMode,
@@ -55,6 +58,7 @@ import type {
   PaperStrategyRun,
   PositionItem,
   ProviderStatus,
+  StepUpAction,
   SystemTelemetryResponse,
 } from '@/lib/types'
 import { AiStrategistPanel } from './ai-strategist/AiStrategistPanel'
@@ -71,6 +75,7 @@ import {
   PaperPositionsTable,
 } from './paper/PaperLedgerTabs'
 import { QuickTradeTicket } from './paper/QuickTradeTicket'
+import { StepUpConfirmModal } from './StepUpConfirmModal'
 import { TelemetryStatusBar } from './TelemetryStatusBar'
 import { useTheme } from './ThemeProvider'
 import { TopNav } from './TopNav'
@@ -196,6 +201,13 @@ export function IdeWorkspace() {
   const [killSwitchEngaged, setKillSwitchEngaged] = useState(false)
   const [killSwitchBusy, setKillSwitchBusy] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [liveBrokerId, setLiveBrokerId] = useState<'binance' | 'kotak_neo'>('binance')
+  const [liveStepUp, setLiveStepUp] = useState<{
+    action: StepUpAction
+    title: string
+    description: string
+    confirmLabel: string
+  } | null>(null)
   const [wsLatencyMs, setWsLatencyMs] = useState<number | null>(null)
   const [telemetry, setTelemetry] = useState<SystemTelemetryResponse | null>(null)
   const [refreshingIp, setRefreshingIp] = useState(false)
@@ -1039,6 +1051,68 @@ export function IdeWorkspace() {
     void runBacktestWithCode(code)
   }, [code, runBacktestWithCode])
 
+  const handleLiveStepUpAuthorized = useCallback(
+    async (stepUpToken: string) => {
+      if (!liveStepUp) return
+      const nowIso = new Date().toISOString()
+      if (liveStepUp.action === 'live_strategy_start') {
+        const started = await startLiveStrategy(
+          { broker_id: liveBrokerId, symbol: activeSymbol, timeframe, code },
+          stepUpToken,
+        )
+        setLogs((prev) => [
+          {
+            id: `live-strat-${Date.now()}`,
+            timestamp: nowIso,
+            level: 'SIGNAL',
+            environment: 'live',
+            message: `Live strategy ${started.run_id} armed on ${started.broker_id.toUpperCase()} (${started.symbol} ${started.timeframe}).`,
+          },
+          ...prev,
+        ])
+      } else if (liveStepUp.action === 'live_order') {
+        const refPx = ticks[activeSymbol]?.price ?? bars[bars.length - 1]?.close ?? 100
+        const res = await placeLiveOrder(
+          liveBrokerId,
+          {
+            symbol: activeSymbol,
+            side: 'BUY',
+            order_type: 'LIMIT',
+            qty: 0.01,
+            price: Number((refPx * 0.99).toFixed(2)),
+            reference_price: refPx,
+          },
+          stepUpToken,
+        )
+        setLogs((prev) => [
+          {
+            id: `live-ord-${Date.now()}`,
+            timestamp: nowIso,
+            level: 'SIGNAL',
+            environment: 'live',
+            message: `Live order ${res.order_id} (${res.side} ${res.qty} ${res.symbol}) [${res.status}].`,
+          },
+          ...prev,
+        ])
+      } else if (liveStepUp.action === 'flatten_all') {
+        const res = await flattenAllPositions('Operator Flatten All via Step-Up Modal', stepUpToken)
+        setKillSwitchEngaged(res.halted)
+        setPositions([])
+        setLogs((prev) => [
+          {
+            id: `live-flatten-${Date.now()}`,
+            timestamp: res.timestamp || nowIso,
+            level: 'WARN',
+            environment: 'live',
+            message: `${res.message} (cancelled=${res.cancelled_orders}, flattened=${res.flattened_positions}, audit=#${res.audit_log_id})`,
+          },
+          ...prev,
+        ])
+      }
+    },
+    [activeSymbol, bars, code, liveBrokerId, liveStepUp, ticks, timeframe],
+  )
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--ql-bg)] text-[var(--ql-text)]">
       <TopNav
@@ -1144,6 +1218,72 @@ export function IdeWorkspace() {
             onCommissionPctChange={setCommissionPct}
             onRunBacktest={handleRunBacktest}
           />
+
+          {environment === 'live' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D97706]/35 bg-[#D97706]/10 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-[#D97706]/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#D97706]">
+                  LIVE STEP-UP GUARD
+                </span>
+                <select
+                  aria-label="Live broker adapter"
+                  value={liveBrokerId}
+                  onChange={(e) => setLiveBrokerId(e.target.value as 'binance' | 'kotak_neo')}
+                  className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1 font-mono text-[11px] text-[var(--ql-text)]"
+                >
+                  <option value="binance">Binance Live/Testnet</option>
+                  <option value="kotak_neo">Kotak Neo (SEBI Static IP)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={killSwitchEngaged}
+                  onClick={() =>
+                    setLiveStepUp({
+                      action: 'live_strategy_start',
+                      title: `Start Live Strategy (${liveBrokerId.toUpperCase()})`,
+                      description: `Arm AST-validated strategy from Monaco IDE on ${activeSymbol} (${timeframe}) via ${liveBrokerId}.`,
+                      confirmLabel: 'Arm Live Strategy',
+                    })
+                  }
+                  className="rounded border border-[#2563EB]/60 bg-[#2563EB]/15 px-2.5 py-1 font-medium text-[var(--ql-text)] hover:bg-[#2563EB]/25 disabled:opacity-50"
+                >
+                  Start Live Strategy
+                </button>
+                <button
+                  type="button"
+                  disabled={killSwitchEngaged}
+                  onClick={() =>
+                    setLiveStepUp({
+                      action: 'live_order',
+                      title: `Submit Guarded Live Order (${activeSymbol})`,
+                      description: `Send RiskManager-checked limit order (0.01 ${activeSymbol}) to ${liveBrokerId} using single-use step-up confirmation.`,
+                      confirmLabel: 'Place Live Order',
+                    })
+                  }
+                  className="rounded border border-[#06B6D4]/60 bg-[#06B6D4]/15 px-2.5 py-1 font-medium text-[#06B6D4] hover:bg-[#06B6D4]/25 disabled:opacity-50"
+                >
+                  Place Live Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLiveStepUp({
+                      action: 'flatten_all',
+                      title: 'Flatten All Live Positions & Halt',
+                      description:
+                        'Cancels all working paper/broker orders, submits market closing orders for all open broker positions, and engages the Emergency Kill Switch.',
+                      confirmLabel: 'Flatten All & Halt',
+                    })
+                  }
+                  className="rounded border border-[#D97706] bg-[#D97706] px-2.5 py-1 font-semibold text-[#0D1117] hover:brightness-110"
+                >
+                  Flatten All Positions
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Center Chart + Monaco Editor / Full Tear Sheet + Optional Quick-Trade Ticket */}
           <div className="flex min-h-0 flex-1">
@@ -1528,6 +1668,16 @@ export function IdeWorkspace() {
         onOpenAiStrategist={() => setSplitMode('ai')}
         onToggleKillSwitch={handleKillSwitch}
         killSwitchEngaged={killSwitchEngaged}
+      />
+
+      <StepUpConfirmModal
+        open={Boolean(liveStepUp)}
+        action={liveStepUp?.action ?? null}
+        title={liveStepUp?.title ?? ''}
+        description={liveStepUp?.description ?? ''}
+        confirmLabel={liveStepUp?.confirmLabel}
+        onClose={() => setLiveStepUp(null)}
+        onAuthorized={handleLiveStepUpAuthorized}
       />
     </div>
   )

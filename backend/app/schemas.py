@@ -425,3 +425,76 @@ class AiStrategistResponse(BaseModel):
     gates: list[AiGateCheckSchema]
     suggestions: list[str]
     disclaimer: str
+
+
+class AuthSessionRequest(BaseModel):
+    api_token: str = Field(default="")
+    ttl_seconds: int | None = Field(default=None, ge=1, le=86400)
+
+
+class AuthSessionResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    jti: str
+    expires_in: int
+    expires_at: str
+    auth_required: bool
+
+
+class AuthSessionRevokeRequest(BaseModel):
+    token: str = Field(default="")
+
+
+class AuthStatusResponse(BaseModel):
+    auth_required: bool
+    jwt_ttl_seconds: int
+    step_up_ttl_seconds: int
+    vault_key_count: int
+    database_dialect: str
+
+
+class StepUpRequest(BaseModel):
+    action: str = Field(..., min_length=1, max_length=64)
+    confirm_phrase: str = Field(default="CONFIRM", min_length=1, max_length=64)
+    ttl_seconds: int | None = Field(default=None, ge=1, le=600)
+
+
+class StepUpResponse(BaseModel):
+    step_up_token: str
+    action: str
+    nonce: str
+    expires_in: int
+    expires_at: str
+
+
+class LiveStrategyStartRequest(BaseModel):
+    broker_id: str = Field(..., min_length=2, max_length=32)
+    symbol: str = Field(..., min_length=1, max_length=32)
+    timeframe: str = Field(default="1m", pattern="^(1m|5m|15m|1h|1d)$")
+    code: str = Field(..., min_length=10, max_length=50_000)
+
+
+class LiveStrategyRunSchema(BaseModel):
+    run_id: str
+    broker_id: str
+    symbol: str
+    timeframe: str
+    status: str
+    created_at: str
+
+
+class EncryptedCredentialExportItem(BaseModel):
+    broker_id: str
+    environment: str
+    api_key_masked: str
+    encrypted_payload: str
+    whitelisted_static_ip: str | None = None
+    updated_at: str
+
+
+class VaultExportResponse(BaseModel):
+    key_count: int
+    audit_log_id: int
+    exported_at: str
+    warning: str
+    credentials: list[EncryptedCredentialExportItem]

@@ -1,10 +1,25 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Eye, EyeOff, KeyRound, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Save,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
+import { StepUpConfirmModal } from '@/components/StepUpConfirmModal'
 import { TopNav } from '@/components/TopNav'
-import { saveBrokerCredentials } from '@/lib/api'
-import type { EnvironmentMode } from '@/lib/types'
+import {
+  exportVaultBackup,
+  fetchAuthStatus,
+  revokeAuthSession,
+  saveBrokerCredentials,
+} from '@/lib/api'
+import type { EnvironmentMode, StepUpAction } from '@/lib/types'
 
 interface BrokerConfig {
   id: string
@@ -68,28 +83,49 @@ const DEFAULT_BROKERS: BrokerConfig[] = [
   },
 ]
 
+interface PendingModalState {
+  action: StepUpAction
+  title: string
+  description: string
+  confirmLabel: string
+  broker?: BrokerConfig
+}
+
 export default function BrokerSettingsPage() {
   const [environment, setEnvironment] = useState<EnvironmentMode>('paper')
   const [brokers, setBrokers] = useState<BrokerConfig[]>(DEFAULT_BROKERS)
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [statusMessage, setStatusMessage] = useState('')
+  const [vaultKeyCount, setVaultKeyCount] = useState<number>(1)
+  const [dbDialect, setDbDialect] = useState<string>('sqlite')
+  const [pendingStepUp, setPendingStepUp] = useState<PendingModalState | null>(null)
 
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(BYOK_STORAGE_KEY)
-      if (!raw) return
-      const parsed = JSON.parse(raw) as Record<string, Partial<BrokerConfig>>
-      setBrokers((prev) =>
-        prev.map((broker) => ({
-          ...broker,
-          apiKey: parsed[broker.id]?.apiKey ?? '',
-          apiSecret: parsed[broker.id]?.apiSecret ?? '',
-          endpoint: parsed[broker.id]?.endpoint ?? broker.endpoint,
-        })),
-      )
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, Partial<BrokerConfig>>
+        setBrokers((prev) =>
+          prev.map((broker) => ({
+            ...broker,
+            apiKey: parsed[broker.id]?.apiKey ?? '',
+            apiSecret: parsed[broker.id]?.apiSecret ?? '',
+            endpoint: parsed[broker.id]?.endpoint ?? broker.endpoint,
+          })),
+        )
+      }
     } catch {
       // Ignore invalid local storage payload
     }
+
+    fetchAuthStatus()
+      .then((info) => {
+        setVaultKeyCount(info.vault_key_count)
+        setDbDialect(info.database_dialect)
+      })
+      .catch(() => {
+        // Offline / client-only fallback
+      })
   }, [])
 
   const updateBrokerField = (
@@ -102,7 +138,7 @@ export default function BrokerSettingsPage() {
     )
   }
 
-  const persistBrokers = (nextList: BrokerConfig[], msg: string) => {
+  const persistBrokersLocally = (nextList: BrokerConfig[], msg: string) => {
     const map: Record<string, { apiKey: string; apiSecret: string; endpoint: string }> = {}
     for (const broker of nextList) {
       map[broker.id] = {
@@ -119,34 +155,74 @@ export default function BrokerSettingsPage() {
     }
   }
 
-  const handleSaveBroker = async (broker: BrokerConfig) => {
-    persistBrokers(brokers, `Saved local BYOK credentials for ${broker.name}.`)
+  const handleSaveBroker = (broker: BrokerConfig) => {
+    persistBrokersLocally(brokers, `Saved local BYOK credentials for ${broker.name}.`)
     const mappedId = broker.id === 'binance_testnet' ? 'binance' : broker.id
     if (mappedId === 'binance' || mappedId === 'kotak_neo' || mappedId === 'alpaca') {
-      try {
-        const res = await saveBrokerCredentials({
+      setPendingStepUp({
+        action: 'vault_update',
+        title: `Authorize MultiFernet Vault Update (${broker.name})`,
+        description:
+          'Confirm storing/updating encrypted API credentials in the QuantLoom server vault. Secrets are encrypted with your primary MASTER_ENCRYPTION_KEY.',
+        confirmLabel: 'Encrypt & Save to Vault',
+        broker,
+      })
+    }
+  }
+
+  const handleOpenVaultExport = () => {
+    setPendingStepUp({
+      action: 'vault_export',
+      title: 'Export Encrypted Vault Backup',
+      description:
+        'Exports your MultiFernet-encrypted credential backup bundle and records an immutable VAULT_EXPORT audit log entry. Plaintext secrets are never returned.',
+      confirmLabel: 'Authorize Export',
+    })
+  }
+
+  const handleStepUpAuthorized = async (stepUpToken: string) => {
+    if (!pendingStepUp) return
+    if (pendingStepUp.action === 'vault_update' && pendingStepUp.broker) {
+      const broker = pendingStepUp.broker
+      const mappedId = broker.id === 'binance_testnet' ? 'binance' : broker.id
+      const res = await saveBrokerCredentials(
+        {
           broker_id: mappedId,
           environment: broker.id === 'binance_testnet' ? 'testnet' : 'live',
           api_key: broker.apiKey.trim(),
           api_secret: broker.apiSecret.trim(),
           consumer_key: mappedId === 'kotak_neo' ? broker.apiKey.trim() : '',
           access_token: mappedId === 'kotak_neo' ? broker.apiSecret.trim() : '',
-        })
-        setStatusMessage(
-          `Saved & encrypted ${broker.name} (${res.api_key_masked || 'stored'}) in Fernet vault.`
-        )
-      } catch {
-        // Keep local BYOK save message if backend is offline
-      }
+        },
+        stepUpToken,
+      )
+      setStatusMessage(
+        `Saved & encrypted ${broker.name} (${res.api_key_masked || 'stored'}) in MultiFernet vault.`,
+      )
+    } else if (pendingStepUp.action === 'vault_export') {
+      const bundle = await exportVaultBackup(stepUpToken)
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `quantloom-encrypted-vault-${Date.now()}.json`
+      anchor.click()
+      URL.revokeObjectURL(url)
+      setStatusMessage(
+        `Exported ${bundle.credentials.length} encrypted credential record(s) (audit #${bundle.audit_log_id}). Keep MASTER_ENCRYPTION_KEY backed up separately.`,
+      )
     }
   }
 
   const handleClearBroker = (id: string, name: string) => {
-    const next = brokers.map((b) =>
-      b.id === id ? { ...b, apiKey: '', apiSecret: '' } : b,
-    )
+    const next = brokers.map((b) => (b.id === id ? { ...b, apiKey: '', apiSecret: '' } : b))
     setBrokers(next)
-    persistBrokers(next, `Cleared local keys for ${name}.`)
+    persistBrokersLocally(next, `Cleared local keys for ${name}.`)
+  }
+
+  const handleRevokeSession = async () => {
+    await revokeAuthSession()
+    setStatusMessage('Signed session JWT revoked. Next protected action will require re-auth.')
   }
 
   return (
@@ -158,19 +234,39 @@ export default function BrokerSettingsPage() {
           <div>
             <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#06B6D4]">
               <KeyRound className="h-3.5 w-3.5" />
-              <span>Local BYOK Credential Vault</span>
+              <span>MultiFernet BYOK Credential Vault</span>
             </div>
             <h1 className="mt-1 font-display text-2xl font-bold">
               Broker &amp; Market Data Connections
             </h1>
             <p className="mt-1 text-sm text-[var(--ql-muted)]">
-              Bring Your Own Key (BYOK): credentials remain strictly in local browser storage and are never committed to source control.
+              Bring Your Own Key (BYOK): server-side vault writes and encrypted backup exports are
+              protected by single-use Step-Up confirmation nonces.
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 rounded-md border border-[#2563EB]/40 bg-[#2563EB]/10 px-3 py-2 text-xs text-[var(--ql-text)]">
-            <ShieldCheck className="h-4 w-4 text-[#06B6D4]" />
-            <span>Client-Side Local Storage Only</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-md border border-[#2563EB]/40 bg-[#2563EB]/10 px-3 py-2 text-xs text-[var(--ql-text)]">
+              <ShieldCheck className="h-4 w-4 text-[#06B6D4]" />
+              <span>
+                {dbDialect.toUpperCase()} • {vaultKeyCount} Key{vaultKeyCount === 1 ? '' : 's'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenVaultExport}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-2 text-xs font-medium text-[var(--ql-text)] transition hover:border-[#06B6D4]"
+            >
+              <Download className="h-3.5 w-3.5 text-[#06B6D4]" />
+              <span>Export Encrypted Vault</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRevokeSession}
+              className="rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-2 text-xs text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
+            >
+              Lock Session
+            </button>
           </div>
         </div>
 
@@ -191,7 +287,7 @@ export default function BrokerSettingsPage() {
             return (
               <section
                 key={broker.id}
-                className="flex flex-col justify-between rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] p-5 space-y-4"
+                className="flex flex-col justify-between space-y-4 rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] p-5"
               >
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-2">
@@ -281,7 +377,7 @@ export default function BrokerSettingsPage() {
                       className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      <span>Save Locally</span>
+                      <span>Save &amp; Encrypt</span>
                     </button>
                   </div>
                 </div>
@@ -290,6 +386,16 @@ export default function BrokerSettingsPage() {
           })}
         </div>
       </main>
+
+      <StepUpConfirmModal
+        open={Boolean(pendingStepUp)}
+        action={pendingStepUp?.action ?? null}
+        title={pendingStepUp?.title ?? ''}
+        description={pendingStepUp?.description ?? ''}
+        confirmLabel={pendingStepUp?.confirmLabel}
+        onClose={() => setPendingStepUp(null)}
+        onAuthorized={handleStepUpAuthorized}
+      />
     </div>
   )
 }

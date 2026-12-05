@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from ..config import normalize_async_database_url
+
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
@@ -134,8 +136,16 @@ class PaperStrategyRun(Base):
 
 def create_paper_engine(database_url: str) -> AsyncEngine:
     """Build an async SQLAlchemy engine supporting SQLite (aiosqlite) and PostgreSQL (asyncpg)."""
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    return create_async_engine(database_url, echo=False, future=True, connect_args=connect_args)
+    normalized = normalize_async_database_url(database_url)
+    is_sqlite = normalized.startswith("sqlite")
+    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    return create_async_engine(
+        normalized,
+        echo=False,
+        future=True,
+        connect_args=connect_args,
+        pool_pre_ping=not is_sqlite,
+    )
 
 
 def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

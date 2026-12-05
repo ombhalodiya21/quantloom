@@ -2,12 +2,18 @@ import type {
   AiStrategistProgressEvent,
   AiStrategistRequest,
   AiStrategistResponse,
+  AuthSessionResponse,
+  AuthStatusResponse,
   BacktestRunRequest,
   BacktestRunResponse,
   BrokerCredentialSummary,
   EnvironmentMode,
   HealthResponse,
   KillSwitchResponse,
+  LiveBrokerOrderResult,
+  LiveOrderCreateRequest,
+  LiveStrategyRun,
+  LiveStrategyStartRequest,
   MarketCandlesResponse,
   MarketProviderName,
   MarketTimeframe,
@@ -20,23 +26,73 @@ import type {
   PaperStrategyRun,
   ProviderStatus,
   RiskKillSwitchResponse,
+  StepUpAction,
+  StepUpResponse,
   SystemTelemetryResponse,
+  VaultExportResponse,
   WorkspaceSnapshot,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+const SESSION_STORAGE_KEY = 'quantloom_session_jwt_v1'
+const STEP_UP_HEADER = 'X-QuantLoom-Step-Up'
+
+class ApiRequestError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiRequestError'
+    this.status = status
+  }
+}
+
+export function getStoredSessionToken(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return window.sessionStorage.getItem(SESSION_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function setStoredSessionToken(token: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (token) {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, token)
+    } else {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore sessionStorage errors in restricted browser contexts
+  }
+}
+
+function clearStoredSessionToken(): void {
+  setStoredSessionToken('')
+}
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const sessionToken = getStoredSessionToken()
+  const mergedHeaders = new Headers(init?.headers)
+  if (!mergedHeaders.has('Content-Type')) {
+    mergedHeaders.set('Content-Type', 'application/json')
+  }
+  if (sessionToken && !mergedHeaders.has('Authorization')) {
+    mergedHeaders.set('Authorization', `Bearer ${sessionToken}`)
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers: mergedHeaders,
     cache: 'no-store',
   })
 
   if (!response.ok) {
+    if (response.status === 401 && sessionToken) {
+      clearStoredSessionToken()
+    }
     let detail = `API ${response.status}: ${response.statusText}`
     try {
       const payload = (await response.json()) as { detail?: string }
@@ -44,16 +100,72 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Ignore non-JSON error body
     }
-    throw new Error(detail)
+    throw new ApiRequestError(response.status, detail)
   }
 
   return (await response.json()) as T
 }
 
+export function fetchAuthStatus(): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>('/api/auth/status')
+}
+
+async function createAuthSession(
+  apiToken = '',
+  ttlSeconds?: number,
+): Promise<AuthSessionResponse> {
+  const headers: Record<string, string> = {}
+  if (apiToken.trim()) {
+    headers.Authorization = `Bearer ${apiToken.trim()}`
+  }
+  const res = await requestJson<AuthSessionResponse>('/api/auth/session', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      api_token: apiToken.trim(),
+      ttl_seconds: ttlSeconds ?? null,
+    }),
+  })
+  setStoredSessionToken(res.access_token)
+  return res
+}
+
+export async function revokeAuthSession(): Promise<void> {
+  const token = getStoredSessionToken()
+  if (!token) return
+  try {
+    await requestJson<{ revoked: boolean }>('/api/auth/session/revoke', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    })
+  } finally {
+    clearStoredSessionToken()
+  }
+}
+
+export async function issueStepUpToken(
+  action: StepUpAction,
+  confirmPhrase = 'CONFIRM',
+  bootstrapApiToken = '',
+): Promise<StepUpResponse> {
+  if (bootstrapApiToken.trim() || !getStoredSessionToken()) {
+    await createAuthSession(bootstrapApiToken.trim())
+  }
+  return requestJson<StepUpResponse>('/api/auth/step-up', {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      confirm_phrase: confirmPhrase,
+    }),
+  })
+}
+
 export function getQuotesWebSocketUrl(symbols: string[]): string {
   const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
-  const query = encodeURIComponent(symbols.join(','))
-  return `${wsBase}/ws/quotes?symbols=${query}`
+  const params = new URLSearchParams({ symbols: symbols.join(',') })
+  const token = getStoredSessionToken()
+  if (token) params.set('token', token)
+  return `${wsBase}/ws/quotes?${params.toString()}`
 }
 
 export function fetchHealth(): Promise<HealthResponse> {
@@ -112,7 +224,7 @@ export function resetPaperAccount(payload: PaperResetRequest): Promise<PaperAcco
 
 export function switchPaperBrokerMode(
   brokerMode: PaperBrokerMode,
-  currency?: PaperCurrency
+  currency?: PaperCurrency,
 ): Promise<PaperAccountSnapshot> {
   return requestJson<PaperAccountSnapshot>('/api/v1/paper/mode', {
     method: 'POST',
@@ -130,7 +242,7 @@ export function submitPaperOrder(payload: PaperOrderCreateRequest): Promise<Pape
 export function cancelPaperOrder(
   orderId: string,
   apiKey = '',
-  apiSecret = ''
+  apiSecret = '',
 ): Promise<PaperOrder> {
   const qs = new URLSearchParams()
   if (apiKey) qs.set('api_key', apiKey)
@@ -162,59 +274,126 @@ export function deployPaperStrategy(payload: {
 export function pausePaperStrategy(runId: string): Promise<PaperStrategyRun> {
   return requestJson<PaperStrategyRun>(
     `/api/v1/paper/strategies/${encodeURIComponent(runId)}/pause`,
-    { method: 'POST' }
+    { method: 'POST' },
   )
 }
 
 export function resumePaperStrategy(runId: string): Promise<PaperStrategyRun> {
   return requestJson<PaperStrategyRun>(
     `/api/v1/paper/strategies/${encodeURIComponent(runId)}/resume`,
-    { method: 'POST' }
+    { method: 'POST' },
   )
 }
 
 export function stopPaperStrategy(runId: string): Promise<PaperStrategyRun> {
   return requestJson<PaperStrategyRun>(
     `/api/v1/paper/strategies/${encodeURIComponent(runId)}/stop`,
-    { method: 'POST' }
+    { method: 'POST' },
   )
 }
 
 export function getStrategyLogsWebSocketUrl(runId: string): string {
   const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
-  return `${wsBase}/ws/logs/${encodeURIComponent(runId)}`
+  const token = getStoredSessionToken()
+  const qs = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `${wsBase}/ws/logs/${encodeURIComponent(runId)}${qs}`
 }
 
-export function triggerRiskKillSwitch(payload: {
-  reason: string
-  flatten_positions?: boolean
-  confirm_flatten?: boolean
-  environment?: EnvironmentMode
-}): Promise<RiskKillSwitchResponse> {
+export function triggerRiskKillSwitch(
+  payload: {
+    reason: string
+    flatten_positions?: boolean
+    confirm_flatten?: boolean
+    environment?: EnvironmentMode
+  },
+  stepUpToken?: string,
+): Promise<RiskKillSwitchResponse> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) {
+    headers[STEP_UP_HEADER] = stepUpToken
+  }
   return requestJson<RiskKillSwitchResponse>('/api/v1/risk/kill-switch', {
     method: 'POST',
+    headers,
     body: JSON.stringify(payload),
   })
 }
 
-export function resetRiskKillSwitch(): Promise<{ halted: boolean; message: string; timestamp: string }> {
+export function flattenAllPositions(
+  reason: string,
+  stepUpToken: string,
+): Promise<RiskKillSwitchResponse> {
+  return requestJson<RiskKillSwitchResponse>('/api/v1/risk/flatten-all', {
+    method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+    body: JSON.stringify({
+      reason,
+      flatten_positions: true,
+      confirm_flatten: true,
+      environment: 'live',
+    }),
+  })
+}
+
+export function resetRiskKillSwitch(): Promise<{
+  halted: boolean
+  message: string
+  timestamp: string
+}> {
   return requestJson<{ halted: boolean; message: string; timestamp: string }>(
     '/api/v1/risk/kill-switch/reset',
-    { method: 'POST' }
+    { method: 'POST' },
   )
 }
 
-export function saveBrokerCredentials(payload: {
-  broker_id: string
-  environment: 'testnet' | 'live' | 'prod'
-  api_key?: string
-  api_secret?: string
-  consumer_key?: string
-  access_token?: string
-  whitelisted_static_ip?: string | null
-}): Promise<BrokerCredentialSummary> {
+export function saveBrokerCredentials(
+  payload: {
+    broker_id: string
+    environment: 'testnet' | 'live' | 'prod'
+    api_key?: string
+    api_secret?: string
+    consumer_key?: string
+    access_token?: string
+    whitelisted_static_ip?: string | null
+  },
+  stepUpToken: string,
+): Promise<BrokerCredentialSummary> {
   return requestJson<BrokerCredentialSummary>('/api/v1/brokers/credentials', {
     method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function exportVaultBackup(stepUpToken: string): Promise<VaultExportResponse> {
+  return requestJson<VaultExportResponse>('/api/v1/vault/export', {
+    method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+  })
+}
+
+export function placeLiveOrder(
+  brokerId: string,
+  payload: LiveOrderCreateRequest,
+  stepUpToken: string,
+): Promise<LiveBrokerOrderResult> {
+  return requestJson<LiveBrokerOrderResult>(
+    `/api/v1/brokers/${encodeURIComponent(brokerId)}/orders`,
+    {
+      method: 'POST',
+      headers: { [STEP_UP_HEADER]: stepUpToken },
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function startLiveStrategy(
+  payload: LiveStrategyStartRequest,
+  stepUpToken: string,
+): Promise<LiveStrategyRun> {
+  return requestJson<LiveStrategyRun>('/api/v1/live/strategies/start', {
+    method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
     body: JSON.stringify(payload),
   })
 }
