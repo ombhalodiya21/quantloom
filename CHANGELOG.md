@@ -4,6 +4,29 @@ All notable changes to **QuantLoom** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-06
+
+Major platform release authored by **Om Bhalodiya**, introducing a dual-theme terminal workstation, multi-project workspaces, persistent tear-sheet reporting, optimization sweeps, sandboxed research notebooks, interactive education/docs, community & dataset hubs, Prop-Desk Live Suite, and LoomAgent copilot.
+
+### Added
+- **Dual-Theme Design Token Architecture & Navigation (`P0`–`P2`):** Semantic Obsidian Dark (`#090B0E`) and Sunlit Brushed-Aluminum Light (`#F7F8FA`) CSS token system (`frontend/src/styles/tokens.css`), theme-adaptive SVG/React emblem & lockup variants, SSR-safe `ThemeToggle`, `MarketingNav`, Workspace `TopNav`, multi-timezone telemetry status bar, and command palette across 48 Next.js App Router routes.
+- **Multi-User Accounts, Orgs & Project Workspaces (`P1`–`P4`):** Argon2 password hashing, JWT cookie/header auth lifecycle, scoped `ApiToken` management, organization workspaces, multi-file strategy projects, and interactive chart `SnapshotModal`.
+- **Persistent Backtest History, Comparison & Self-Contained Report Export (`P5`):** Database-persisted `BacktestRun` telemetry (`0006_reports_optimizer`), multi-run `/backtests/compare` benchmark view, standalone HTML & Print-PDF tear sheet export, and full India April-2026 statutory tax + Binance Spot/Perp fee breakdowns in pure `Decimal`.
+- **Parameter Optimization Suite (`P5`):** Grid (exhaustive) and Randomized parameter sweep engine (`0006_reports_optimizer`) with live WebSocket progress streaming, interactive 2D sensitivity heatmaps, sortable trial leaderboard, and one-click AST parameter injection into project files.
+- **Sandboxed Research Notebooks & Parallel Pipeline (`P6`):** Isolated Python notebook execution (`0007_notebook_pipeline`, `/research/[projectId]`) with pre-injected `ql_data.ohlcv()`, Pandas/NumPy, Lightweight Charts JSON & Matplotlib outputs, valid `nbformat v4` `.ipynb` import/export, and cross-market Kanban Research Pipeline (`/pipeline`).
+- **Documentation Hub, Progressive Courses & 15 Sample Algorithms (`P7`):** Structured Markdown documentation (`/docs`, `Ctrl+K` search), interactive learning tracks with persisted lesson completion (`0008_learn_progress`), and 15 runnable sample algorithms across Crypto, India NSE/NFO, and US Equities (`/samples`).
+- **Data Library, Strategy Explorer & Community Forum (`P8`):** Curated dataset catalog (`/data`) with interactive chart preview & rate-limited CSV/JSON export, sanitized snapshot publishing to `/strategies`, and moderated research/forum feeds (`0009_data_community`).
+- **Prop-Desk Live Suite, Visual Bracket OCO Ladder & LoomAgent (`P9`):** Live Equity vs Backtest Baseline overlay (`/live/[deploymentId]`), 8-KPI Objectives Strip, `RiskLedPill`, Profit/Loss tick histogram, Visual Bracket OCO Risk/Reward ladder (`BracketOrderModal`), and in-IDE `LoomAgent` copilot (`POST /api/ai/agent`) strictly restricted from auto-deploying live real capital without explicit human step-up confirmation.
+- **Automated Visual QA & Dual-Theme README Showcase (`P10`):** Idempotent demo seeder (`scripts/seed_demo_showcase.py`), Playwright QA & media capture script (`scripts/capture_showcase_media.mjs`), Light/Dark 2× screenshots and animated walkthrough GIFs (`< 8 MB`) in `docs/media/`, and upgraded [README.md](README.md).
+
+### Security & Reliability
+- Zero `float(` ledger math inside `backend/app/quant` and `backend/app/execution`, zero `NotImplementedError` stubs or bare `except: pass`, verified Binance 2026 WS API v3 (`userDataStream.subscribe.signature`), Kotak Neo SEBI 2026 guardrails (static IPv4 check, `< 10 orders/s` bucket, `algo_id`, MPP, freeze-qty slicing), clean 9-step Alembic migration path (`0001`–`0009`), and Playwright UI QA with 0 runtime/console/HTTP-5xx errors.
+
+### Removed
+- Removed unused legacy >10 MB GIF (`docs/screenshots/quantloom-v5-2x.gif`) replaced by compact <6 MB `docs/media/demos/*.gif` captures.
+
+---
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

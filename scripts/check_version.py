@@ -36,7 +36,7 @@ def _is_git_tracked(rel_path: str) -> bool:
             capture_output=True,
             text=True,
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return True
     return completed.returncode == 0
 
