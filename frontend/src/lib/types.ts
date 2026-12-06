@@ -802,3 +802,39 @@ export interface SpawnIdeaResponse {
   project_id: string
   notebook_id: string
 }
+
+export interface SampleAlgorithm {
+  slug: string
+  title: string
+  market: ProjectMarketPreset
+  category: string
+  default_symbol: string
+  timeframe: MarketTimeframe | string
+  commission_model: CommissionModel | string
+  india_segment?: string | null
+  summary: string
+  params: Record<string, string | number>
+  code: string
+}
+
+export interface LearnLesson {
+  slug: string
+  title: string
+  duration: string
+  sample_slug: string
+  doc_slug: string
+  summary: string
+  takeaways: string[]
+  completed: boolean
+}
+
+export interface LearnCourse {
+  slug: string
+  title: string
+  level: string
+  duration: string
+  summary: string
+  lessons: LearnLesson[]
+  completed_count: number
+  total_count: number
+}

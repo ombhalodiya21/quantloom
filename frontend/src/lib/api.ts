@@ -55,6 +55,8 @@ import type {
   PriorityLevel,
   ScorecardVerdict,
   SpawnIdeaResponse,
+  SampleAlgorithm,
+  LearnCourse,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -869,5 +871,42 @@ export function deletePipelineIdea(ideaId: string): Promise<{ deleted: boolean }
 export function spawnIdeaWorkspace(ideaId: string): Promise<SpawnIdeaResponse> {
   return requestJson<SpawnIdeaResponse>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}/spawn`, {
     method: 'POST',
+  })
+}
+
+export function fetchSamples(params?: {
+  market?: ProjectMarketPreset
+  search?: string
+}): Promise<SampleAlgorithm[]> {
+  const qs = new URLSearchParams()
+  if (params?.market) qs.set('market', params.market)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<SampleAlgorithm[]>(`/api/samples${suffix}`)
+}
+
+export function cloneSampleToProject(slug: string): Promise<{
+  project_id: string
+  name: string
+  market_preset: ProjectMarketPreset
+  sample_slug: string
+}> {
+  return requestJson(`/api/samples/${encodeURIComponent(slug)}/clone`, {
+    method: 'POST',
+  })
+}
+
+export function fetchLearnCourses(): Promise<LearnCourse[]> {
+  return requestJson<LearnCourse[]>('/api/learn/courses')
+}
+
+export function toggleLearnLessonProgress(payload: {
+  course_slug: string
+  lesson_slug: string
+  completed: boolean
+}): Promise<{ course_slug: string; lesson_slug: string; completed: boolean }> {
+  return requestJson('/api/learn/progress', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 }

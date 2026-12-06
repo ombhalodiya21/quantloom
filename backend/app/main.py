@@ -51,6 +51,7 @@ from .brokers import (
     broker_plugin_registry,
 )
 from .config import settings
+from .education import learn_router, samples_router
 from .execution import (
     ExecutionReconciler,
     OrderIntentError,
@@ -187,6 +188,8 @@ app.include_router(reports_router)
 app.include_router(optimizer_router)
 app.include_router(notebooks_router)
 app.include_router(pipeline_router)
+app.include_router(samples_router)
+app.include_router(learn_router)
 
 
 @app.middleware("http")

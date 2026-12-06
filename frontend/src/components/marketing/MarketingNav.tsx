@@ -6,12 +6,13 @@ import { Menu, X } from 'lucide-react'
 import { QuantLoomLockup } from '@/components/brand/QuantLoomLockup'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 
-const LINKS = [
+const LINKS: Array<{ label: string; href: string; external?: boolean }> = [
   { label: 'Pricing', href: '/pricing' },
+  { label: 'Samples', href: '/samples' },
+  { label: 'Learn', href: '/learn' },
+  { label: 'Docs', href: '/docs' },
   { label: 'Research', href: '/blog' },
-  { label: 'Strategies', href: '/blog/4-gate-overfit-prevention' },
   { label: 'Data', href: '/status' },
-  { label: 'Docs', href: 'https://github.com/ombhalodiya21/quantloom/tree/main/docs', external: true },
   { label: 'Lab', href: '/lab' },
 ]
 

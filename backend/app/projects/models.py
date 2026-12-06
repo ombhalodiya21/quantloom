@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -225,3 +226,24 @@ class ResearchIdea(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, index=True
     )
+
+
+class LearnProgress(Base):
+    __tablename__ = "learn_progress"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "course_slug",
+            "lesson_slug",
+            name="uq_learn_progress_user_lesson",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    course_slug: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    lesson_slug: Mapped[str] = mapped_column(String(80), nullable=False)
+    completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
