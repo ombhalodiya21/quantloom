@@ -50,7 +50,7 @@ from .execution import (
     OrderIntentError,
     OrderIntentManager,
 )
-from .logging_security import install_secret_scrubber, scrub_secrets
+from .logging_security import install_secret_scrubber
 from .market_data import MarketDataRegistry, ProviderStatus
 from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
 from .paper import (
@@ -147,11 +147,12 @@ app = FastAPI(
 
 @app.exception_handler(Exception)
 async def global_safe_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
-    """Log scrubbed diagnostic context and return a secret-free HTTP 500 JSON error."""
-    _logger.error("Unhandled API exception: %s", scrub_secrets(repr(exc)))
+    """Log safe exception type and return a secret-free HTTP 500 JSON error."""
+    exc_name = type(exc).__name__
+    _logger.error("Unhandled API exception (%s)", exc_name)
     return JSONResponse(
         status_code=500,
-        content={"detail": scrub_secrets(f"Internal engine error ({type(exc).__name__})")},
+        content={"detail": f"Internal engine error ({exc_name})"},
     )
 
 
@@ -307,7 +308,7 @@ async def _reconciler_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            _logger.warning("Background reconciler iteration failed: %s", scrub_secrets(repr(exc)))
+            _logger.warning("Background reconciler iteration failed (%s)", type(exc).__name__)
 
 
 async def _reconciler_alert(event_type: str, msg: str) -> None:

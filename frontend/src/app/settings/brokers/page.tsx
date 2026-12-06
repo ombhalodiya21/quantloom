@@ -131,12 +131,10 @@ export default function BrokerSettingsPage() {
     try {
       const raw = window.localStorage.getItem(BYOK_STORAGE_KEY)
       if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, Partial<BrokerConfig>>
+        const parsed = JSON.parse(raw) as Record<string, { endpoint?: string }>
         setBrokers((prev) =>
           prev.map((broker) => ({
             ...broker,
-            apiKey: parsed[broker.id]?.apiKey ?? '',
-            apiSecret: parsed[broker.id]?.apiSecret ?? '',
             endpoint: parsed[broker.id]?.endpoint ?? broker.endpoint,
           })),
         )
@@ -180,19 +178,17 @@ export default function BrokerSettingsPage() {
   }
 
   const persistBrokersLocally = (nextList: BrokerConfig[], msg: string) => {
-    const map: Record<string, { apiKey: string; apiSecret: string; endpoint: string }> = {}
+    const endpointMap: Record<string, { endpoint: string }> = {}
     for (const broker of nextList) {
-      map[broker.id] = {
-        apiKey: broker.apiKey.trim(),
-        apiSecret: broker.apiSecret.trim(),
+      endpointMap[broker.id] = {
         endpoint: broker.endpoint.trim(),
       }
     }
     try {
-      window.localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(map))
+      window.localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(endpointMap))
       setStatusMessage(msg)
     } catch {
-      setStatusMessage('Unable to write keys to browser storage.')
+      setStatusMessage('Unable to write endpoint settings to browser storage.')
     }
   }
 

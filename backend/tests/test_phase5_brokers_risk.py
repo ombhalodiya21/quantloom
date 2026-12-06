@@ -693,8 +693,12 @@ def test_binance_spot_testnet_end_to_end_order_placement_and_cancellation(
         async def request(
             self, method: str, url: str, headers: dict[str, str] | None = None
         ) -> httpx.Response:
+            from urllib.parse import urlparse
+
             testnet_calls.append((method, url))
-            assert url.startswith("https://testnet.binance.vision")
+            parsed_url = urlparse(url)
+            assert parsed_url.scheme == "https"
+            assert parsed_url.netloc == "testnet.binance.vision"
             if method == "GET" and "/api/v3/account" in url:
                 return httpx.Response(
                     200, json={"balances": [{"asset": "USDT", "free": "10000.0", "locked": "0.0"}]}

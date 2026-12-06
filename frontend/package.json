@@ -34,5 +34,9 @@
     "eslint-config-next": "^15.3.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.0"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1",
+    "postcss": "^8.5.34"
   }
 }

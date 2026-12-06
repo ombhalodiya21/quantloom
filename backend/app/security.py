@@ -9,6 +9,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 import jwt
@@ -37,13 +38,24 @@ VALID_STEP_UP_ACTIONS = frozenset(
 )
 
 
+@lru_cache(maxsize=16)
+def _derive_signing_bytes(material: str) -> bytes:
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        material.encode("utf-8"),
+        b"quantloom-jwt-signing-kdf-v1",
+        200_000,
+        dklen=32,
+    )
+
+
 def _get_jwt_signing_key() -> bytes:
     explicit = settings.jwt_secret_key.strip()
     if explicit:
-        return hashlib.sha256(explicit.encode("utf-8")).digest()
+        return _derive_signing_bytes(f"explicit:{explicit}")
     seed = settings.quantloom_api_token.strip() or settings.master_encryption_key.strip()
     if seed:
-        return hashlib.sha256(f"quantloom-jwt:{seed}".encode()).digest()
+        return _derive_signing_bytes(f"seed:{seed}")
     return _EPHEMERAL_JWT_SECRET
 
 
