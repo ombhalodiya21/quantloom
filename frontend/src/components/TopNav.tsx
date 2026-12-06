@@ -62,7 +62,11 @@ export function TopNav({
         </Link>
 
         {showWorkspaceSections && <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Workspace sections">
-          {WORKSPACE_SECTIONS.map((section) => (
+          {WORKSPACE_SECTIONS.map((section) => section.id === 'projects' ? (
+            <Link key={section.id} href="/projects" aria-current={pathname.startsWith('/projects') ? 'page' : undefined} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${pathname.startsWith('/projects') ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
+              {section.label}
+            </Link>
+          ) : (
             <button key={section.id} type="button" aria-pressed={activeWorkspaceSection === section.id} onClick={() => onWorkspaceSectionChange?.(section.id)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${activeWorkspaceSection === section.id ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
               {section.label}
             </button>

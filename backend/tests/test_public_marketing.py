@@ -39,7 +39,14 @@ def test_public_status_exposes_health_but_no_secrets() -> None:
         "kotak_neo",
     }
     serialized = json.dumps(payload).lower()
-    for forbidden in ("api_key", "api_secret", "access_token", "verified_ip", "algo_id", "master_key"):
+    for forbidden in (
+        "api_key",
+        "api_secret",
+        "access_token",
+        "verified_ip",
+        "algo_id",
+        "master_key",
+    ):
         assert forbidden not in serialized
     assert "static_ip_verified" in payload["kotak_neo"]
 
@@ -47,12 +54,17 @@ def test_public_status_exposes_health_but_no_secrets() -> None:
 def test_public_contact_validates_and_persists_sanitized_message() -> None:
     public_contact_rate_limiter.reset()
     unique_email = f"phase2-{uuid.uuid4().hex}@example.com"
-    invalid = client.post("/api/public/contact", json={**_contact_payload("bad-email"), "message": "short"})
+    invalid = client.post(
+        "/api/public/contact", json={**_contact_payload("bad-email"), "message": "short"}
+    )
     assert invalid.status_code == 422
 
     response = client.post(
         "/api/public/contact",
-        json={**_contact_payload(unique_email), "message": "Question <script>alert(1)</script> about the platform."},
+        json={
+            **_contact_payload(unique_email),
+            "message": "Question <script>alert(1)</script> about the platform.",
+        },
     )
     assert response.status_code == 202
     assert response.json() == {"status": "received"}
@@ -101,7 +113,9 @@ def test_public_contact_rate_limits_repeated_submissions() -> None:
 
         async def remove_test_rows() -> None:
             async with paper_session_factory() as session:
-                await session.execute(delete(PublicContactMessage).where(PublicContactMessage.email.in_(emails)))
+                await session.execute(
+                    delete(PublicContactMessage).where(PublicContactMessage.email.in_(emails))
+                )
                 await session.commit()
 
         asyncio.run(remove_test_rows())

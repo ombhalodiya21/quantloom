@@ -113,6 +113,7 @@ class MarketCandlesResponse(BaseModel):
 
 
 class BacktestRunRequest(BaseModel):
+    project_id: str | None = None
     symbol: str = Field(..., min_length=1, max_length=32)
     timeframe: str = Field(default="1h", pattern="^(1m|5m|15m|1h|1d)$")
     provider: str = Field(default="auto", pattern="^(auto|binance|alpaca|finnhub|kotak_neo)$")

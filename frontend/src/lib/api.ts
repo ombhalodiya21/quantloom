@@ -35,11 +35,99 @@ import type {
   SystemTelemetryResponse,
   VaultExportResponse,
   WorkspaceSnapshot,
+  ManagedProject,
+  ProjectFileRecord,
+  ProjectMarketPreset,
+  OrganizationSummary,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 const SESSION_STORAGE_KEY = 'quantloom_session_jwt_v1'
 const STEP_UP_HEADER = 'X-QuantLoom-Step-Up'
+
+export function fetchProjects(): Promise<ManagedProject[]> {
+  return requestJson<ManagedProject[]>('/api/projects')
+}
+
+export function createProject(payload: {
+  name: string
+  description: string
+  market_preset: ProjectMarketPreset
+}): Promise<ManagedProject> {
+  return requestJson<ManagedProject>('/api/projects', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function cloneProject(projectId: string): Promise<ManagedProject> {
+  return requestJson<ManagedProject>(`/api/projects/${encodeURIComponent(projectId)}/clone`, { method: 'POST' })
+}
+
+export function deleteProject(projectId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
+}
+
+export function fetchProjectFiles(projectId: string): Promise<ProjectFileRecord[]> {
+  return requestJson<ProjectFileRecord[]>(`/api/projects/${encodeURIComponent(projectId)}/files`)
+}
+
+export function saveProjectFile(projectId: string, file: ProjectFileRecord): Promise<ProjectFileRecord> {
+  return requestJson<ProjectFileRecord>(`/api/projects/${encodeURIComponent(projectId)}/files`, { method: 'PUT', body: JSON.stringify(file) })
+}
+
+export function fetchOnboardingChecklist(): Promise<{ steps: Record<string, boolean> }> {
+  return requestJson<{ steps: Record<string, boolean> }>('/api/onboarding/checklist')
+}
+
+export function updateOnboardingChecklist(steps: Record<string, boolean>): Promise<{ steps: Record<string, boolean> }> {
+  return requestJson<{ steps: Record<string, boolean> }>('/api/onboarding/checklist', { method: 'PATCH', body: JSON.stringify({ steps }) })
+}
+
+export function fetchOrganizations(): Promise<OrganizationSummary[]> {
+  return requestJson<OrganizationSummary[]>('/api/orgs')
+}
+
+export function createOrganization(name: string): Promise<OrganizationSummary> {
+  return requestJson<OrganizationSummary>('/api/orgs', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export function fetchOrganization(orgId: string): Promise<OrganizationSummary> {
+  return requestJson<OrganizationSummary>(`/api/orgs/${encodeURIComponent(orgId)}`)
+}
+
+export function updateOrganization(orgId: string, name: string): Promise<{ id: string; name: string }> {
+  return requestJson(`/api/orgs/${encodeURIComponent(orgId)}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+}
+
+export interface OrganizationMember {
+  user_id: string
+  email: string
+  full_name: string
+  role: OrganizationSummary['role']
+  joined_at: string
+}
+
+export function fetchOrganizationMembers(orgId: string): Promise<OrganizationMember[]> {
+  return requestJson<OrganizationMember[]>(`/api/orgs/${encodeURIComponent(orgId)}/members`)
+}
+
+export function addOrganizationMember(orgId: string, email: string, role: 'ADMIN' | 'QUANT' | 'VIEWER') {
+  return requestJson<OrganizationMember>(`/api/orgs/${encodeURIComponent(orgId)}/members`, { method: 'POST', body: JSON.stringify({ email, role }) })
+}
+
+export function changeOrganizationMemberRole(orgId: string, memberId: string, role: OrganizationSummary['role']) {
+  return requestJson<{ user_id: string; role: OrganizationSummary['role'] }>(`/api/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`, { method: 'PATCH', body: JSON.stringify({ role }) })
+}
+
+export function removeOrganizationMember(orgId: string, memberId: string) {
+  return requestJson<{ removed: boolean }>(`/api/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' })
+}
+
+export function fetchResourceUsage(): Promise<Record<string, number | string | null>> {
+  return requestJson<Record<string, number | string | null>>('/api/resources/usage')
+}
+
+export function cleanupResourceCache(): Promise<{ removed_entries: number; estimated_bytes_freed: number }> {
+  return requestJson('/api/resources/cache/cleanup', { method: 'POST' })
+}
 
 class ApiRequestError extends Error {
   status: number

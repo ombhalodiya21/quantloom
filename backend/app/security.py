@@ -398,18 +398,25 @@ async def require_api_auth(request: Request) -> None:
                 request.state.auth_scopes = scopes
         if getattr(request.state, "user_id", None):
             path = request.url.path
-            required = (
-                "live"
-                if any(
-                    part in path
-                    for part in ("/live", "/brokers", "/vault", "kill-switch", "reconcile")
-                )
-                else "paper"
-                if "/paper" in path
-                else "backtest"
-                if "/backtest" in path
-                else "read"
-            )
+            method = request.method.upper()
+            if (
+                path.startswith("/api/projects")
+                or path.startswith("/api/orgs")
+                or path.startswith("/api/onboarding/checklist")
+            ):
+                required = "read" if method == "GET" else "backtest"
+            elif path.startswith("/api/resources/cache/cleanup"):
+                required = "backtest"
+            elif any(
+                part in path for part in ("/live", "/brokers", "/vault", "kill-switch", "reconcile")
+            ):
+                required = "live"
+            elif "/paper" in path:
+                required = "paper"
+            elif "/backtest" in path:
+                required = "backtest"
+            else:
+                required = "read"
             if required not in getattr(request.state, "auth_scopes", set()):
                 raise HTTPException(
                     status_code=403, detail=f"API token requires the '{required}' scope."

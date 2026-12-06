@@ -71,6 +71,10 @@ from .paper import (
     create_paper_session_factory,
     init_paper_db,
 )
+from .projects import models as _project_models  # noqa: F401  # Register project metadata tables
+from .projects.models import BacktestRun, Project
+from .projects.router import require_project_role
+from .projects.router import router as projects_router
 from .risk import (
     BrokerSessionState,
     CredentialSummary,
@@ -174,6 +178,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 app.include_router(account_router)
+app.include_router(projects_router)
 
 
 @app.middleware("http")
@@ -383,6 +388,9 @@ async def _ensure_paper_ready() -> None:
 
 app.state.paper_session_factory = paper_session_factory
 app.state.ensure_paper_ready = _ensure_paper_ready
+app.state.paper_db_engine = paper_db_engine
+app.state.market_registry = market_registry
+app.state.live_strategy_runs = live_strategy_runs
 
 
 @asynccontextmanager
@@ -862,9 +870,21 @@ def _parse_iso_date(raw: str | None, *, end_of_day: bool) -> int | None:
     return int(datetime.combine(parsed, bound_time, tzinfo=UTC).timestamp())
 
 
-@app.post("/api/v1/backtest/run", response_model=BacktestRunResponse, tags=["backtest"])
-async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
+@app.post(
+    "/api/v1/backtest/run",
+    response_model=BacktestRunResponse,
+    tags=["backtest"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def run_backtest(request: Request, payload: BacktestRunRequest) -> BacktestRunResponse:
     """Execute a sandboxed, zero-lookahead Python strategy against normalized OHLCV bars."""
+    user_id = getattr(request.state, "user_id", None)
+    if payload.project_id:
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Sign in to run a project backtest.")
+        await _ensure_paper_ready()
+        async with paper_session_factory() as session:
+            await require_project_role(session, payload.project_id, str(user_id), write=True)
     clean_symbol = unquote(payload.symbol).strip().upper()
     start_ts = _parse_iso_date(payload.start_date, end_of_day=False)
     end_ts = _parse_iso_date(payload.end_date, end_of_day=True)
@@ -923,6 +943,26 @@ async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
         raise HTTPException(status_code=408, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if user_id:
+        await _ensure_paper_ready()
+        async with paper_session_factory() as session:
+            session.add(
+                BacktestRun(
+                    id=str(uuid.uuid4()),
+                    user_id=str(user_id),
+                    project_id=payload.project_id,
+                    sharpe=float(result.metrics.sharpe_ratio),
+                    max_drawdown=float(result.metrics.max_drawdown_pct),
+                )
+            )
+            if payload.project_id:
+                project = await session.get(Project, payload.project_id)
+                if project is not None:
+                    project.last_sharpe = float(result.metrics.sharpe_ratio)
+                    project.last_max_drawdown = float(result.metrics.max_drawdown_pct)
+                    project.updated_at = datetime.now(UTC)
+            await session.commit()
 
     return BacktestRunResponse(
         **result.model_dump(),

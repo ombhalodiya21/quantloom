@@ -17,6 +17,7 @@ import {
   deployPaperStrategy,
   fetchHealth,
   fetchMarketCandles,
+  fetchProjectFiles,
   fetchMarketProviders,
   fetchPaperAccount,
   fetchPaperStrategies,
@@ -32,11 +33,13 @@ import {
   resetRiskKillSwitch,
   resumePaperStrategy,
   runBacktest,
+  saveProjectFile,
   startLiveStrategy,
   stopPaperStrategy,
   submitPaperOrder,
   switchPaperBrokerMode,
   triggerRiskKillSwitch,
+  updateOnboardingChecklist,
 } from '@/lib/api'
 import type {
   BacktestRunResponse,
@@ -61,6 +64,7 @@ import type {
   ProviderStatus,
   StepUpAction,
   SystemTelemetryResponse,
+  ProjectFileRecord,
 } from '@/lib/types'
 import { AiStrategistPanel } from './ai-strategist/AiStrategistPanel'
 import { QuantLoomChart } from './chart/QuantLoomChart'
@@ -155,7 +159,7 @@ function readByokCredentials(brokerMode: PaperBrokerMode): { apiKey: string; api
   return { apiKey: '', apiSecret: '' }
 }
 
-export function IdeWorkspace() {
+export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
   const { theme } = useTheme()
   const [environment, setEnvironment] = useState<EnvironmentMode>('backtest')
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -185,6 +189,71 @@ export function IdeWorkspace() {
   const [logs, setLogs] = useState<ExecutionLogEntry[]>([])
   const [activeTemplateId, setActiveTemplateId] = useState<StrategyTemplateId>('ema_crossover')
   const [code, setCode] = useState(STRATEGY_TEMPLATES[0].code)
+  const [projectFiles, setProjectFiles] = useState<ProjectFileRecord[]>([])
+  const [activeProjectFile, setActiveProjectFile] = useState('strategy.py')
+  const [dirtyProjectFiles, setDirtyProjectFiles] = useState<Set<string>>(() => new Set())
+  const [projectFileNotice, setProjectFileNotice] = useState('')
+
+  const handleEditorCode = useCallback((value: string) => {
+    setCode(value)
+    if (projectId) {
+      setProjectFiles((files) => {
+        const exists = files.some((file) => file.path === activeProjectFile)
+        return exists
+          ? files.map((file) => file.path === activeProjectFile ? { ...file, content: value } : file)
+          : [...files, { path: activeProjectFile, content: value }]
+      })
+      setDirtyProjectFiles((dirty) => new Set(dirty).add(activeProjectFile))
+    }
+  }, [activeProjectFile, projectId])
+
+  const saveActiveProjectFile = useCallback(async () => {
+    if (!projectId || !activeProjectFile) return
+    try {
+      const saved = await saveProjectFile(projectId, { path: activeProjectFile, content: code })
+      setProjectFiles((files) => files.some((file) => file.path === saved.path)
+        ? files.map((file) => file.path === saved.path ? saved : file)
+        : [...files, saved])
+      setDirtyProjectFiles((dirty) => { const next = new Set(dirty); next.delete(saved.path); return next })
+      setProjectFileNotice(`Saved ${saved.path}`)
+    } catch (error) {
+      setProjectFileNotice(error instanceof Error ? error.message : 'Project file save failed.')
+    }
+  }, [activeProjectFile, code, projectId])
+
+  useEffect(() => {
+    if (!projectId) return
+    let mounted = true
+    fetchProjectFiles(projectId).then((files) => {
+      if (!mounted) return
+      if (files.length) {
+        const first = files.find((file) => file.path === 'strategy.py') ?? files[0]
+        setProjectFiles(files)
+        setActiveProjectFile(first.path)
+        setCode(first.content)
+      } else {
+        const initial = { path: 'strategy.py', content: STRATEGY_TEMPLATES[0].code }
+        setProjectFiles([initial])
+        setActiveProjectFile(initial.path)
+        setCode(initial.content)
+      }
+    }).catch((error: unknown) => {
+      if (mounted) setProjectFileNotice(error instanceof Error ? error.message : 'Project files could not be loaded.')
+    })
+    return () => { mounted = false }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!projectId) return
+    const saveShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveActiveProjectFile()
+      }
+    }
+    window.addEventListener('keydown', saveShortcut)
+    return () => window.removeEventListener('keydown', saveShortcut)
+  }, [projectId, saveActiveProjectFile])
 
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -949,7 +1018,7 @@ export function IdeWorkspace() {
     const selected = STRATEGY_TEMPLATES.find((tpl) => tpl.id === templateId)
     if (!selected) return
     setActiveTemplateId(selected.id)
-    setCode(selected.code)
+    handleEditorCode(selected.code)
   }
 
   const runBacktestWithCode = useCallback(
@@ -988,9 +1057,11 @@ export function IdeWorkspace() {
           commission_pct: commissionPct,
           limit: 250,
           code: strategySource,
+          ...(projectId ? { project_id: projectId } : {}),
         })
 
         setBacktestResult(result)
+        if (projectId) void updateOnboardingChecklist({ run_backtest: true }).catch(() => undefined)
         if (result.bars.length > 0) {
           setBars(result.bars)
         }
@@ -1054,6 +1125,7 @@ export function IdeWorkspace() {
       slippageBps,
       startDate,
       timeframe,
+      projectId,
     ],
   )
 
@@ -1424,8 +1496,28 @@ export function IdeWorkspace() {
                           code={code}
                           theme={theme}
                           activeTemplateId={activeTemplateId}
-                          onChangeCode={setCode}
+                          onChangeCode={handleEditorCode}
                           onSelectTemplate={handleSelectTemplate}
+                          projectId={projectId}
+                          projectFiles={projectFiles.map((file) => file.path)}
+                          activeProjectFile={activeProjectFile}
+                          dirtyProjectFiles={dirtyProjectFiles}
+                          projectFileNotice={projectFileNotice}
+                          onSelectProjectFile={(path) => {
+                            if (dirtyProjectFiles.has(activeProjectFile) && !window.confirm('Discard unsaved edits to the current file?')) return
+                            const selected = projectFiles.find((file) => file.path === path)
+                            if (selected) { setActiveProjectFile(path); setCode(selected.content); setProjectFileNotice('') }
+                          }}
+                          onSaveProjectFile={() => void saveActiveProjectFile()}
+                          onCreateProjectFile={async () => {
+                            const path = window.prompt('New project file path', 'strategies/new_strategy.py')
+                            if (!path || !projectId) return
+                            try {
+                              const file = await saveProjectFile(projectId, { path, content: '' })
+                              setProjectFiles((files) => [...files.filter((item) => item.path !== file.path), file])
+                              setActiveProjectFile(file.path); setCode(''); setProjectFileNotice(`Created ${file.path}`)
+                            } catch (error) { setProjectFileNotice(error instanceof Error ? error.message : 'Could not create file.') }
+                          }}
                         />
                       </PanelErrorBoundary>
                     </section>

@@ -162,6 +162,7 @@ interface BacktestMetrics {
 }
 
 export interface BacktestRunRequest {
+  project_id?: string
   symbol: string
   timeframe: MarketTimeframe
   provider: MarketProviderName
@@ -173,6 +174,33 @@ export interface BacktestRunRequest {
   commission_pct: number
   limit?: number
   code: string
+}
+
+export type ProjectMarketPreset = 'CRYPTO' | 'INDIA_NSE_NFO' | 'US_EQUITIES'
+
+export interface ManagedProject {
+  id: string
+  org_id: string | null
+  owner_id: string
+  name: string
+  description: string
+  market_preset: ProjectMarketPreset
+  language: 'python'
+  last_sharpe: number | null
+  last_max_drawdown: number | null
+  updated_at: string
+}
+
+export interface ProjectFileRecord {
+  path: string
+  content: string
+  updated_at?: string
+}
+
+export interface OrganizationSummary {
+  id: string
+  name: string
+  role: 'OWNER' | 'ADMIN' | 'QUANT' | 'VIEWER'
 }
 
 export interface BacktestRunResponse {

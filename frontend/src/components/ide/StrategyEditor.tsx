@@ -10,6 +10,14 @@ interface StrategyEditorProps {
   activeTemplateId: StrategyTemplateId
   onChangeCode: (value: string) => void
   onSelectTemplate: (templateId: StrategyTemplateId) => void
+  projectId?: string
+  projectFiles?: string[]
+  activeProjectFile?: string
+  dirtyProjectFiles?: Set<string>
+  projectFileNotice?: string
+  onSelectProjectFile?: (path: string) => void
+  onSaveProjectFile?: () => void
+  onCreateProjectFile?: () => void
 }
 
 const registerQuantLoomTheme: BeforeMount = (monaco) => {
@@ -51,6 +59,14 @@ export function StrategyEditor({
   activeTemplateId,
   onChangeCode,
   onSelectTemplate,
+  projectId,
+  projectFiles = [],
+  activeProjectFile,
+  dirtyProjectFiles = new Set(),
+  projectFileNotice,
+  onSelectProjectFile,
+  onSaveProjectFile,
+  onCreateProjectFile,
 }: StrategyEditorProps) {
   const activeTemplate =
     STRATEGY_TEMPLATES.find((item) => item.id === activeTemplateId) ?? STRATEGY_TEMPLATES[0]
@@ -60,7 +76,7 @@ export function StrategyEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
         <div className="flex items-center gap-2">
           <Code2 className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
-          <span className="font-mono text-[var(--ql-text)]">{activeTemplate.filename}</span>
+          <span className="font-mono text-[var(--ql-text)]">{projectId ? activeProjectFile : activeTemplate.filename}</span>
           <span className="hidden font-mono text-[11px] text-[var(--ql-muted)] xl:inline">
             Python 3.11+ • AST Sandboxed
           </span>
@@ -87,6 +103,13 @@ export function StrategyEditor({
           })}
         </div>
       </div>
+
+      {projectId && <div className="flex min-h-9 items-center gap-1 overflow-x-auto border-b border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1">
+        {projectFiles.map((path) => <button key={path} type="button" onClick={() => onSelectProjectFile?.(path)} className={`shrink-0 rounded px-2 py-1 font-mono text-[10px] ${activeProjectFile === path ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]'}`}>{path}{dirtyProjectFiles.has(path) && <span className="ml-1 text-[var(--accent-amber)]" aria-label="Unsaved changes">●</span>}</button>)}
+        <button type="button" onClick={onCreateProjectFile} className="shrink-0 rounded border border-[var(--border-subtle)] px-2 py-1 text-[10px]">+ File</button>
+        <button type="button" onClick={onSaveProjectFile} disabled={!activeProjectFile || !dirtyProjectFiles.has(activeProjectFile)} className="ml-auto shrink-0 rounded bg-[var(--accent-blue)] px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-45">Save · Ctrl+S</button>
+        {projectFileNotice && <span role="status" className="max-w-40 truncate text-[10px] text-[var(--text-muted)]">{projectFileNotice}</span>}
+      </div>}
 
       <div className="min-h-0 flex-1">
         <Editor
