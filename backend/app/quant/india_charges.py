@@ -85,7 +85,8 @@ def calculate_india_charges(
     clean_seg = segment.strip().upper()
     if clean_seg not in SUPPORTED_INDIA_SEGMENTS:
         raise ValueError(
-            f"Unsupported India segment '{segment}'. Expected one of {sorted(SUPPORTED_INDIA_SEGMENTS)}."
+            f"Unsupported India segment '{segment}'. "
+            f"Expected one of {sorted(SUPPORTED_INDIA_SEGMENTS)}."
         )
     clean_side = side.strip().upper()
     if clean_side not in {"BUY", "SELL"}:

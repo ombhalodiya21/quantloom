@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -67,8 +68,6 @@ from .risk import (
     BrokerSessionState,
     CredentialSummary,
     FernetCredentialVault,
-    NotificationConfig,
-    OrderIntent,
     RiskAuditLog,
     RiskLimitsSchema,
     RiskManager,
@@ -361,10 +360,8 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     finally:
         if _reconcile_task is not None and not _reconcile_task.done():
             _reconcile_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await _reconcile_task
-            except asyncio.CancelledError:
-                pass
             _reconcile_task = None
         await paper_strategy_manager.stop_all()
         await paper_engine.stop()
@@ -1305,7 +1302,10 @@ async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> Broke
                     event_type="KOTAK_SESSION_REAUTH",
                     actor="operator",
                     broker_id="kotak_neo",
-                    details=f"Re-authenticated Kotak Neo session ({state_row.trading_day_ist} IST).",
+                    details=(
+                        f"Re-authenticated Kotak Neo session "
+                        f"({state_row.trading_day_ist} IST)."
+                    ),
                 )
             )
             await session.commit()
@@ -1424,7 +1424,10 @@ async def place_live_broker_order(
     if stale:
         raise HTTPException(
             status_code=503,
-            detail=f"[FEED_STALE] Market feed for {payload.symbol} stale ({age_s:.1f}s > {thresh_s:.1f}s).",
+            detail=(
+                f"[FEED_STALE] Market feed for {payload.symbol} stale "
+                f"({age_s:.1f}s > {thresh_s:.1f}s)."
+            ),
         )
 
     paper_snap = await paper_engine.get_snapshot()
@@ -1660,7 +1663,10 @@ async def risk_emergency_kill_switch(
         live_open_orders.clear()
         notification_dispatcher.emit_background(
             event_type="KILL_SWITCH_ENGAGED",
-            message=f"{payload.reason} (cancelled={res['cancelled_orders']}, flattened={res['flattened_positions']})",
+            message=(
+                f"{payload.reason} (cancelled={res['cancelled_orders']}, "
+                f"flattened={res['flattened_positions']})"
+            ),
             severity="CRITICAL",
         )
     except RiskViolationError as exc:

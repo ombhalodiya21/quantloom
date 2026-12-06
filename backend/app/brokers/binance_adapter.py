@@ -1,8 +1,9 @@
-"""Binance Spot Live & Testnet adapter with Decimal quantization and 2026 WS API User Data Stream."""
+"""Binance Spot Live/Testnet adapter with Decimal quantization and WS API v3 User Data Stream."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -73,11 +74,13 @@ def quantize_order_decimals(
     q_qty = quantize_decimal_floor(raw_qty, step_dec)
     if q_qty <= 0 or q_qty < min_qty_dec:
         raise BrokerError(
-            f"[LOT_SIZE] Quantized quantity {q_qty} for {order.symbol} is below minQty {min_qty_dec}."
+            f"[LOT_SIZE] Quantized quantity {q_qty} for {order.symbol} "
+            f"is below minQty {min_qty_dec}."
         )
     if max_qty_dec > 0 and q_qty > max_qty_dec:
         raise BrokerError(
-            f"[LOT_SIZE] Quantized quantity {q_qty} for {order.symbol} exceeds maxQty {max_qty_dec}."
+            f"[LOT_SIZE] Quantized quantity {q_qty} for {order.symbol} "
+            f"exceeds maxQty {max_qty_dec}."
         )
 
     q_price: Decimal | None = None
@@ -90,7 +93,9 @@ def quantize_order_decimals(
     if order.trigger_price is not None:
         q_trigger = quantize_decimal_floor(Decimal(str(order.trigger_price)), tick_dec)
         if q_trigger <= 0:
-            raise BrokerError(f"[PRICE_FILTER] Quantized trigger price {q_trigger} must be positive.")
+            raise BrokerError(
+                f"[PRICE_FILTER] Quantized trigger price {q_trigger} must be positive."
+            )
 
     effective_px = q_price or q_trigger
     if effective_px is None and reference_price is not None:
@@ -284,10 +289,8 @@ class BinanceUserDataStream:
         self.connected = False
         if self._task is not None and not self._task.done():
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
         self._task = None
 
 
@@ -373,7 +376,9 @@ class BinanceLiveBroker(BaseBroker):
         clean = symbol.strip().upper().replace("/", "").replace("-", "")
         now_mono = time.monotonic()
         cached = self._symbol_filters.get(clean)
-        if cached is not None and (now_mono - cached[0]) < self.filter_ttl_seconds:
+        if isinstance(cached, dict):
+            return cached
+        if isinstance(cached, tuple) and (now_mono - cached[0]) < self.filter_ttl_seconds:
             return cached[1]
 
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -434,10 +439,14 @@ class BinanceLiveBroker(BaseBroker):
         return order.model_copy(update=updates)
 
     def _record_rate_headers(self, resp: httpx.Response) -> None:
-        weight = resp.headers.get("X-MBX-USED-WEIGHT-1M") or resp.headers.get("x-mbx-used-weight-1m")
+        weight = resp.headers.get("X-MBX-USED-WEIGHT-1M") or resp.headers.get(
+            "x-mbx-used-weight-1m"
+        )
         if weight is not None and weight.isdigit():
             self.last_used_weight_1m = int(weight)
-        order_cnt = resp.headers.get("X-MBX-ORDER-COUNT-10S") or resp.headers.get("x-mbx-order-count-10s")
+        order_cnt = resp.headers.get("X-MBX-ORDER-COUNT-10S") or resp.headers.get(
+            "x-mbx-order-count-10s"
+        )
         if order_cnt is not None and order_cnt.isdigit():
             self.last_order_count_10s = int(order_cnt)
 

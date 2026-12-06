@@ -155,11 +155,11 @@ def _evaluate_intrabar_exit(
 
     chosen = "SL"
     if sl_hit and tp_hit:
-        if tie_breaker == "ohlc_heuristic":
-            # Bearish candle (close < open): open -> high -> low -> close => TP likely first
-            chosen = "TP" if close_d < open_d else "SL"
-        else:
-            chosen = "SL"
+        chosen = (
+            ("TP" if close_d < open_d else "SL")
+            if tie_breaker == "ohlc_heuristic"
+            else "SL"
+        )
     elif tp_hit:
         chosen = "TP"
     else:
@@ -216,7 +216,11 @@ def run_event_driven_backtest(
         key=lambda item: normalize_utc_timestamp(item.timestamp, default_tz="UTC"),
     )
     clean_symbol = symbol.strip().upper()
-    context = StrategyContext(symbol=clean_symbol, timeframe=timeframe, initial_capital=float(init_cap_d))
+    context = StrategyContext(
+        symbol=clean_symbol,
+        timeframe=timeframe,
+        initial_capital=float(init_cap_d),
+    )
     strategy.bind_context(context)
     strategy.initialize(context)
 
@@ -398,11 +402,16 @@ def run_event_driven_backtest(
             fill_px_d, slip_per_unit_d = filled
             order_qty_d = _dec(order.qty)
 
-            if max_fill_cap_d is not None and max_fill_cap_d > _ZERO and order_qty_d > max_fill_cap_d:
+            if (
+                max_fill_cap_d is not None
+                and max_fill_cap_d > _ZERO
+                and order_qty_d > max_fill_cap_d
+            ):
                 exec_qty_d = max_fill_cap_d
                 remainder_d = order_qty_d - exec_qty_d
+                cap_pct = (vol_cap_d or _ZERO) * _HUNDRED
                 context.log(
-                    f"VOLUME CAP ({vol_cap_d * _HUNDRED:.1f}%): filled {exec_qty_d} "
+                    f"VOLUME CAP ({cap_pct:.1f}%): filled {exec_qty_d} "
                     f"of {order_qty_d} {order.symbol}; queued {remainder_d}."
                 )
                 still_pending.append(

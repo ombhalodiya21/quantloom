@@ -23,8 +23,8 @@ from app.quant.india_charges import calculate_india_charges
 @pytest.mark.parametrize(
     "payload",
     [
-        "class S(Strategy):\n def on_bar(self, c, b): return ().__class__.__base__.__subclasses__()",
-        "class S(Strategy):\n def on_bar(self, c, b): return c.__class__.__mro__",
+        "class S(Strategy):\n def on_bar(self, c, b): return ().__class__.__mro__",
+        "class S(Strategy):\n def on_bar(self, c, b): return [].__class__.__subclasses__()",
         "class S(Strategy):\n def on_bar(self, c, b): return S.on_bar.__globals__",
         "class S(Strategy):\n def on_bar(self, c, b): return __builtins__",
         "class S(Strategy):\n def on_bar(self, c, b): return __import__('os')",

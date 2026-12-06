@@ -9,13 +9,13 @@ from datetime import datetime
 
 from fastapi import WebSocket
 
-logger = logging.getLogger("quantloom.market_data.hub")
-
 from .alpaca import AlpacaProvider
 from .base import LiveTick, MarketDataProvider, OHLCVBar, ProviderStatus
 from .binance import BinanceProvider
 from .finnhub import FinnhubProvider
 from .kotak_neo import KotakNeoDataProvider
+
+logger = logging.getLogger("quantloom.market_data.hub")
 
 _TIMEFRAME_SECONDS: dict[str, int] = {
     "1m": 60,

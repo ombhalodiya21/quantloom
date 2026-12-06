@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    inspect,
+    text,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -154,6 +164,20 @@ def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[Asyn
 
 
 async def init_paper_db(engine: AsyncEngine) -> None:
-    """Create paper trading database tables idempotently."""
+    """Create paper trading database tables idempotently and migrate v1.1.0 columns."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        def _migrate_columns(sync_conn: object) -> None:
+            inspector = inspect(sync_conn)
+            if inspector.has_table("risk_configs"):
+                cols = {c["name"] for c in inspector.get_columns("risk_configs")}
+                if "trading_halted" not in cols:
+                    sync_conn.execute(  # type: ignore[attr-defined]
+                        text(
+                            "ALTER TABLE risk_configs "
+                            "ADD COLUMN trading_halted BOOLEAN DEFAULT FALSE"
+                        )
+                    )
+
+        await conn.run_sync(_migrate_columns)

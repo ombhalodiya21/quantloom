@@ -129,8 +129,12 @@ class NotificationDispatcher:
                 "webhook_enabled": row.webhook_enabled,
                 "telegram_configured": bool(tok and chat),
                 "webhook_configured": bool(wh),
-                "telegram_chat_id_masked": f"...{chat[-4:]}" if len(chat) >= 4 else ("***" if chat else None),
-                "webhook_url_masked": f"{wh[:24]}...{wh[-6:]}" if len(wh) > 32 else ("configured" if wh else None),
+                "telegram_chat_id_masked": (
+                    f"...{chat[-4:]}" if len(chat) >= 4 else ("***" if chat else None)
+                ),
+                "webhook_url_masked": (
+                    f"{wh[:24]}...{wh[-6:]}" if len(wh) > 32 else ("configured" if wh else None)
+                ),
             }
 
     def _should_allow_locked(self, event_type: str, message: str) -> tuple[bool, str | None]:
@@ -177,14 +181,22 @@ class NotificationDispatcher:
         clean_msg = scrub_secrets(f"[{severity}] [{event_type}] {message}")
 
         async with httpx.AsyncClient(timeout=5.0) as client:
-            if tg_on and secrets_map.get("telegram_bot_token") and secrets_map.get("telegram_chat_id"):
+            if (
+                tg_on
+                and secrets_map.get("telegram_bot_token")
+                and secrets_map.get("telegram_chat_id")
+            ):
                 bot_token = secrets_map["telegram_bot_token"]
                 chat_id = secrets_map["telegram_chat_id"]
                 url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
                 try:
                     resp = await client.post(url, json={"chat_id": chat_id, "text": clean_msg})
                     deliveries.append(
-                        {"channel": "telegram", "ok": resp.status_code < 400, "status": resp.status_code}
+                        {
+                            "channel": "telegram",
+                            "ok": resp.status_code < 400,
+                            "status": resp.status_code,
+                        }
                     )
                 except Exception as exc:
                     deliveries.append(
@@ -204,7 +216,11 @@ class NotificationDispatcher:
                         },
                     )
                     deliveries.append(
-                        {"channel": "webhook", "ok": resp.status_code < 400, "status": resp.status_code}
+                        {
+                            "channel": "webhook",
+                            "ok": resp.status_code < 400,
+                            "status": resp.status_code,
+                        }
                     )
                 except Exception as exc:
                     deliveries.append(

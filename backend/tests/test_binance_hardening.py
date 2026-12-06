@@ -11,7 +11,11 @@ import httpx
 import pytest
 
 from app.brokers.base import BrokerAuthError, BrokerError, BrokerOrderRequest
-from app.brokers.binance_adapter import BinanceLiveBroker, BinanceUserDataStream, quantize_order_decimals
+from app.brokers.binance_adapter import (
+    BinanceLiveBroker,
+    BinanceUserDataStream,
+    quantize_order_decimals,
+)
 
 
 def test_decimal_quantization_lot_size_market_lot_and_min_notional() -> None:
@@ -151,7 +155,11 @@ def test_binance_rate_limit_headers_and_environment_isolation(
                             {
                                 "symbol": "ETHUSDT",
                                 "filters": [
-                                    {"filterType": "LOT_SIZE", "stepSize": "0.01", "minQty": "0.01"},
+                                    {
+                                        "filterType": "LOT_SIZE",
+                                        "stepSize": "0.01",
+                                        "minQty": "0.01",
+                                    },
                                     {"filterType": "PRICE_FILTER", "tickSize": "0.01"},
                                     {"filterType": "NOTIONAL", "minNotional": "10.0"},
                                 ],

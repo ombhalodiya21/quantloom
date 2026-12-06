@@ -282,7 +282,8 @@ class PaperStrategyManager:
                         await self._append_log(
                             managed,
                             "FEED_STALE",
-                            f"Feed for {managed.symbol} stale ({age_s:.1f}s > {thresh_s:.1f}s). Blocking signals until recovery.",
+                            f"Feed for {managed.symbol} stale ({age_s:.1f}s > {thresh_s:.1f}s). "
+                            "Blocking signals until recovery.",
                         )
                         stale_logged = True
                     await asyncio.sleep(tick_interval_seconds)

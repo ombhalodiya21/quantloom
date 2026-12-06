@@ -233,8 +233,7 @@ def test_kotak_scrip_master_freeze_qty_slicer_mpp_and_ist_hours(
                 now_ist=open_ist,
             )
 
-        # Valid MKT order with reference_price converts -> collared Limit ('L') and slices > 1800 freeze_qty!
-        # 4500 = 1800 + 1800 + 900 (all exact multiples of 75)
+        # MKT with ref converts -> collared 'L' & slices > 1800 freeze_qty (4500 = 1800+1800+900)
         res = await broker.place_order(
             BrokerOrderRequest(
                 symbol="NIFTY26APR24000CE",
@@ -306,7 +305,9 @@ def test_kotak_reauth_endpoint_live_without_restart(
     )
 
     with TestClient(main_mod.app) as client:
-        su1 = client.post("/api/auth/step-up", json={"action": "vault_update"}).json()["step_up_token"]
+        su1 = client.post("/api/auth/step-up", json={"action": "vault_update"}).json()[
+            "step_up_token"
+        ]
         client.post(
             "/api/v1/brokers/credentials",
             headers={"X-Step-Up-Token": su1},
@@ -320,7 +321,9 @@ def test_kotak_reauth_endpoint_live_without_restart(
                 "whitelisted_static_ip": "203.0.113.88",
             },
         )
-        su2 = client.post("/api/auth/step-up", json={"action": "kotak_reauth"}).json()["step_up_token"]
+        su2 = client.post("/api/auth/step-up", json={"action": "kotak_reauth"}).json()[
+            "step_up_token"
+        ]
         reauth_resp = client.post(
             "/api/v1/brokers/kotak_neo/reauth",
             headers={"X-Step-Up-Token": su2},

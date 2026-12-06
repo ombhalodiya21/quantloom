@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -40,7 +39,7 @@ class OrderIntentError(RuntimeError):
 
 
 def to_decimal(value: Any, *, default: Decimal = Decimal("0")) -> Decimal:
-    """Safely convert numeric or string values into exact Decimal without float intermediate math."""
+    """Safely convert values into exact Decimal without float intermediate math."""
     if value is None:
         return default
     if isinstance(value, Decimal):
@@ -52,7 +51,7 @@ def to_decimal(value: Any, *, default: Decimal = Decimal("0")) -> Decimal:
 
 
 def generate_client_order_id(run_id: str, seq: int, payload: str | dict[str, Any]) -> str:
-    """Return a deterministic clientOrderId <= 36 chars using [A-Za-z0-9_]: QL_<run6>_<seq>_<hash4>."""
+    """Return a deterministic clientOrderId <= 36 chars: QL_<run6>_<seq>_<hash4>."""
     clean_run = re.sub(r"[^A-Za-z0-9]", "", run_id or "manual").upper()
     run6 = (clean_run[-6:] if len(clean_run) >= 6 else clean_run).rjust(6, "0")
     canonical = (
@@ -112,7 +111,7 @@ class OrderIntentManager:
         run_id: str = "manual",
         seq: int | None = None,
     ) -> BrokerOrderResult:
-        """Persist PENDING_DISPATCH before venue call and resolve timeouts without duplicate sends."""
+        """Persist PENDING_DISPATCH before venue call and resolve timeouts safely."""
         client_id = self.next_client_order_id(run_id=run_id, order=order, seq=seq)
         qty_dec = to_decimal(order.qty)
         price_dec = to_decimal(order.price) if order.price is not None else None
@@ -130,7 +129,13 @@ class OrderIntentManager:
                     )
                     if resolved is not None:
                         return resolved
-                if existing.status in {"PENDING_DISPATCH", "SUBMITTED", "FILLED", "PARTIALLY_FILLED"}:
+                active_states = {
+                    "PENDING_DISPATCH",
+                    "SUBMITTED",
+                    "FILLED",
+                    "PARTIALLY_FILLED",
+                }
+                if existing.status in active_states:
                     raise OrderIntentError(
                         "DUPLICATE_ORDER_INTENT",
                         f"Order intent {client_id} already exists in state {existing.status}.",
@@ -157,7 +162,7 @@ class OrderIntentManager:
         dispatched_order = order.model_copy(update={"client_order_id": client_id})
         try:
             result = await broker.place_order(dispatched_order)
-        except (BrokerTimeoutError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, BrokerTimeoutError) as exc:
             async with self.session_factory() as session:
                 row = await session.get(OrderIntent, intent_id)
                 if row is not None:
@@ -297,13 +302,15 @@ class ExecutionReconciler:
         after_snap: dict[str, Any] = {}
 
         async with self.session_factory() as session:
+            open_states = [
+                "PENDING_DISPATCH",
+                "SUBMITTED",
+                "PARTIALLY_FILLED",
+                "UNKNOWN_SUBMIT_STATE",
+            ]
             open_intents = (
                 await session.scalars(
-                    select(OrderIntent).where(
-                        OrderIntent.status.in_(
-                            ["PENDING_DISPATCH", "SUBMITTED", "PARTIALLY_FILLED", "UNKNOWN_SUBMIT_STATE"]
-                        )
-                    )
+                    select(OrderIntent).where(OrderIntent.status.in_(open_states))
                 )
             ).all()
 
@@ -321,12 +328,11 @@ class ExecutionReconciler:
                 }
                 venue_by_oid = {o.order_id: o for o in venue_orders if o.order_id}
                 local_intents = [i for i in open_intents if i.broker_id == broker_id]
+                tracked_pos = self.expected_positions_by_broker.get(broker_id, {})
 
                 before_snap[broker_id] = {
                     "local_open_intents": len(local_intents),
-                    "expected_positions": {
-                        k: str(v) for k, v in self.expected_positions_by_broker.get(broker_id, {}).items()
-                    },
+                    "expected_positions": {k: str(v) for k, v in tracked_pos.items()},
                 }
                 after_snap[broker_id] = {
                     "venue_open_orders": len(venue_orders),
@@ -348,7 +354,10 @@ class ExecutionReconciler:
                                 "broker_id": broker_id,
                                 "kind": "UNKNOWN_ORDER_INTENT",
                                 "symbol": intent.symbol,
-                                "detail": f"Intent {intent.client_order_id} in UNKNOWN_SUBMIT_STATE.",
+                                "detail": (
+                                    f"Intent {intent.client_order_id} "
+                                    "in UNKNOWN_SUBMIT_STATE."
+                                ),
                             }
                         )
                         continue
@@ -363,7 +372,7 @@ class ExecutionReconciler:
                                 "symbol": intent.symbol,
                                 "detail": (
                                     f"Local intent {intent.client_order_id} "
-                                    f"missing from venue working orders."
+                                    "missing from venue working orders."
                                 ),
                             }
                         )
@@ -377,8 +386,8 @@ class ExecutionReconciler:
                                     "kind": "FILL_QTY_DRIFT",
                                     "symbol": intent.symbol,
                                     "detail": (
-                                        f"Intent {intent.client_order_id} filled local={local_filled} "
-                                        f"vs venue={venue_filled}."
+                                        f"Intent {intent.client_order_id} filled "
+                                        f"local={local_filled} vs venue={venue_filled}."
                                     ),
                                 }
                             )
@@ -400,7 +409,10 @@ class ExecutionReconciler:
                                 "broker_id": broker_id,
                                 "kind": "UNTRACKED_VENUE_ORDER",
                                 "symbol": vo.symbol,
-                                "detail": f"Venue order {vo.order_id} ({vo.side} {vo.qty}) not in local intents.",
+                                "detail": (
+                                    f"Venue order {vo.order_id} ({vo.side} {vo.qty}) "
+                                    "not in local intents."
+                                ),
                             }
                         )
 
@@ -414,7 +426,7 @@ class ExecutionReconciler:
                     venue_pos_map[key] = venue_pos_map.get(key, Decimal("0")) + signed_qty
 
                 if broker_id not in self.expected_positions_by_broker:
-                    # First observation of broker account in session: record baseline unless local intents already exist
+                    # First observation: record baseline unless local intents already exist
                     if trigger == "startup" and not local_intents and not venue_orders:
                         self.expected_positions_by_broker[broker_id] = dict(venue_pos_map)
                         expected_pos = venue_pos_map

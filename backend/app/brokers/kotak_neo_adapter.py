@@ -1,4 +1,4 @@
-"""Kotak Neo Trade API adapter with SEBI April 2026 compliance, Scrip Master, and freeze-qty slicing."""
+"""Kotak Neo adapter with SEBI April 2026 compliance, Scrip Master, and freeze-qty slicing."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -125,7 +125,7 @@ class TokenBucketRateLimiter:
 
             if fail_fast:
                 raise RateLimitExceededError(
-                    f"Kotak Neo order rate limit exceeded (>= {self.rate_per_sec:.1f} orders/s cap)."
+                    f"Kotak Neo order rate limit exceeded (>= {self.rate_per_sec:.1f}/s cap)."
                 )
             await asyncio.sleep(wait_seconds)
 
@@ -295,7 +295,8 @@ class KotakNeoBroker(BaseBroker):
         if self.session_state != "ACTIVE" or self.session_ist_date != today:
             reason = (
                 f"Kotak Neo IST daily session invalid (state={self.session_state}, "
-                f"session_date={self.session_ist_date}, today_ist={today}). Re-authenticate with TOTP+MPIN."
+                f"session_date={self.session_ist_date}, today_ist={today}). "
+                "Re-authenticate with TOTP+MPIN."
             )
             await self._trigger_session_expired(reason)
             raise BrokerAuthError(f"[SESSION_EXPIRED] {reason}")
@@ -424,7 +425,8 @@ class KotakNeoBroker(BaseBroker):
         hhmm = current.hour * 100 + current.minute
         if hhmm < 915 or hhmm > 1525:
             raise BrokerError(
-                f"[MARKET_HOURS] Order rejected outside 09:15-15:25 IST (now {current.strftime('%H:%M')} IST)."
+                "[MARKET_HOURS] Order rejected outside 09:15-15:25 IST "
+                f"(now {current.strftime('%H:%M')} IST)."
             )
         if product.strip().upper() == "MIS":
             sq_parts = self.mis_square_off_hhmm.split(":")
@@ -442,7 +444,7 @@ class KotakNeoBroker(BaseBroker):
         tick_size: Decimal,
         reference_price: Decimal | None = None,
     ) -> tuple[str, Decimal | None]:
-        """SEBI Apr 2026 Market Price Protection: convert unprotected MKT -> collared L when ref known."""
+        """SEBI Apr 2026 Market Price Protection: convert MKT -> collared L when ref is known."""
         if kotak_type != "MKT":
             if order.price is None:
                 return kotak_type, None
@@ -454,7 +456,8 @@ class KotakNeoBroker(BaseBroker):
             if self.allow_unprotected_market:
                 return "MKT", None
             raise BrokerError(
-                "[MPP_REQUIRED] SEBI April 2026 requires Market Price Protection (mpp_pct > 0) for market orders."
+                "[MPP_REQUIRED] SEBI April 2026 requires Market Price Protection "
+                "(mpp_pct > 0) for market orders."
             )
         ref = reference_price or (
             Decimal(str(order.reference_price)) if order.reference_price is not None else None
@@ -463,7 +466,8 @@ class KotakNeoBroker(BaseBroker):
             if self.allow_unprotected_market:
                 return "MKT", None
             raise BrokerError(
-                "[MPP_REQUIRED] Cannot compute Market Price Protection collar without reference price."
+                "[MPP_REQUIRED] Cannot compute Market Price Protection collar "
+                "without reference price."
             )
         multiplier = (
             Decimal("1") + (mpp / Decimal("100"))
@@ -524,7 +528,9 @@ class KotakNeoBroker(BaseBroker):
         client = self._build_sdk_client()
         raw = await asyncio.to_thread(client.limits)
         if self._looks_like_session_error(raw):
-            await self._trigger_session_expired("Kotak Neo limits returned unauthorized/expired session.")
+            await self._trigger_session_expired(
+                "Kotak Neo limits returned unauthorized/expired session."
+            )
             raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired.")
         data = raw.get("data", raw) if isinstance(raw, dict) else {}
         net_cash = float(
@@ -544,7 +550,9 @@ class KotakNeoBroker(BaseBroker):
         client = self._build_sdk_client()
         raw = await asyncio.to_thread(client.positions)
         if self._looks_like_session_error(raw):
-            await self._trigger_session_expired("Kotak Neo positions returned unauthorized/expired session.")
+            await self._trigger_session_expired(
+                "Kotak Neo positions returned unauthorized/expired session."
+            )
             raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired.")
         rows = raw.get("data", []) if isinstance(raw, dict) else []
         positions: list[BrokerPosition] = []
@@ -689,7 +697,9 @@ class KotakNeoBroker(BaseBroker):
         for slice_qty, slice_cid in slices:
             await seg_limiter.acquire(fail_fast=self.fail_fast_rate_limit)
             qty_str = (
-                str(int(slice_qty)) if slice_qty == slice_qty.to_integral_value() else str(slice_qty)
+                str(int(slice_qty))
+                if slice_qty == slice_qty.to_integral_value()
+                else str(slice_qty)
             )
             resp = await asyncio.to_thread(
                 client.place_order,
@@ -707,8 +717,12 @@ class KotakNeoBroker(BaseBroker):
                 tag=slice_cid or algo_tag,
             )
             if self._looks_like_session_error(resp):
-                await self._trigger_session_expired("Kotak Neo place_order rejected with session expiry.")
-                raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired during order placement.")
+                await self._trigger_session_expired(
+                    "Kotak Neo place_order rejected with session expiry."
+                )
+                raise BrokerAuthError(
+                    "[SESSION_EXPIRED] Kotak Neo session expired during order placement."
+                )
             if isinstance(resp, dict) and str(resp.get("stat", "")).lower() == "not_ok":
                 raise BrokerError(f"Kotak Neo order rejected: {resp.get('errMsg', resp)}")
             last_resp = resp
@@ -893,7 +907,11 @@ class KotakNeoBroker(BaseBroker):
             ip = await self.verify_static_ip()
             latency = round((time.perf_counter() - start) * 1000.0, 2)
             today = self._today_ist_str()
-            active_today = self._connected and self.session_state == "ACTIVE" and self.session_ist_date == today
+            active_today = (
+                self._connected
+                and self.session_state == "ACTIVE"
+                and self.session_ist_date == today
+            )
             return BrokerHealth(
                 broker=self.broker_id,
                 connected=active_today,
