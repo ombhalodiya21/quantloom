@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-ALLOWED_DOCS_ROOT_FILES = {"README.md", "README_CN.md"}
+ALLOWED_DOCS_ROOT_FILES: set[str] = set()
 IGNORED_DOCS_ROOT_FILES = {".DS_Store"}
 IGNORED_DIRECTORIES = {
     ".git",
@@ -23,6 +23,7 @@ IGNORED_DIRECTORIES = {
     "data",
     "logs",
     "node_modules",
+    "QuantLoom",
 }
 
 MARKDOWN_LINK_RE = re.compile(r"(!?)\[[^\]]*\]\(([^)]+)\)")

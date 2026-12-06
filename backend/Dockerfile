@@ -20,13 +20,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/python3.11/ensurepip && \
-    /usr/local/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=84.1.0" wheel && \
     groupadd --system --gid 1001 quantloom && \
     useradd --system --uid 1001 --gid quantloom --home /app quantloom && \
     mkdir -p /app/data /app/logs /app/config && \
     chown -R quantloom:quantloom /app
 
 COPY --from=builder /opt/venv /opt/venv
+RUN /opt/venv/bin/python -m pip uninstall -y pip setuptools wheel || true && \
+    /usr/local/bin/python -m pip uninstall -y pip setuptools wheel || true && \
+    rm -rf /opt/venv/lib/python3.11/site-packages/setuptools* /opt/venv/lib/python3.11/site-packages/pip* /opt/venv/lib/python3.11/site-packages/wheel* /opt/venv/lib/python3.11/site-packages/pkg_resources* \
+           /usr/local/lib/python3.11/site-packages/setuptools* /usr/local/lib/python3.11/site-packages/pip* /usr/local/lib/python3.11/site-packages/wheel* /usr/local/lib/python3.11/site-packages/pkg_resources* /usr/local/lib/python3.11/site-packages/_distutils_hack*
 COPY --chown=quantloom:quantloom alembic.ini ./alembic.ini
 COPY --chown=quantloom:quantloom alembic ./alembic
 COPY --chown=quantloom:quantloom app ./app

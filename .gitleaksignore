@@ -1,5 +1,2 @@
 # Gitleaks ignore allowlist — specific verified false-positive lines only.
 # Never add broad directory wildcards or blanket rule suppressions here.
-# Official AWS documentation placeholder key ID in email configuration docs:
-docs/deployment/NOTIFICATION_EMAIL_CONFIG_EN.md:aws-access-token:181
-docs/deployment/NOTIFICATION_EMAIL_CONFIG_CN.md:aws-access-token:183
