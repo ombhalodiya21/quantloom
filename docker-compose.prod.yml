@@ -149,6 +149,32 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
+  strategy-runner:
+    image: ghcr.io/${GITHUB_OWNER:-ombhalodiya21}/quantloom-backend:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: quantloom-strategy-runner-prod
+    profiles: ["sandbox"]
+    user: "10001:10001"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    command: ["python", "-m", "app.backtest.worker"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *default-logging
+    restart: "no"
+
 networks:
   quantloom_internal:
     driver: bridge

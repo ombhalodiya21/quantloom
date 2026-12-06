@@ -67,12 +67,14 @@ FORBIDDEN_CALLS = {
     "exec",
     "compile",
     "__import__",
+    "__builtins__",
     "getattr",
     "setattr",
     "delattr",
     "globals",
     "locals",
     "vars",
+    "dir",
     "input",
     "breakpoint",
 }
@@ -85,9 +87,14 @@ FORBIDDEN_ATTRIBUTES = {
     "__closure__",
     "__import__",
     "__class__",
+    "__base__",
     "__bases__",
     "__mro__",
+    "mro",
     "__dict__",
+    "__loader__",
+    "__spec__",
+    "__getattribute__",
     "__traceback__",
     "__frame__",
     "_pending_orders",
@@ -149,6 +156,40 @@ def validate_strategy_ast(code: str) -> ast.Module:
     return tree
 
 
+def _build_execution_command(backend_root: Path) -> list[str]:
+    from ..config import settings
+
+    if settings.resolved_sandbox_mode == "CONTAINER":
+        return [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--user",
+            "10001:10001",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges:true",
+            "--pids-limit",
+            "64",
+            "--memory",
+            "256m",
+            "--cpus",
+            "0.5",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=32m",
+            settings.strategy_runner_image,
+            "python",
+            "-m",
+            "app.backtest.worker",
+        ]
+    return [sys.executable, "-m", "app.backtest.worker"]
+
+
 def run_sandboxed_backtest(
     code: str,
     bars: list[OHLCVBar],
@@ -159,8 +200,14 @@ def run_sandboxed_backtest(
     commission_model: str = "binance_spot",
     commission_pct: float = 0.1,
     timeout_seconds: float = 10.0,
+    tie_breaker: str = "worst_case",
+    max_volume_participation: float | None = 0.05,
+    maker_fee_bps: float | None = None,
+    taker_fee_bps: float | None = None,
+    funding_rate_bps: float = 0.0,
+    india_segment: str | None = None,
 ) -> BacktestResult:
-    """Validate AST and execute the strategy inside an isolated subprocess."""
+    """Validate AST and execute the strategy inside an isolated subprocess or container."""
     validate_strategy_ast(code)
 
     payload = {
@@ -172,6 +219,12 @@ def run_sandboxed_backtest(
         "slippage_bps": slippage_bps,
         "commission_model": commission_model,
         "commission_pct": commission_pct,
+        "tie_breaker": tie_breaker,
+        "max_volume_participation": max_volume_participation,
+        "maker_fee_bps": maker_fee_bps,
+        "taker_fee_bps": taker_fee_bps,
+        "funding_rate_bps": funding_rate_bps,
+        "india_segment": india_segment,
     }
 
     backend_root = Path(__file__).resolve().parents[2]
@@ -182,9 +235,10 @@ def run_sandboxed_backtest(
         "PYTHONUNBUFFERED": "1",
     }
 
+    cmd = _build_execution_command(backend_root)
     try:
         completed = subprocess.run(
-            [sys.executable, "-m", "app.backtest.worker"],
+            cmd,
             cwd=str(backend_root),
             input=json.dumps(payload),
             capture_output=True,

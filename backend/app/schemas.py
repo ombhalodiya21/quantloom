@@ -16,6 +16,7 @@ class EnvironmentMode(StrEnum):
 class HealthResponse(BaseModel):
     status: str = "ok"
     engine: str = "quantloom-core"
+    sandbox_mode: str = "DEV_SUBPROCESS_MODE"
 
 
 class ScreenerInstrument(BaseModel):
@@ -109,9 +110,18 @@ class BacktestRunRequest(BaseModel):
     slippage_bps: float = Field(default=5.0, ge=0.0, le=500.0)
     commission_model: str = Field(
         default="binance_spot",
-        pattern="^(binance_spot|kotak_neo_equity|kotak_neo_fno|custom)$",
+        pattern="^(binance_spot|binance_perp|kotak_neo_equity|kotak_neo_fno|custom)$",
     )
     commission_pct: float = Field(default=0.1, ge=0.0, le=5.0)
+    tie_breaker: str = Field(default="worst_case", pattern="^(worst_case|ohlc_heuristic)$")
+    max_volume_participation: float = Field(default=0.05, gt=0.0, le=1.0)
+    maker_fee_bps: float | None = Field(default=None, ge=0.0, le=500.0)
+    taker_fee_bps: float | None = Field(default=None, ge=0.0, le=500.0)
+    funding_rate_bps: float = Field(default=0.0, ge=-100.0, le=100.0)
+    india_segment: str | None = Field(
+        default=None,
+        pattern="^(NSE_EQ_CNC|NSE_EQ_MIS|NFO_FUT|NFO_OPT)$",
+    )
     limit: int = Field(default=250, ge=20, le=500)
     code: str = Field(..., min_length=10, max_length=50_000)
 

@@ -380,8 +380,12 @@ _cached_public_ip: tuple[float, str | None] = (0.0, None)
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
 def health() -> HealthResponse:
-    """Return engine liveness status."""
-    return HealthResponse(status="ok", engine=settings.engine_name)
+    """Return engine liveness status and active strategy sandbox mode."""
+    return HealthResponse(
+        status="ok",
+        engine=settings.engine_name,
+        sandbox_mode=settings.resolved_sandbox_mode,
+    )
 
 
 @app.get("/api/v1/system/telemetry", response_model=SystemTelemetryResponse, tags=["system"])
@@ -705,6 +709,12 @@ async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
             slippage_bps=payload.slippage_bps,
             commission_model=payload.commission_model,
             commission_pct=payload.commission_pct,
+            tie_breaker=payload.tie_breaker,
+            max_volume_participation=payload.max_volume_participation,
+            maker_fee_bps=payload.maker_fee_bps,
+            taker_fee_bps=payload.taker_fee_bps,
+            funding_rate_bps=payload.funding_rate_bps,
+            india_segment=payload.india_segment,
         )
     except StrategyValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

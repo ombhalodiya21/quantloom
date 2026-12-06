@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     broker_api_rate_limit_per_min: int = Field(default=60)
     kill_switch_rate_limit_per_min: int = Field(default=30)
     public_ip_lookup_url: str = Field(default="https://api.ipify.org?format=json")
+    sandbox_mode: str = Field(default="DEV_SUBPROCESS_MODE")
+    strategy_runner_enabled: bool = Field(default=False)
+    strategy_runner_image: str = Field(default="quantloom-strategy-runner:latest")
 
     # Ledger & risk persistence (DATABASE_URL takes precedence when set, e.g. PostgreSQL prod)
     database_url: str = Field(default="")
@@ -89,6 +92,12 @@ class Settings(BaseSettings):
     def resolved_database_url(self) -> str:
         raw = self.database_url.strip() or self.paper_database_url.strip()
         return normalize_async_database_url(raw)
+
+    @property
+    def resolved_sandbox_mode(self) -> str:
+        if self.strategy_runner_enabled or self.sandbox_mode.strip().upper() == "CONTAINER":
+            return "CONTAINER"
+        return "DEV_SUBPROCESS_MODE"
 
 
 settings = Settings()

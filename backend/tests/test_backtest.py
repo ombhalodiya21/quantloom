@@ -306,6 +306,7 @@ class ExactRisingStrategy(Strategy):
         initial_capital=10_000.0,
         slippage_bps=10.0,
         commission_model="binance_spot",
+        max_volume_participation=1.0,
     )
 
     assert len(result.fills) == 2

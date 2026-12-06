@@ -8,7 +8,10 @@ client = TestClient(app)
 def test_health_endpoint() -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "engine": "quantloom-core"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["engine"] == "quantloom-core"
+    assert body["sandbox_mode"] in {"CONTAINER", "DEV_SUBPROCESS_MODE"}
 
 
 def test_cors_allows_localhost_3000() -> None:
