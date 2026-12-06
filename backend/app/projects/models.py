@@ -247,3 +247,115 @@ class LearnProgress(Base):
     lesson_slug: Mapped[str] = mapped_column(String(80), nullable=False)
     completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class PublicStrategy(Base):
+    __tablename__ = "public_strategies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    author_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="QuantLoom Research"
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    market_preset: Mapped[str] = mapped_column(String(24), nullable=False, default="CRYPTO")
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="BTCUSDT")
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    metrics_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    sparkline_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    upvotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bookmarks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class ForumPost(Base):
+    __tablename__ = "forum_posts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    author_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="QuantLoom Member"
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    tags_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    upvotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class ForumReply(Base):
+    __tablename__ = "forum_replies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    post_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("forum_posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    author_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="QuantLoom Member"
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    is_accepted_answer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    upvotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class ResearchPost(Base):
+    __tablename__ = "research_posts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    author_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="QuantLoom Research"
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    tags_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    linked_backtest_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    linked_notebook_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    snapshot_metrics_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    upvotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class ResearchComment(Base):
+    __tablename__ = "research_comments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    post_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("research_posts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    author_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="QuantLoom Member"
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)

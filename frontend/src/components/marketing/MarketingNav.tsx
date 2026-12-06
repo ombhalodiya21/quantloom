@@ -7,12 +7,13 @@ import { QuantLoomLockup } from '@/components/brand/QuantLoomLockup'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 
 const LINKS: Array<{ label: string; href: string; external?: boolean }> = [
-  { label: 'Pricing', href: '/pricing' },
+  { label: 'Datasets', href: '/data' },
+  { label: 'Strategies', href: '/strategies' },
   { label: 'Samples', href: '/samples' },
   { label: 'Learn', href: '/learn' },
   { label: 'Docs', href: '/docs' },
-  { label: 'Research', href: '/blog' },
-  { label: 'Data', href: '/status' },
+  { label: 'Community', href: '/community/forum' },
+  { label: 'Pricing', href: '/pricing' },
   { label: 'Lab', href: '/lab' },
 ]
 

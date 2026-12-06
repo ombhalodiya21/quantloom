@@ -1798,6 +1798,8 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
         symbol={backtestResult?.symbol || activeSymbol}
         bars={backtestResult?.bars?.length ? backtestResult.bars : bars}
         theme={theme}
+        strategyCode={code}
+        backtestResult={backtestResult}
       />
     </div>
   )

@@ -62,15 +62,24 @@ export function TopNav({
         </Link>
 
         {showWorkspaceSections && <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Workspace sections">
-          {WORKSPACE_SECTIONS.map((section) => section.id === 'projects' || section.id === 'backtests' || section.id === 'pipeline' ? (
-            <Link key={section.id} href={section.id === 'projects' ? '/projects' : section.id === 'backtests' ? '/backtests' : '/pipeline'} aria-current={pathname.startsWith(section.id === 'projects' ? '/projects' : section.id === 'backtests' ? '/backtests' : '/pipeline') ? 'page' : undefined} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${pathname.startsWith(section.id === 'projects' ? '/projects' : section.id === 'backtests' ? '/backtests' : '/pipeline') ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
-              {section.label}
-            </Link>
-          ) : (
-            <button key={section.id} type="button" aria-pressed={activeWorkspaceSection === section.id} onClick={() => onWorkspaceSectionChange?.(section.id)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${activeWorkspaceSection === section.id ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
-              {section.label}
-            </button>
-          ))}
+          {WORKSPACE_SECTIONS.map((section) => {
+            const routeMap: Partial<Record<WorkspaceSection, string>> = {
+              projects: '/projects',
+              backtests: '/backtests',
+              pipeline: '/pipeline',
+              data: '/data',
+            }
+            const routeHref = routeMap[section.id]
+            return routeHref ? (
+              <Link key={section.id} href={routeHref} aria-current={pathname.startsWith(routeHref) ? 'page' : undefined} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${pathname.startsWith(routeHref) ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
+                {section.label}
+              </Link>
+            ) : (
+              <button key={section.id} type="button" aria-pressed={activeWorkspaceSection === section.id} onClick={() => onWorkspaceSectionChange?.(section.id)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${activeWorkspaceSection === section.id ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
+                {section.label}
+              </button>
+            )
+          })}
         </nav>}
 
         <nav className="flex items-center gap-1" aria-label="Primary sections">

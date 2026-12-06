@@ -50,6 +50,7 @@ from .brokers import (
     StaticIpMismatchError,
     broker_plugin_registry,
 )
+from .community import datasets_router, explorer_router, forum_router
 from .config import settings
 from .education import learn_router, samples_router
 from .execution import (
@@ -190,6 +191,9 @@ app.include_router(notebooks_router)
 app.include_router(pipeline_router)
 app.include_router(samples_router)
 app.include_router(learn_router)
+app.include_router(datasets_router)
+app.include_router(explorer_router)
+app.include_router(forum_router)
 
 
 @app.middleware("http")

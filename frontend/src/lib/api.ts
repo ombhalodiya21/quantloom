@@ -57,6 +57,13 @@ import type {
   SpawnIdeaResponse,
   SampleAlgorithm,
   LearnCourse,
+  DatasetSummary,
+  DatasetPreviewResponse,
+  PublicStrategyItem,
+  ForumPostItem,
+  ForumReplyItem,
+  ResearchPostItem,
+  ResearchCommentItem,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -908,5 +915,189 @@ export function toggleLearnLessonProgress(payload: {
   return requestJson('/api/learn/progress', {
     method: 'POST',
     body: JSON.stringify(payload),
+  })
+}
+
+export function fetchDatasets(): Promise<DatasetSummary[]> {
+  return requestJson<DatasetSummary[]>('/api/datasets')
+}
+
+export function previewDataset(
+  datasetId: string,
+  params?: { symbol?: string; timeframe?: MarketTimeframe; limit?: number },
+): Promise<DatasetPreviewResponse> {
+  const qs = new URLSearchParams()
+  if (params?.symbol) qs.set('symbol', params.symbol)
+  if (params?.timeframe) qs.set('timeframe', params.timeframe)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<DatasetPreviewResponse>(
+    `/api/datasets/${encodeURIComponent(datasetId)}/preview${suffix}`,
+  )
+}
+
+export function getDatasetExportUrl(
+  datasetId: string,
+  format: 'csv' | 'json',
+  symbol: string,
+  timeframe: string,
+): string {
+  const qs = new URLSearchParams({ format, symbol, timeframe, limit: '200' })
+  return `${API_BASE_URL}/api/datasets/${encodeURIComponent(datasetId)}/export?${qs.toString()}`
+}
+
+export function fetchPublicStrategies(params?: {
+  market?: ProjectMarketPreset
+  search?: string
+  sort_by?: 'upvotes' | 'recent' | 'sharpe'
+}): Promise<PublicStrategyItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.market) qs.set('market', params.market)
+  if (params?.search) qs.set('search', params.search)
+  if (params?.sort_by) qs.set('sort_by', params.sort_by)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<PublicStrategyItem[]>(`/api/community/strategies${suffix}`)
+}
+
+export function fetchPublicStrategy(id: string): Promise<PublicStrategyItem> {
+  return requestJson<PublicStrategyItem>(`/api/community/strategies/${encodeURIComponent(id)}`)
+}
+
+export function publishPublicStrategy(payload: {
+  title: string
+  summary?: string
+  market_preset?: ProjectMarketPreset
+  symbol: string
+  timeframe?: MarketTimeframe
+  code: string
+  backtest_run_id?: string | null
+  metrics?: Record<string, string | number>
+  sparkline?: number[]
+  verdict?: 'PAPER-READY' | 'REJECTED' | null
+}): Promise<PublicStrategyItem> {
+  return requestJson<PublicStrategyItem>('/api/community/strategies', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function votePublicStrategy(
+  id: string,
+  action: 'upvote' | 'bookmark' = 'upvote',
+): Promise<{ id: string; upvotes: number; bookmarks: number }> {
+  return requestJson(`/api/community/strategies/${encodeURIComponent(id)}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  })
+}
+
+export function clonePublicStrategy(
+  id: string,
+): Promise<{ project_id: string; strategy_id: string; name: string }> {
+  return requestJson(`/api/community/strategies/${encodeURIComponent(id)}/clone`, {
+    method: 'POST',
+  })
+}
+
+export function fetchForumPosts(params?: {
+  tag?: string
+  search?: string
+}): Promise<ForumPostItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.tag) qs.set('tag', params.tag)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ForumPostItem[]>(`/api/community/forum${suffix}`)
+}
+
+export function createForumPost(payload: {
+  title: string
+  body: string
+  tags: string[]
+}): Promise<ForumPostItem> {
+  return requestJson<ForumPostItem>('/api/community/forum', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchForumPost(postId: string): Promise<ForumPostItem> {
+  return requestJson<ForumPostItem>(`/api/community/forum/${encodeURIComponent(postId)}`)
+}
+
+export function addForumReply(postId: string, body: string): Promise<ForumReplyItem> {
+  return requestJson<ForumReplyItem>(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+  )
+}
+
+export function acceptForumReply(
+  postId: string,
+  replyId: string,
+): Promise<{ reply_id: string; is_accepted_answer: boolean }> {
+  return requestJson(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies/${encodeURIComponent(replyId)}/accept`,
+    { method: 'POST' },
+  )
+}
+
+export function upvoteForumPost(postId: string): Promise<{ id: string; upvotes: number }> {
+  return requestJson(`/api/community/forum/${encodeURIComponent(postId)}/upvote`, {
+    method: 'POST',
+  })
+}
+
+export function upvoteForumReply(
+  postId: string,
+  replyId: string,
+): Promise<{ id: string; upvotes: number }> {
+  return requestJson(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies/${encodeURIComponent(replyId)}/upvote`,
+    { method: 'POST' },
+  )
+}
+
+export function fetchResearchPosts(params?: {
+  tag?: string
+  search?: string
+}): Promise<ResearchPostItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.tag) qs.set('tag', params.tag)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ResearchPostItem[]>(`/api/community/research${suffix}`)
+}
+
+export function createResearchPost(payload: {
+  title: string
+  summary?: string
+  body: string
+  tags: string[]
+  linked_backtest_id?: string | null
+  linked_notebook_id?: string | null
+}): Promise<ResearchPostItem> {
+  return requestJson<ResearchPostItem>('/api/community/research', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function addResearchComment(postId: string, body: string): Promise<ResearchCommentItem> {
+  return requestJson<ResearchCommentItem>(
+    `/api/community/research/${encodeURIComponent(postId)}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+  )
+}
+
+export function upvoteResearchPost(postId: string): Promise<{ id: string; upvotes: number }> {
+  return requestJson(`/api/community/research/${encodeURIComponent(postId)}/upvote`, {
+    method: 'POST',
   })
 }

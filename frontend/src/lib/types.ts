@@ -838,3 +838,98 @@ export interface LearnCourse {
   completed_count: number
   total_count: number
 }
+
+export interface DatasetSchemaField {
+  name: string
+  type: string
+}
+
+export interface DatasetSummary {
+  id: string
+  name: string
+  provider: string
+  asset_class: string
+  resolutions: string[]
+  history_span: string
+  byok_required: boolean
+  byok_badge: string
+  description: string
+  symbols: string[]
+  schema_fields: DatasetSchemaField[]
+  provider_configured: boolean
+  provider_mode: string
+}
+
+export interface DatasetPreviewResponse {
+  dataset: DatasetSummary
+  symbol: string
+  timeframe: MarketTimeframe | string
+  fallback: boolean
+  bar_count: number
+  bars: OHLCVBar[]
+}
+
+export interface PublicStrategyItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  summary: string
+  market_preset: ProjectMarketPreset
+  symbol: string
+  timeframe: MarketTimeframe | string
+  metrics: Record<string, string | number>
+  sparkline: number[]
+  upvotes: number
+  bookmarks: number
+  created_at: string
+  code?: string
+}
+
+export interface ForumReplyItem {
+  id: string
+  post_id: string
+  author_id?: string | null
+  author_name: string
+  body: string
+  is_accepted_answer: boolean
+  upvotes: number
+  created_at: string
+}
+
+export interface ForumPostItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  body: string
+  tags: string[]
+  upvotes: number
+  reply_count?: number
+  has_accepted_answer?: boolean
+  replies?: ForumReplyItem[]
+  created_at: string
+}
+
+export interface ResearchCommentItem {
+  id: string
+  author_name: string
+  body: string
+  created_at: string
+}
+
+export interface ResearchPostItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  summary: string
+  body: string
+  tags: string[]
+  linked_backtest_id?: string | null
+  linked_notebook_id?: string | null
+  snapshot_metrics: Record<string, number>
+  upvotes: number
+  comments: ResearchCommentItem[]
+  created_at: string
+}

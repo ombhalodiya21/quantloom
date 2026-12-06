@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { Download, Link2, MonitorDown, Share2, X } from 'lucide-react'
-import type { OHLCVBar } from '@/lib/types'
+import { publishPublicStrategy } from '@/lib/api'
+import type { BacktestRunResponse, OHLCVBar } from '@/lib/types'
 
 type SnapshotFormat = 'PNG' | 'SVG' | 'PDF'
 type SnapshotTheme = 'Dark' | 'Light' | 'Print'
@@ -12,12 +13,22 @@ function xmlSafe(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char] ?? char)
 }
 
-export function SnapshotModal({ open, onClose, symbol, bars, theme }: {
+export function SnapshotModal({
+  open,
+  onClose,
+  symbol,
+  bars,
+  theme,
+  strategyCode,
+  backtestResult,
+}: {
   open: boolean
   onClose: () => void
   symbol: string
   bars: OHLCVBar[]
   theme: 'dark' | 'light'
+  strategyCode?: string
+  backtestResult?: BacktestRunResponse | null
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null)
   const [note, setNote] = useState('')
@@ -139,8 +150,39 @@ export function SnapshotModal({ open, onClose, symbol, bars, theme }: {
     setStatus('Lab link copied.')
   }
   const publishIdea = async () => {
+    if (strategyCode && strategyCode.trim().length >= 10) {
+      try {
+        const spark = backtestResult?.equity_curve?.map((pt) => pt.value) ?? []
+        const metrics: Record<string, string | number> = backtestResult
+          ? {
+              sharpe_ratio: backtestResult.metrics.sharpe_ratio,
+              cagr_pct: backtestResult.metrics.cagr_pct,
+              max_drawdown_pct: backtestResult.metrics.max_drawdown_pct,
+              total_return_pct: backtestResult.metrics.total_return_pct,
+            }
+          : {}
+        const created = await publishPublicStrategy({
+          title: `${symbol} Snapshot Strategy`,
+          summary: note.trim() || `Sanitized snapshot shared for ${symbol}.`,
+          symbol,
+          timeframe: backtestResult?.timeframe ?? '1h',
+          code: strategyCode,
+          backtest_run_id: backtestResult?.run_id ?? null,
+          metrics,
+          sparkline: spark,
+        })
+        setStatus(`Published to Strategy Explorer (/strategies/${created.id}).`)
+        return
+      } catch (err) {
+        setStatus(
+          err instanceof Error
+            ? `${err.message} — copied draft link to clipboard instead.`
+            : 'Copied draft to clipboard.',
+        )
+      }
+    }
     await navigator.clipboard.writeText(`QuantLoom idea - ${symbol}\n\n${note}\n\n${window.location.origin}/lab?symbol=${encodeURIComponent(symbol)}`)
-    setStatus('Idea draft copied. Paste it into your research journal or issue tracker.')
+    setStatus('Idea draft copied. Sign in to publish directly to Strategy Explorer.')
   }
 
   return (
