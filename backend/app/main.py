@@ -1,13 +1,17 @@
 import asyncio
 import contextlib
+import hashlib
+import html
 import json
 import logging
 import math
 import time as pytime
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time, timedelta
+from unicodedata import category, normalize
 from typing import Any, Literal, cast
 from urllib.parse import unquote
 
@@ -60,6 +64,7 @@ from .paper import (
     PaperOrderError,
     PaperStrategyManager,
     PaperTradingEngine,
+    PublicContactMessage,
     create_paper_engine,
     create_paper_session_factory,
     init_paper_db,
@@ -109,6 +114,7 @@ from .schemas import (
     PaperResetRequest,
     PaperStrategyDeployRequest,
     PaperStrategyRunSchema,
+    PublicContactRequest,
     PositionItem,
     ReconciliationStatusResponse,
     RiskAuditLogItemSchema,
@@ -124,6 +130,7 @@ from .schemas import (
     WorkspaceSnapshot,
 )
 from .security import (
+    SlidingWindowRateLimiter,
     auth_session_store,
     enforce_broker_rate_limit,
     enforce_kill_switch_rate_limit,
@@ -137,6 +144,7 @@ from .security import (
 
 install_secret_scrubber()
 _logger = logging.getLogger("quantloom.api")
+public_contact_rate_limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=3600)
 
 app = FastAPI(
     title="QuantLoom Core API",
@@ -468,6 +476,96 @@ def health() -> HealthResponse:
         engine=settings.engine_name,
         sandbox_mode=settings.resolved_sandbox_mode,
     )
+
+
+def _sanitize_public_contact(value: str, *, multiline: bool = False) -> str:
+    normalized = normalize("NFKC", value).strip()
+    cleaned = "".join(
+        char
+        for char in normalized
+        if category(char) != "Cc" or (multiline and char in "\n\t\r")
+    )
+    return html.escape(cleaned, quote=True)
+
+
+@app.get("/api/public/status", tags=["public"])
+async def get_public_status() -> dict[str, Any]:
+    """Expose a minimal health summary with no credentials, addresses, or broker messages."""
+    try:
+        async with paper_db_engine.connect() as connection:
+            await connection.exec_driver_sql("SELECT 1")
+        database_status = "operational"
+    except Exception:
+        database_status = "unavailable"
+
+    providers = market_registry.provider_statuses()
+    binance_tick = market_registry.get_latest_tick("BTCUSDT")
+    binance_stale, _, _ = market_registry.is_feed_stale("BTCUSDT", require_seen=True)
+    binance_connected = bool(binance_tick and not binance_stale)
+
+    kotak_configured = bool(
+        settings.kotak_neo_consumer_key or settings.kotak_neo_access_token
+    )
+    kotak_session = "unknown"
+    kotak_ip_verified = False
+    try:
+        async with paper_session_factory() as session:
+            kotak_state = await session.get(BrokerSessionState, "kotak_neo")
+        if kotak_state is not None:
+            allowed_sessions = {"AUTHENTICATED", "REAUTH_REQUIRED", "UNAUTHENTICATED", "EXPIRED"}
+            stored_state = str(kotak_state.session_state).upper()
+            kotak_session = stored_state if stored_state in allowed_sessions else "UNKNOWN"
+            kotak_ip_verified = bool(kotak_state.verified_ip)
+    except Exception:
+        kotak_session = "unknown"
+
+    return {
+        "api": {"status": "operational"},
+        "database": {"status": database_status},
+        "sandbox_mode": settings.resolved_sandbox_mode,
+        "market_data_registry": {
+            "status": "operational" if providers else "unavailable",
+            "provider_count": len(providers),
+        },
+        "binance": {
+            "status": "connected" if binance_connected else "awaiting_market_tick",
+            "connected": binance_connected,
+        },
+        "kotak_neo": {
+            "configured": kotak_configured,
+            "session": kotak_session,
+            "static_ip_verified": kotak_ip_verified,
+        },
+    }
+
+
+@app.post("/api/public/contact", status_code=202, tags=["public"])
+async def create_public_contact(payload: PublicContactRequest, request: Request) -> dict[str, str]:
+    """Persist sanitized contact details while rate limiting by a one-way client key."""
+    client_host = request.client.host if request.client else "unknown"
+    client_key = hashlib.sha256(client_host.encode("utf-8")).hexdigest()
+    await public_contact_rate_limiter.check(client_key)
+    await _ensure_paper_ready()
+
+    name = _sanitize_public_contact(payload.name)
+    email = _sanitize_public_contact(payload.email).lower()
+    subject = _sanitize_public_contact(payload.subject)
+    message = _sanitize_public_contact(payload.message, multiline=True)
+    if not name or len(subject) < 3 or len(message) < 10:
+        raise HTTPException(status_code=422, detail="Please provide complete contact details.")
+
+    async with paper_session_factory() as session:
+        session.add(
+            PublicContactMessage(
+                id=str(uuid.uuid4()),
+                name=name,
+                email=email,
+                subject=subject,
+                message=message,
+            )
+        )
+        await session.commit()
+    return {"status": "received"}
 
 
 @app.get("/api/v1/system/telemetry", response_model=SystemTelemetryResponse, tags=["system"])

@@ -114,7 +114,7 @@ export function fetchAuthStatus(): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>('/api/auth/status')
 }
 
-async function createAuthSession(
+export async function createAuthSession(
   apiToken = '',
   ttlSeconds?: number,
 ): Promise<AuthSessionResponse> {

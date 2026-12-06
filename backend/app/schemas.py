@@ -20,6 +20,17 @@ class HealthResponse(BaseModel):
     sandbox_mode: str = "DEV_SUBPROCESS_MODE"
 
 
+class PublicContactRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(
+        min_length=6,
+        max_length=254,
+        pattern=r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+    )
+    subject: str = Field(min_length=3, max_length=160)
+    message: str = Field(min_length=10, max_length=5000)
+
+
 class ScreenerInstrument(BaseModel):
     symbol: str
     name: str

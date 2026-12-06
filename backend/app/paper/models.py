@@ -32,6 +32,19 @@ class Base(DeclarativeBase):
     """Declarative base for QuantLoom paper trading persistence tables."""
 
 
+class PublicContactMessage(Base):
+    """Sanitized public contact submissions, persisted without network identifiers."""
+
+    __tablename__ = "public_contact_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    subject: Mapped[str] = mapped_column(String(160))
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
 class PaperPortfolio(Base):
     __tablename__ = "paper_portfolios"
 
