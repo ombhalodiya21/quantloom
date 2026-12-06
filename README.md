@@ -332,9 +332,9 @@ broker_plugin_registry.register(
 
 **QuantLoom** is designed, built, and solely maintained by **Om Bhalodiya** ([@ombhalodiya21](https://github.com/ombhalodiya21)) — Copyright (c) 2026 **Om Bhalodiya**.
 
-### Development Notes
+### Acknowledgments
 
-QuantLoom is designed, architected, and maintained by **Om Bhalodiya**. Modern AI developer tools were used as productivity and coding assistants during parts of research, testing, and documentation.
+AI-assisted developer tools were used as productivity aids during coding and documentation.
 
 ---
 

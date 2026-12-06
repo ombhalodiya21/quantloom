@@ -81,7 +81,7 @@ def test_samples_clone_and_learning_progress_endpoints(monkeypatch) -> None:
         assert (
             client.post(
                 "/api/auth/signup",
-                json={"email": email, "password": password, "full_name": "P7 Learner"},
+                json={"email": email, "password": password, "full_name": "Course Learner"},
             ).status_code
             == 202
         )

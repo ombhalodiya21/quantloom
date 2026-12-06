@@ -1,159 +1,69 @@
-# ============================================
-# QuantLoom - Open Source Workspace
-# ============================================
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
 
-# ========================
-# Frontend
-# ========================
-# QuantLoom frontend and backend local artifacts
-backend/.env
-backend/venv/
-backend/.venv/
-backend/__pycache__/
-*.pyc
-frontend/.env.local
-frontend/.next/
-.next/
-frontend/node_modules/
+# Node.js and Next.js
 node_modules/
+.next/
+out/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
-backend/.ruff_cache/
-backend/.pytest_cache_quantloom/
-.ruff_cache/
-backend/logs/
-logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
 
-# ========================
-# Environment & Secrets
-# ========================
-.env
-.env.*
-!.env.example
-backend.env
-backend.env.bak.*
-backend_api_python/.env
-.codex-review/
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.old
+pytest_out.txt
+*_out.txt
 
-# ========================
-# IDE & OS
-# ========================
-.idea/
-.vscode/
-agent-tools/
-.cache/
-.codex/
-.codex-logs/
-.agents/
-.local_tools/
-outputs/
-.pytest_cache/
+# Operating systems and editors
+.DS_Store
+Thumbs.db
 *.swp
 *.swo
 *~
-.DS_Store
-Thumbs.db
 *.iml
+.idea/
+.vscode/
 
-# ========================
-# Python
-# ========================
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-/dist/
-build/
-*.egg
-.eggs/
-venv/
-.venv/
-env/
-backend_api_python/.test_deps/
-backend_api_python/.coverage
-backend_api_python/.coverage.*
-backend_api_python/coverage*.xml
-backend_api_python/htmlcov/
-
-# ========================
-# Node (if any remain)
-# ========================
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-yarn.lock
-
-# ========================
-# Logs & Runtime Data
-# ========================
-*.log
-pytest_out.txt
-*_out.txt
-_tmp_*.txt
-_i18n_*.txt
-backend_api_python/logs/
-backend_api_python/dist/
-
-# Local engineering notes, acceptance evidence, and generated audit reports.
-# Product and contributor documentation belongs in the repository-level docs/ tree.
-backend_api_python/docs/
-backend_api_python/reports/
-
-# QuantLoom MCP server build artifacts (PyPI release output, never committed)
-mcp_server/dist/
-mcp_server/build/
-mcp_server/.smoketest/
-mcp_server/src/quantloom_mcp.egg-info/
-backend_api_python/data/quantloom.db
-backend_api_python/data/memory/
-
-# ========================
-# Docker
-# ========================
-docker-compose.override.yml
-
-# Local design references, image generation notes, and visual QA output
-/docs/design-references/
-*.prompt.txt
-/audits/
-/design-qa*/
-/screenshots/
+# Local application artifacts
+backend/logs/
+logs/
+outputs/
+backups/
+screenshots/
 playwright-report/
 test-results/
-backups/
-/QuantLoom/
-.mypy_cache/
-.claude/
-.cursor/
-.windsurf/
-AGENTS.md
-GEMINI.md
-CLAUDE.md
-CODEX.md
-.cursorrules
-.windsurfrules
-.clinerules
-.agent/
-.gemini/
-.trae/
-.opencode/
-.kiro/
-.antigravity/
-.github/copilot-instructions.md
-.github/instructions/
-HANDOFF*.md
-PROMPT*.md
-PROMPTS*.md
-WALKTHROUGH*.md
-TASK*.md
-PLAN*.md
-*.prompt.md
-*.bak
-*.old
-*.tmp
+docker-compose.override.yml
+mcp_server/build/
+mcp_server/dist/
+mcp_server/.smoketest/
+mcp_server/src/quantloom_mcp.egg-info/

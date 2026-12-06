@@ -82,7 +82,7 @@ def test_prop_desk_live_results_suite_and_step_up_protection(monkeypatch) -> Non
 
         # Register an active LIVE deployment run cleanly for LIVE step-up checks
         live_run = LiveStrategyRunSchema(
-            run_id="live-p9-check",
+            run_id="live-suite-check",
             broker_id="kotak_neo",
             symbol="^NSEI",
             timeframe="1h",
