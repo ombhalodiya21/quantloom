@@ -97,3 +97,38 @@ class OrderIntent(Base):
         default=_utc_now,
         onupdate=_utc_now,
     )
+
+
+class BrokerSessionState(Base):
+    """Persisted daily session lifecycle state (IST trading day) for brokers like Kotak Neo."""
+
+    __tablename__ = "broker_session_states"
+
+    broker_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    session_state: Mapped[str] = mapped_column(String(32), default="UNAUTHENTICATED")
+    trading_day_ist: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    algo_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_auth_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    message: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utc_now,
+        onupdate=_utc_now,
+    )
+
+
+class NotificationConfig(Base):
+    """Persisted encrypted outbound alert channels (Telegram Bot, Webhook)."""
+
+    __tablename__ = "notification_configs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default="default")
+    telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    webhook_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    encrypted_secrets: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utc_now,
+        onupdate=_utc_now,
+    )

@@ -63,8 +63,11 @@ from .paper import (
     init_paper_db,
 )
 from .risk import (
+    BrokerSessionState,
     CredentialSummary,
     FernetCredentialVault,
+    NotificationConfig,
+    OrderIntent,
     RiskAuditLog,
     RiskLimitsSchema,
     RiskManager,
@@ -1199,6 +1202,10 @@ async def _get_or_build_live_broker(broker_id: str) -> BaseBroker:
             whitelisted_static_ip=static_ip or "",
             public_ip_lookup_url=settings.public_ip_lookup_url,
             environment="prod" if env_name in {"live", "prod"} else env_name,
+            algo_id=settings.kotak_algo_id,
+            mpp_pct=settings.kotak_mpp_pct,
+            enforce_market_hours=settings.kotak_enforce_market_hours,
+            mis_square_off_hhmm=settings.kotak_mis_square_off_hhmm,
         )
     else:
         broker = broker_plugin_registry.create(clean_id, **secrets_map)
@@ -1225,6 +1232,67 @@ async def connect_live_broker(
         else:
             health = await broker.connect()
         connected_live_brokers[clean_id] = broker
+        if clean_id == "kotak_neo":
+            async with paper_session_factory() as session:
+                state_row = await session.get(BrokerSessionState, "kotak_neo")
+                if state_row is None:
+                    state_row = BrokerSessionState(broker_id="kotak_neo")
+                    session.add(state_row)
+                state_row.session_state = getattr(broker, "session_state", "ACTIVE")
+                state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
+                state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
+                state_row.verified_ip = health.public_ip
+                state_row.last_auth_at = datetime.now(UTC)
+                state_row.message = health.message
+                await session.commit()
+        return health
+    except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/v1/brokers/kotak_neo/reauth",
+    response_model=BrokerHealth,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("kotak_reauth")),
+    ],
+)
+async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> BrokerHealth:
+    """Re-authenticate Kotak Neo daily IST session live without container restart."""
+    await _ensure_paper_ready()
+    try:
+        broker = await _get_or_build_live_broker("kotak_neo")
+        if hasattr(broker, "reauth"):
+            health = await broker.reauth(  # type: ignore[attr-defined]
+                totp_code=payload.totp_code if payload else "",
+                mpin=payload.mpin if payload else "",
+            )
+        else:
+            health = await broker.connect()
+        connected_live_brokers["kotak_neo"] = broker
+        async with paper_session_factory() as session:
+            state_row = await session.get(BrokerSessionState, "kotak_neo")
+            if state_row is None:
+                state_row = BrokerSessionState(broker_id="kotak_neo")
+                session.add(state_row)
+            state_row.session_state = getattr(broker, "session_state", "ACTIVE")
+            state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
+            state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
+            state_row.verified_ip = health.public_ip
+            state_row.last_auth_at = datetime.now(UTC)
+            state_row.message = health.message
+            session.add(
+                RiskAuditLog(
+                    event_type="KOTAK_SESSION_REAUTH",
+                    actor="operator",
+                    broker_id="kotak_neo",
+                    details=f"Re-authenticated Kotak Neo session ({state_row.trading_day_ist} IST).",
+                )
+            )
+            await session.commit()
         return health
     except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1315,6 +1383,9 @@ async def place_live_broker_order(
         exchange_segment=payload.exchange_segment,
         validity=payload.validity,
         client_order_id=payload.client_order_id,
+        algo_id=payload.algo_id,
+        mpp_pct=payload.mpp_pct,
+        reference_price=payload.reference_price,
     )
     ref_price = (
         payload.reference_price

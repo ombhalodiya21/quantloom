@@ -15,7 +15,7 @@ from .base import (
     StaticIpMismatchError,
 )
 from .binance_adapter import BinanceLiveBroker, BinanceUserDataStream, round_to_step
-from .kotak_neo_adapter import KotakNeoBroker, TokenBucketRateLimiter
+from .kotak_neo_adapter import KotakNeoBroker, ScripMasterEntry, TokenBucketRateLimiter
 from .registry import BrokerPluginRegistry, BrokerPluginSpec
 
 broker_plugin_registry = BrokerPluginRegistry()
@@ -57,6 +57,7 @@ __all__ = [
     "BrokerTimeoutError",
     "KotakNeoBroker",
     "RateLimitExceededError",
+    "ScripMasterEntry",
     "StaticIpMismatchError",
     "TokenBucketRateLimiter",
     "broker_plugin_registry",

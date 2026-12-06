@@ -292,6 +292,7 @@ class BrokerCredentialSaveRequest(BaseModel):
 
 class BrokerConnectRequest(BaseModel):
     totp_code: str = Field(default="")
+    mpin: str = Field(default="")
 
 
 class LiveOrderCreateRequest(BaseModel):
@@ -306,6 +307,8 @@ class LiveOrderCreateRequest(BaseModel):
     validity: str = Field(default="DAY")
     client_order_id: str | None = None
     reference_price: float | None = Field(default=None, gt=0.0)
+    algo_id: str | None = None
+    mpp_pct: float | None = Field(default=None, ge=0.0, le=20.0)
 
 
 class RiskLimitsUpdateRequest(BaseModel):

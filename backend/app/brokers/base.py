@@ -60,6 +60,9 @@ class BrokerOrderRequest(BaseModel):
     client_order_id: str | None = None
     disclosed_qty: float = 0.0
     amo: str = "NO"
+    algo_id: str | None = None
+    mpp_pct: float | None = None
+    reference_price: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

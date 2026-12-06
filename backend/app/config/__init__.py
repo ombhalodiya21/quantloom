@@ -13,7 +13,6 @@ def normalize_async_database_url(raw_url: str) -> str:
     if cleaned.startswith("postgres://"):
         return "postgresql+asyncpg://" + cleaned[len("postgres://") :]
     if cleaned.startswith("postgresql+"):
-        # Replace sync or alternate driver (e.g. +psycopg2) with asyncpg
         scheme, rest = cleaned.split("://", 1)
         _ = scheme
         return f"postgresql+asyncpg://{rest}"
@@ -60,6 +59,10 @@ class Settings(BaseSettings):
     finnhub_api_key: str = Field(default="")
     kotak_neo_consumer_key: str = Field(default="")
     kotak_neo_access_token: str = Field(default="")
+    kotak_algo_id: str = Field(default="QL-ALGO-01")
+    kotak_mpp_pct: float = Field(default=1.5)
+    kotak_enforce_market_hours: bool = Field(default=False)
+    kotak_mis_square_off_hhmm: str = Field(default="15:10")
     binance_api_key: str = Field(default="")
     binance_api_secret: str = Field(default="")
     binance_testnet_api_key: str = Field(default="")
