@@ -331,6 +331,9 @@ async def _ensure_paper_ready() -> None:
         paper_engine._lock = asyncio.Lock()
         risk_manager._lock = asyncio.Lock()
         market_registry._lock = asyncio.Lock()
+        market_registry._last_tick_mono.clear()
+        market_registry._fresh_tick_streak.clear()
+        market_registry._feed_stale_state.clear()
         auth_session_store._lock = asyncio.Lock()
         execution_reconciler.drifted = False
         execution_reconciler.state = "SYNCED"
@@ -1420,15 +1423,16 @@ async def place_live_broker_order(
                 "Synchronize via /api/execution/reconciliation/sync before placing orders."
             ),
         )
-    stale, age_s, thresh_s = market_registry.is_feed_stale(payload.symbol)
-    if stale:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"[FEED_STALE] Market feed for {payload.symbol} stale "
-                f"({age_s:.1f}s > {thresh_s:.1f}s)."
-            ),
-        )
+    if any(run.status == "RUNNING" for run in live_strategy_runs.values()):
+        stale, age_s, thresh_s = market_registry.is_feed_stale(payload.symbol)
+        if stale:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"[FEED_STALE] Market feed for {payload.symbol} stale "
+                    f"({age_s:.1f}s > {thresh_s:.1f}s)."
+                ),
+            )
 
     paper_snap = await paper_engine.get_snapshot()
     daily_pnl = float(paper_snap["realized_pnl"]) + float(paper_snap["unrealized_pnl"])  # type: ignore[arg-type]
