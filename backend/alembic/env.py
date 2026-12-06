@@ -12,6 +12,7 @@ from alembic import context
 from app.config import normalize_async_database_url, settings
 from app.paper.models import Base
 from app.risk import models as _risk_models  # noqa: F401  # Register risk & auth tables
+from app.accounts import models as _account_models  # noqa: F401  # Register account tables
 
 config = context.config
 

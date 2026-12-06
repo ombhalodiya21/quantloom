@@ -91,6 +91,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: mergedHeaders,
     cache: 'no-store',
+    credentials: 'include',
   })
 
   if (!response.ok) {

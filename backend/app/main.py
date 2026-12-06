@@ -11,15 +11,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time, timedelta
-from unicodedata import category, normalize
 from typing import Any, Literal, cast
+from unicodedata import category, normalize
 from urllib.parse import unquote
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from .accounts import models as _account_models  # noqa: F401  # Register user account tables
+from .accounts.router import router as account_router
 from .ai_strategist import (
     LLMGenerationError,
     StrategyCandidate,
@@ -114,8 +116,8 @@ from .schemas import (
     PaperResetRequest,
     PaperStrategyDeployRequest,
     PaperStrategyRunSchema,
-    PublicContactRequest,
     PositionItem,
+    PublicContactRequest,
     ReconciliationStatusResponse,
     RiskAuditLogItemSchema,
     RiskKillSwitchRequest,
@@ -168,9 +170,28 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
+app.include_router(account_router)
+
+
+@app.middleware("http")
+async def enforce_scoped_api_token(request: Request, call_next):
+    """Apply scoped-token checks consistently, including API routes without legacy auth deps."""
+    authorization = request.headers.get("authorization", "")
+    token = (
+        authorization[7:].strip()
+        if authorization.lower().startswith("bearer ")
+        else request.headers.get("x-api-key", "").strip()
+    )
+    if token.startswith("ql_"):
+        try:
+            await require_api_auth(request)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
 
 market_registry = MarketDataRegistry(
     alpaca_key=settings.alpaca_api_key,
@@ -360,6 +381,10 @@ async def _ensure_paper_ready() -> None:
         _paper_db_initialized = True
 
 
+app.state.paper_session_factory = paper_session_factory
+app.state.ensure_paper_ready = _ensure_paper_ready
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     global _reconcile_task
@@ -481,9 +506,7 @@ def health() -> HealthResponse:
 def _sanitize_public_contact(value: str, *, multiline: bool = False) -> str:
     normalized = normalize("NFKC", value).strip()
     cleaned = "".join(
-        char
-        for char in normalized
-        if category(char) != "Cc" or (multiline and char in "\n\t\r")
+        char for char in normalized if category(char) != "Cc" or (multiline and char in "\n\t\r")
     )
     return html.escape(cleaned, quote=True)
 
@@ -503,9 +526,7 @@ async def get_public_status() -> dict[str, Any]:
     binance_stale, _, _ = market_registry.is_feed_stale("BTCUSDT", require_seen=True)
     binance_connected = bool(binance_tick and not binance_stale)
 
-    kotak_configured = bool(
-        settings.kotak_neo_consumer_key or settings.kotak_neo_access_token
-    )
+    kotak_configured = bool(settings.kotak_neo_consumer_key or settings.kotak_neo_access_token)
     kotak_session = "unknown"
     kotak_ip_verified = False
     try:
@@ -1113,6 +1134,7 @@ def get_auth_status() -> AuthStatusResponse:
 @app.post("/api/auth/session", response_model=AuthSessionResponse, tags=["auth"])
 async def create_auth_session(
     request: Request,
+    response: Response,
     payload: AuthSessionRequest | None = None,
 ) -> AuthSessionResponse:
     """Exchange bootstrap QUANTLOOM_API_TOKEN (or dev operator request) for short-lived JWT."""
@@ -1126,6 +1148,15 @@ async def create_auth_session(
     await verify_bootstrap_token(header_token or body_token)
     ttl = payload.ttl_seconds if payload else None
     issued = auth_session_store.issue_session(ttl_seconds=ttl)
+    response.set_cookie(
+        "quantloom_session",
+        issued["access_token"],
+        httponly=True,
+        secure=settings.environment.lower() == "production",
+        samesite="lax",
+        max_age=issued["expires_in"],
+        path="/",
+    )
     return AuthSessionResponse(
         **issued,
         auth_required=bool(settings.quantloom_api_token.strip()),
@@ -1405,8 +1436,7 @@ async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> Broke
                     actor="operator",
                     broker_id="kotak_neo",
                     details=(
-                        f"Re-authenticated Kotak Neo session "
-                        f"({state_row.trading_day_ist} IST)."
+                        f"Re-authenticated Kotak Neo session ({state_row.trading_day_ist} IST)."
                     ),
                 )
             )
@@ -1691,8 +1721,7 @@ async def start_live_strategy(payload: LiveStrategyStartRequest) -> LiveStrategy
                 actor="operator",
                 broker_id=clean_broker,
                 details=(
-                    f"Started guarded live strategy {run_id} "
-                    f"on {run.symbol} ({run.timeframe})."
+                    f"Started guarded live strategy {run_id} on {run.symbol} ({run.timeframe})."
                 ),
             )
         )

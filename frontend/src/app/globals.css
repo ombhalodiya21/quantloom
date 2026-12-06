@@ -1,4 +1,10 @@
 @import "tailwindcss";
+
+:root {
+  --font-inter: Arial, Helvetica, sans-serif;
+  --font-space-grotesk: Arial, Helvetica, sans-serif;
+  --font-jetbrains-mono: Consolas, "Courier New", monospace;
+}
 @import "../styles/tokens.css";
 @config "../../tailwind.config.mjs";
 
