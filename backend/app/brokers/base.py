@@ -152,3 +152,19 @@ class BaseBroker(ABC):
     @abstractmethod
     async def health_check(self) -> BrokerHealth:
         """Return connectivity, server-time/session status, and latency."""
+
+    async def get_open_orders(self) -> list[BrokerOrderResult]:
+        """Return currently working open orders at the venue."""
+        return []
+
+    async def get_order_by_client_id(
+        self,
+        client_order_id: str,
+        symbol: str | None = None,
+    ) -> BrokerOrderResult | None:
+        """Resolve an ambiguous order submission via deterministic client_order_id."""
+        _ = symbol
+        for order in await self.get_open_orders():
+            if order.client_order_id == client_order_id:
+                return order
+        return None

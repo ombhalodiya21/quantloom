@@ -508,3 +508,18 @@ class VaultExportResponse(BaseModel):
     exported_at: str
     warning: str
     credentials: list[EncryptedCredentialExportItem]
+
+
+class ReconciliationDiscrepancySchema(BaseModel):
+    broker_id: str
+    kind: str
+    symbol: str
+    detail: str
+
+
+class ReconciliationStatusResponse(BaseModel):
+    state: str
+    drifted: bool
+    last_checked_at: str | None = None
+    discrepancies: list[ReconciliationDiscrepancySchema] = Field(default_factory=list)
+    paused_runs: list[str] = Field(default_factory=list)

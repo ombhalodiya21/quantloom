@@ -156,8 +156,23 @@ class PaperStrategyManager:
     async def stop_all(self) -> None:
         for run_id in list(self._runs.keys()):
             managed = self._runs.get(run_id)
-            if managed and managed.status in {"RUNNING", "PAUSED"}:
+            if managed and managed.status in {"RUNNING", "PAUSED", "PAUSED_DRIFT"}:
                 await self.stop_run(run_id)
+
+    async def pause_all_for_drift(self, status_label: str = "PAUSED_DRIFT") -> list[str]:
+        paused: list[str] = []
+        for run_id, managed in list(self._runs.items()):
+            if managed.status == "RUNNING":
+                managed.pause_event.clear()
+                managed.status = status_label
+                await self._persist_status(run_id, status_label)
+                await self._append_log(
+                    managed,
+                    "WARN",
+                    "RECONCILIATION_DRIFT detected: auto-paused strategy execution.",
+                )
+                paused.append(run_id)
+        return paused
 
     async def list_runs(self, portfolio_id: str = "default") -> list[dict[str, object]]:
         if self._runs:
@@ -255,10 +270,30 @@ class PaperStrategyManager:
             for line in ready_data.get("logs", []):
                 await self._append_log(managed, "INFO", str(line))
 
+            stale_logged = False
             while managed.status in {"RUNNING", "PAUSED"}:
                 await managed.pause_event.wait()
                 if managed.status not in {"RUNNING", "PAUSED"}:
                     break
+
+                stale, age_s, thresh_s = self.market_registry.is_feed_stale(managed.symbol)
+                if stale:
+                    if not stale_logged:
+                        await self._append_log(
+                            managed,
+                            "FEED_STALE",
+                            f"Feed for {managed.symbol} stale ({age_s:.1f}s > {thresh_s:.1f}s). Blocking signals until recovery.",
+                        )
+                        stale_logged = True
+                    await asyncio.sleep(tick_interval_seconds)
+                    continue
+                if stale_logged:
+                    stale_logged = False
+                    await self._append_log(
+                        managed,
+                        "INFO",
+                        f"FEED_RECOVERED for {managed.symbol}. Resuming signal evaluation.",
+                    )
 
                 tick = await self.market_registry._poll_or_simulate_symbol(managed.symbol)
                 snap = await self.paper_engine.get_snapshot(portfolio_id=managed.portfolio_id)

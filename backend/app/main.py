@@ -44,6 +44,11 @@ from .brokers import (
     broker_plugin_registry,
 )
 from .config import settings
+from .execution import (
+    ExecutionReconciler,
+    OrderIntentError,
+    OrderIntentManager,
+)
 from .logging_security import install_secret_scrubber, scrub_secrets
 from .market_data import MarketDataRegistry, ProviderStatus
 from .paper import (
@@ -98,6 +103,7 @@ from .schemas import (
     PaperStrategyDeployRequest,
     PaperStrategyRunSchema,
     PositionItem,
+    ReconciliationStatusResponse,
     RiskAuditLogItemSchema,
     RiskKillSwitchRequest,
     RiskKillSwitchResponse,
@@ -176,6 +182,11 @@ risk_manager = RiskManager(session_factory=paper_session_factory)
 connected_live_brokers: dict[str, BaseBroker] = {}
 live_open_orders: list[tuple[str, str, str | None]] = []
 live_strategy_runs: dict[str, LiveStrategyRunSchema] = {}
+order_intent_manager = OrderIntentManager(session_factory=paper_session_factory)
+execution_reconciler = ExecutionReconciler(
+    session_factory=paper_session_factory,
+    active_brokers=connected_live_brokers,
+)
 
 _SCREENER_CATALOG: list[ScreenerInstrument] = [
     ScreenerInstrument(
@@ -264,6 +275,28 @@ paper_strategy_manager = PaperStrategyManager(
 
 _paper_db_initialized = False
 _paper_init_lock = asyncio.Lock()
+_reconcile_task: asyncio.Task[None] | None = None
+
+
+async def _pause_live_and_paper_for_drift(status_label: str = "PAUSED_DRIFT") -> list[str]:
+    paused = await paper_strategy_manager.pause_all_for_drift(status_label=status_label)
+    for run_id, run in list(live_strategy_runs.items()):
+        if run.status == "RUNNING":
+            live_strategy_runs[run_id] = run.model_copy(update={"status": status_label})
+            paused.append(run_id)
+    return paused
+
+
+async def _reconciler_loop() -> None:
+    while True:
+        try:
+            await asyncio.sleep(60.0)
+            if connected_live_brokers:
+                await execution_reconciler.reconcile_all(trigger="periodic_60s")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _logger.warning("Background reconciler iteration failed: %s", scrub_secrets(repr(exc)))
 
 
 async def _ensure_paper_ready() -> None:
@@ -275,16 +308,36 @@ async def _ensure_paper_ready() -> None:
             return
         await init_paper_db(paper_db_engine)
         auth_session_store.bind_session_factory(paper_session_factory)
+        order_intent_manager.session_factory = paper_session_factory
+        execution_reconciler.session_factory = paper_session_factory
+        execution_reconciler.active_brokers = connected_live_brokers
+        execution_reconciler.drifted = False
+        execution_reconciler.state = "SYNCED"
+        execution_reconciler.discrepancies = []
+        execution_reconciler.paused_runs = []
+        execution_reconciler.expected_positions_by_broker.clear()
+        execution_reconciler.expected_cash_by_broker.clear()
+        execution_reconciler.register_pause_callback(_pause_live_and_paper_for_drift)
+        limits = await risk_manager.get_limits()
+        halted = bool(limits.kill_switch_engaged or limits.trading_halted)
+        _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = halted
+        _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = halted
         await paper_engine.start()
         _paper_db_initialized = True
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    global _reconcile_task
     await _ensure_paper_ready()
+    if connected_live_brokers:
+        await execution_reconciler.reconcile_all(trigger="startup")
+    _reconcile_task = asyncio.create_task(_reconciler_loop())
     try:
         yield
     finally:
+        if _reconcile_task is not None and not _reconcile_task.done():
+            _reconcile_task.cancel()
         await paper_strategy_manager.stop_all()
         await paper_engine.stop()
         await paper_db_engine.dispose()
@@ -1262,7 +1315,22 @@ async def place_live_broker_order(
         or 100.0
     )
 
-    # Mandatory Pre-Trade Risk Guardrails (cannot be bypassed)
+    # Mandatory Pre-Trade Risk Guardrails & Drift Block (cannot be bypassed)
+    if execution_reconciler.drifted:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "[RECONCILIATION_DRIFT] Execution drifted from venue state. "
+                "Synchronize via /api/execution/reconciliation/sync before placing orders."
+            ),
+        )
+    stale, age_s, thresh_s = market_registry.is_feed_stale(payload.symbol)
+    if stale:
+        raise HTTPException(
+            status_code=503,
+            detail=f"[FEED_STALE] Market feed for {payload.symbol} stale ({age_s:.1f}s > {thresh_s:.1f}s).",
+        )
+
     paper_snap = await paper_engine.get_snapshot()
     daily_pnl = float(paper_snap["realized_pnl"]) + float(paper_snap["unrealized_pnl"])  # type: ignore[arg-type]
     try:
@@ -1272,8 +1340,13 @@ async def place_live_broker_order(
             reference_price=float(ref_price),
             current_daily_pnl=daily_pnl,
         )
-        result = await broker.place_order(order_req)
-    except RiskViolationError as exc:
+        result = await order_intent_manager.dispatch_with_intent(
+            broker=broker,
+            broker_id=clean_id,
+            order=order_req,
+            run_id="manual",
+        )
+    except (RiskViolationError, OrderIntentError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except (
         StaticIpMismatchError,
@@ -1540,6 +1613,33 @@ async def reset_risk_kill_switch() -> dict[str, Any]:
     _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = False
     _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = False
     return await risk_manager.reset_kill_switch()
+
+
+@app.get(
+    "/api/execution/reconciliation/status",
+    response_model=ReconciliationStatusResponse,
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_execution_reconciliation_status() -> ReconciliationStatusResponse:
+    await _ensure_paper_ready()
+    return ReconciliationStatusResponse.model_validate(execution_reconciler.status_snapshot())
+
+
+@app.post(
+    "/api/execution/reconciliation/sync",
+    response_model=ReconciliationStatusResponse,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("reconcile_sync")),
+    ],
+)
+async def sync_execution_reconciliation() -> ReconciliationStatusResponse:
+    await _ensure_paper_ready()
+    snap = await execution_reconciler.sync_from_venue()
+    return ReconciliationStatusResponse.model_validate(snap)
 
 
 async def _execute_ai_strategist(

@@ -30,6 +30,8 @@ VALID_STEP_UP_ACTIONS = frozenset(
         "flatten_all",
         "vault_update",
         "vault_export",
+        "reconcile_sync",
+        "kotak_reauth",
         "*",
     }
 )

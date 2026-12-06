@@ -38,6 +38,7 @@ class RiskConfig(Base):
     max_orders_per_day: Mapped[int] = mapped_column(Integer, default=200)
     duplicate_debounce_seconds: Mapped[float] = mapped_column(Float, default=3.0)
     kill_switch_engaged: Mapped[bool] = mapped_column(Boolean, default=False)
+    trading_halted: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utc_now,
@@ -68,3 +69,31 @@ class AuthRevokedToken(Base):
     jti: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class OrderIntent(Base):
+    """Write-ahead durable order intent preventing duplicate dispatch on retries/timeouts."""
+
+    __tablename__ = "order_intents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_order_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    run_id: Mapped[str] = mapped_column(String(64), index=True, default="manual")
+    broker_id: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    side: Mapped[str] = mapped_column(String(8))
+    order_type: Mapped[str] = mapped_column(String(16))
+    qty_str: Mapped[str] = mapped_column(String(32))
+    price_str: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), index=True, default="PENDING_DISPATCH")
+    broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    filled_qty_str: Mapped[str] = mapped_column(String(32), default="0")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    before_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utc_now,
+        onupdate=_utc_now,
+    )
