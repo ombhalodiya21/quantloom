@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
@@ -44,6 +45,13 @@ def test_xss_sanitizer_strips_executable_payloads() -> None:
     assert "onerror=" not in cleaned.lower()
     assert "javascript:" not in cleaned.lower()
     assert "safe markdown **bold**" in cleaned
+
+    # Regression lock against polynomial ReDoS on pathological '<' / '<svg' input
+    adversarial = "<   <svg" * 2000 + " <" * 2000 + " trailing"
+    t0 = time.perf_counter()
+    res = sanitize_markdown_text(adversarial)
+    assert time.perf_counter() - t0 < 0.5
+    assert res.endswith("trailing")
 
 
 def test_datasets_preview_export_strategy_explorer_and_forum_auth(monkeypatch) -> None:

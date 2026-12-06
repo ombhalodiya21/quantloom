@@ -7,7 +7,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" wheel && \
+    pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=84.1.0" wheel && \
     pip install --no-cache-dir -r requirements.txt
 
 FROM python:3.11.11-slim@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5 AS runner
@@ -20,7 +20,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/python3.11/ensurepip && \
-    /usr/local/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=78.1.1" wheel && \
+    /usr/local/bin/python -m pip install --no-cache-dir --upgrade "pip>=25.0" "setuptools>=84.1.0" wheel && \
     groupadd --system --gid 1001 quantloom && \
     useradd --system --uid 1001 --gid quantloom --home /app quantloom && \
     mkdir -p /app/data /app/logs /app/config && \

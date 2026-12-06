@@ -259,3 +259,32 @@ def test_loom_agent_diff_traceback_paper_deploy_and_live_refusal(monkeypatch) ->
         assert live_refusal_b.status_code == 200
         assert live_refusal_b.json()["live_blocked"] is True
         assert live_refusal_b.json()["paper_run_id"] is None
+
+        # Regression lock: linear live-intent scan + safe validation error detail
+        long_prompt = "check " + ("live " * 700) + "paper trend"
+        fast_chat = client.post(
+            "/api/ai/loom-agent/run",
+            headers=headers,
+            json={
+                "project_id": project_id,
+                "action": "chat",
+                "prompt": long_prompt,
+                "code": SAMPLE_ALGORITHMS[0]["code"],
+                "symbol": "BTCUSDT",
+            },
+        )
+        assert fast_chat.status_code == 200
+        assert fast_chat.json()["live_blocked"] is False
+
+        bad_ast = client.post(
+            "/api/ai/loom-agent/run",
+            headers=headers,
+            json={
+                "project_id": project_id,
+                "action": "run_backtest",
+                "code": "import os\nclass Bad(Strategy):\n    def on_bar(self, c, b): pass\n",
+                "symbol": "BTCUSDT",
+            },
+        )
+        assert bad_ast.status_code == 200
+        assert "Traceback" not in bad_ast.json()["reply"]
