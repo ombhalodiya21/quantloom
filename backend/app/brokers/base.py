@@ -153,6 +153,16 @@ class BaseBroker(ABC):
     async def health_check(self) -> BrokerHealth:
         """Return connectivity, server-time/session status, and latency."""
 
+    async def quantize_order(
+        self,
+        order: BrokerOrderRequest,
+        *,
+        reference_price: float | None = None,
+    ) -> BrokerOrderRequest:
+        """Normalize order quantities/prices against exchange filters before risk checks."""
+        _ = reference_price
+        return order
+
     async def get_open_orders(self) -> list[BrokerOrderResult]:
         """Return currently working open orders at the venue."""
         return []

@@ -311,6 +311,10 @@ async def _ensure_paper_ready() -> None:
         order_intent_manager.session_factory = paper_session_factory
         execution_reconciler.session_factory = paper_session_factory
         execution_reconciler.active_brokers = connected_live_brokers
+        paper_engine._lock = asyncio.Lock()
+        risk_manager._lock = asyncio.Lock()
+        market_registry._lock = asyncio.Lock()
+        auth_session_store._lock = asyncio.Lock()
         execution_reconciler.drifted = False
         execution_reconciler.state = "SYNCED"
         execution_reconciler.discrepancies = []
@@ -338,6 +342,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     finally:
         if _reconcile_task is not None and not _reconcile_task.done():
             _reconcile_task.cancel()
+            try:
+                await _reconcile_task
+            except asyncio.CancelledError:
+                pass
+            _reconcile_task = None
         await paper_strategy_manager.stop_all()
         await paper_engine.stop()
         await paper_db_engine.dispose()
@@ -1334,6 +1343,7 @@ async def place_live_broker_order(
     paper_snap = await paper_engine.get_snapshot()
     daily_pnl = float(paper_snap["realized_pnl"]) + float(paper_snap["unrealized_pnl"])  # type: ignore[arg-type]
     try:
+        order_req = await broker.quantize_order(order_req, reference_price=float(ref_price))
         await risk_manager.validate_live_order(
             broker_id=clean_id,
             order=order_req,
