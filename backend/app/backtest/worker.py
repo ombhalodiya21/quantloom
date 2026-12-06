@@ -152,14 +152,10 @@ def main() -> None:
                 else None
             ),
             maker_fee_bps=(
-                str(payload["maker_fee_bps"])
-                if payload.get("maker_fee_bps") is not None
-                else None
+                str(payload["maker_fee_bps"]) if payload.get("maker_fee_bps") is not None else None
             ),
             taker_fee_bps=(
-                str(payload["taker_fee_bps"])
-                if payload.get("taker_fee_bps") is not None
-                else None
+                str(payload["taker_fee_bps"]) if payload.get("taker_fee_bps") is not None else None
             ),
             funding_rate_bps=str(payload.get("funding_rate_bps", "0.0")),
             india_segment=payload.get("india_segment"),

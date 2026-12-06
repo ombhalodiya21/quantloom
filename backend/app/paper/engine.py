@@ -128,12 +128,8 @@ class PaperTradingEngine:
     ) -> dict[str, object]:
         async with self._lock, self.session_factory() as session:
             portfolio = await self._ensure_portfolio_locked(session, portfolio_id)
-            await session.execute(
-                delete(PaperFill).where(PaperFill.portfolio_id == portfolio_id)
-            )
-            await session.execute(
-                delete(PaperOrder).where(PaperOrder.portfolio_id == portfolio_id)
-            )
+            await session.execute(delete(PaperFill).where(PaperFill.portfolio_id == portfolio_id))
+            await session.execute(delete(PaperOrder).where(PaperOrder.portfolio_id == portfolio_id))
             await session.execute(
                 delete(PaperPosition).where(PaperPosition.portfolio_id == portfolio_id)
             )
@@ -526,8 +522,7 @@ class PaperTradingEngine:
             required_d = notional_d + commission_d
             if required_d > cash_d:
                 raise PaperOrderError(
-                    f"Insufficient virtual cash: need {required_d:.2f}, "
-                    f"available {cash_d:.2f}."
+                    f"Insufficient virtual cash: need {required_d:.2f}, available {cash_d:.2f}."
                 )
 
         realized_pnl_d = _ZERO
@@ -717,9 +712,7 @@ class PaperTradingEngine:
                 signed_qty_d = qty_d if pos.side == "LONG" else -qty_d
                 net_market_value_d += signed_qty_d * mark_d
                 unrealized_d = (
-                    (mark_d - entry_d) * qty_d
-                    if pos.side == "LONG"
-                    else (entry_d - mark_d) * qty_d
+                    (mark_d - entry_d) * qty_d if pos.side == "LONG" else (entry_d - mark_d) * qty_d
                 )
                 total_unrealized_d += unrealized_d
                 pos_items.append(

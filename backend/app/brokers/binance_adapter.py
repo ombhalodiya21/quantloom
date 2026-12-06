@@ -336,9 +336,7 @@ class BinanceLiveBroker(BaseBroker):
                 f"Binance environment mismatch ({self.environment_label()} vs {self.base_url})."
             )
         if not self.testnet and "testnet" in self.api_key.lower():
-            raise BrokerAuthError(
-                "Refusing Testnet-labeled API key inside BINANCE_LIVE adapter."
-            )
+            raise BrokerAuthError("Refusing Testnet-labeled API key inside BINANCE_LIVE adapter.")
 
     def _require_credentials(self) -> None:
         self.validate_environment_isolation()
@@ -469,8 +467,7 @@ class BinanceLiveBroker(BaseBroker):
             environment="testnet" if self.testnet else "live",
             latency_ms=latency,
             message=(
-                f"{self.environment_label()} connected "
-                f"(clock drift {self.time_offset_ms:+d} ms)."
+                f"{self.environment_label()} connected (clock drift {self.time_offset_ms:+d} ms)."
             ),
             checked_at=datetime.now(UTC),
         )

@@ -155,11 +155,7 @@ def _evaluate_intrabar_exit(
 
     chosen = "SL"
     if sl_hit and tp_hit:
-        chosen = (
-            ("TP" if close_d < open_d else "SL")
-            if tie_breaker == "ohlc_heuristic"
-            else "SL"
-        )
+        chosen = ("TP" if close_d < open_d else "SL") if tie_breaker == "ohlc_heuristic" else "SL"
     elif tp_hit:
         chosen = "TP"
     else:

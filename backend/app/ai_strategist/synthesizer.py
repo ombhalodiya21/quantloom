@@ -494,18 +494,11 @@ def synthesize_candidates(
                 f"Regime Trend #{idx} "
                 f"(EMA {params['fast_ema']}/{params['slow_ema']}, ADX>={params['adx_min']})"
             )
-            rationale = (
-                "Combines EMA crossover with ADX filter and dynamic ATR trailing stops."
-            )
+            rationale = "Combines EMA crossover with ADX filter and dynamic ATR trailing stops."
         elif resolved == "volatility_mean_reversion":
             code = _render_mean_reversion(symbol, risk_frac, params)
-            label = (
-                f"Vol Mean Reversion #{idx} "
-                f"(LB {params['lookback']}, Z<=-{params['z_entry']})"
-            )
-            rationale = (
-                "Enters statistically oversold pullbacks filtered by RSI with ATR stops."
-            )
+            label = f"Vol Mean Reversion #{idx} (LB {params['lookback']}, Z<=-{params['z_entry']})"
+            rationale = "Enters statistically oversold pullbacks filtered by RSI with ATR stops."
         elif resolved == "compression_breakout":
             code = _render_compression_breakout(symbol, risk_frac, params)
             label = (
@@ -517,13 +510,8 @@ def synthesize_candidates(
             )
         else:
             code = _render_multifactor_vol_target(symbol, risk_frac, params)
-            label = (
-                f"MultiFactor VolTarget #{idx} "
-                f"(Mom {params['mom_short']}/{params['mom_long']})"
-            )
-            rationale = (
-                "Blends dual-horizon momentum normalized by realized volatility targeting."
-            )
+            label = f"MultiFactor VolTarget #{idx} (Mom {params['mom_short']}/{params['mom_long']})"
+            rationale = "Blends dual-horizon momentum normalized by realized volatility targeting."
 
         validate_strategy_ast(code)
         candidates.append(

@@ -171,9 +171,10 @@ def test_mode_a_llm_validates_ast_and_rejects_forbidden_code() -> None:
         "class Evil(Strategy):\n def on_bar(self, ctx, bar): os.system('echo 1')\n"
     )
     mock_bad = httpx.Response(200, json={"response": f"```python\n{bad_code}\n```"})
-    with patch(
-        "app.ai_strategist.llm.httpx.AsyncClient.post", new=AsyncMock(return_value=mock_bad)
-    ), pytest.raises(LLMGenerationError):
+    with (
+        patch("app.ai_strategist.llm.httpx.AsyncClient.post", new=AsyncMock(return_value=mock_bad)),
+        pytest.raises(LLMGenerationError),
+    ):
         asyncio.run(
             generate_strategy_via_llm(
                 provider="ollama",

@@ -258,6 +258,4 @@ class AlpacaPaperBroker:
                 },
             )
         if resp.status_code >= 400:
-            raise PaperBrokerError(
-                f"Alpaca Paper cancel failed ({resp.status_code}): {resp.text}"
-            )
+            raise PaperBrokerError(f"Alpaca Paper cancel failed ({resp.status_code}): {resp.text}")
