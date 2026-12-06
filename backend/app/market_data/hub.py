@@ -1,9 +1,11 @@
 import asyncio
 import contextlib
+import logging
 import math
 import random
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 from fastapi import WebSocket
 
@@ -12,6 +14,8 @@ from .base import LiveTick, MarketDataProvider, OHLCVBar, ProviderStatus
 from .binance import BinanceProvider
 from .finnhub import FinnhubProvider
 from .kotak_neo import KotakNeoDataProvider
+
+logger = logging.getLogger("quantloom.market_data.hub")
 
 _TIMEFRAME_SECONDS: dict[str, int] = {
     "1m": 60,
@@ -118,6 +122,9 @@ class MarketDataRegistry:
         self._tick_listeners: list[Callable[[LiveTick], Awaitable[None]]] = []
         self._listener_symbols: set[str] = set()
         self._last_ticks: dict[str, LiveTick] = {}
+        self._last_tick_mono: dict[str, float] = {}
+        self._fresh_tick_streak: dict[str, int] = {}
+        self._feed_stale_state: dict[str, bool] = {}
         self._lock = asyncio.Lock()
         self._last_prices: dict[str, float] = {
             sym: vals[0] for sym, vals in _REFERENCE_BASE_PRICES.items()
@@ -244,6 +251,63 @@ class MarketDataRegistry:
     def get_latest_tick(self, symbol: str) -> LiveTick | None:
         return self._last_ticks.get(symbol.strip().upper())
 
+    def mark_tick_received(
+        self,
+        symbol: str,
+        *,
+        mono_ts: float | None = None,
+        recovery_streak_required: int = 3,
+    ) -> None:
+        clean = symbol.strip().upper()
+        now = time.monotonic() if mono_ts is None else mono_ts
+        prev_mono = self._last_tick_mono.get(clean)
+        self._last_tick_mono[clean] = now
+        threshold = self.stale_threshold_seconds(clean)
+        if prev_mono is not None and (now - prev_mono) <= threshold:
+            streak = self._fresh_tick_streak.get(clean, 0) + 1
+        else:
+            streak = 1
+        self._fresh_tick_streak[clean] = streak
+        if self._feed_stale_state.get(clean) and streak >= recovery_streak_required:
+            self._feed_stale_state[clean] = False
+
+    def stale_threshold_seconds(self, symbol: str) -> float:
+        provider_name = resolve_provider_name(symbol, "auto")
+        if provider_name == "kotak_neo":
+            return 10.0
+        return 5.0
+
+    def is_feed_stale(
+        self,
+        symbol: str,
+        *,
+        now_mono: float | None = None,
+        now_ist: datetime | None = None,
+        require_seen: bool = False,
+    ) -> tuple[bool, float, float]:
+        clean = symbol.strip().upper()
+        provider_name = resolve_provider_name(clean, "auto")
+        threshold = self.stale_threshold_seconds(clean)
+        if provider_name == "kotak_neo":
+            from ..execution.reconciler import is_ist_market_hours
+
+            if not is_ist_market_hours(now_ist):
+                return False, 0.0, threshold
+
+        last_mono = self._last_tick_mono.get(clean)
+        if last_mono is None:
+            return (True, threshold + 1.0, threshold) if require_seen else (False, 0.0, threshold)
+
+        now = time.monotonic() if now_mono is None else now_mono
+        age = max(0.0, now - last_mono)
+        if age > threshold:
+            self._feed_stale_state[clean] = True
+            self._fresh_tick_streak[clean] = 0
+            return True, age, threshold
+        if self._feed_stale_state.get(clean):
+            return True, age, threshold
+        return False, age, threshold
+
     def _ensure_hub_running(self) -> None:
         if self._hub_task is None or self._hub_task.done():
             self._stop_event = asyncio.Event()
@@ -284,6 +348,7 @@ class MarketDataRegistry:
         self._last_prices[tick.symbol] = tick.price
         self._last_changes[tick.symbol] = tick.change_pct
         self._last_ticks[tick.symbol] = tick
+        self.mark_tick_received(tick.symbol)
 
         async with self._lock:
             targets = [
@@ -315,9 +380,11 @@ class MarketDataRegistry:
         provider = self.providers[provider_name]
         if provider.is_configured():
             try:
-                return await provider.get_quote(symbol)
-            except Exception:
-                pass
+                tick = await provider.get_quote(symbol)
+                self.mark_tick_received(symbol)
+                return tick
+            except Exception as exc:
+                logger.debug("Provider quote fallback for %s: %s", symbol, exc)
 
         # Rate-limit-safe shared fallback tick
         prev = self._last_prices.get(symbol, 150.0)

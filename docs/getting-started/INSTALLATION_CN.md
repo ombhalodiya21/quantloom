@@ -20,13 +20,13 @@
 Linux æˆ– macOSï¼š
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash
 ```
 
 Windows PowerShellï¼š
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 é»˜è®¤å®‰è£…ç›®å½•åˆ†åˆ«æ˜¯ `~/quantloom` å’Œ `%USERPROFILE%\quantloom`ã€‚å®‰è£…ç¨‹åºå¯ä»¥é‡å¤æ‰§è¡Œç”¨äºŽå‡çº§ï¼›å·²æœ‰ `.env` å€¼å’Œæ•°æ®å·ä¼šè¢«ä¿ç•™ã€‚

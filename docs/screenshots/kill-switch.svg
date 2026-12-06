@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="QuantLoom Emergency Kill Switch Reserved Screenshot Slot">
+  <rect width="1280" height="720" fill="#0D1117"/>
+  <rect x="24" y="24" width="1232" height="672" rx="12" fill="#161B22" stroke="#D97706" stroke-opacity="0.6" stroke-width="2" stroke-dasharray="10 8"/>
+  <rect x="48" y="48" width="1184" height="64" rx="8" fill="#0D1117" stroke="#D97706"/>
+  <text x="72" y="88" fill="#F59E0B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">PAPER LEDGER &amp; EMERGENCY KILL SWITCH — RESERVED CAPTURE SLOT</text>
+  <rect x="48" y="136" width="1184" height="220" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="72" y="176" fill="#E6EDF3" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="600">RiskManager Pre-Trade Enforcement &amp; Audit Trail</text>
+  <text x="72" y="218" fill="#8B949E" font-family="ui-monospace, monospace" font-size="15">POST /api/v1/risk/kill-switch  -> cancels open orders, stops runners, logs audit event</text>
+  <rect x="48" y="380" width="1184" height="292" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="72" y="420" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">Paper Positions / Open Orders / Execution Fills / Real-Time Logs (WS /ws/logs/{run_id})</text>
+  <text x="72" y="636" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">Replace docs/screenshots/kill-switch.svg with Paper + Kill Switch PNG capture</text>
+</svg>

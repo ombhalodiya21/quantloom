@@ -23,6 +23,8 @@ RUN groupadd --system --gid 1001 quantloom && \
     chown -R quantloom:quantloom /app
 
 COPY --from=builder /opt/venv /opt/venv
+COPY --chown=quantloom:quantloom alembic.ini ./alembic.ini
+COPY --chown=quantloom:quantloom alembic ./alembic
 COPY --chown=quantloom:quantloom app ./app
 
 USER quantloom

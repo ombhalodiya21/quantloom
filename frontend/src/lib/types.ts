@@ -417,3 +417,140 @@ export interface AiStrategistResponse {
   suggestions: string[]
   disclaimer: string
 }
+
+export type StepUpAction =
+  | 'live_strategy_start'
+  | 'live_order'
+  | 'flatten_all'
+  | 'vault_update'
+  | 'vault_export'
+  | 'reconcile_sync'
+  | 'kotak_reauth'
+
+export interface AuthStatusResponse {
+  auth_required: boolean
+  jwt_ttl_seconds: number
+  step_up_ttl_seconds: number
+  vault_key_count: number
+  database_dialect: 'sqlite' | 'postgresql' | string
+}
+
+export interface AuthSessionResponse {
+  access_token: string
+  token_type: string
+  jti: string
+  expires_in: number
+  expires_at: string
+  auth_required: boolean
+}
+
+export interface StepUpResponse {
+  step_up_token: string
+  action: string
+  nonce: string
+  expires_in: number
+  expires_at: string
+}
+
+export interface LiveOrderCreateRequest {
+  symbol: string
+  side: 'BUY' | 'SELL'
+  order_type?: string
+  qty: number
+  price?: number | null
+  trigger_price?: number | null
+  product?: string
+  exchange_segment?: string
+  validity?: string
+  client_order_id?: string | null
+  reference_price?: number | null
+}
+
+export interface LiveBrokerOrderResult {
+  broker: string
+  order_id: string
+  symbol: string
+  side: string
+  order_type: string
+  status: string
+  qty: number
+  price?: number | null
+  message?: string | null
+}
+
+export interface LiveStrategyStartRequest {
+  broker_id: string
+  symbol: string
+  timeframe: MarketTimeframe
+  code: string
+}
+
+export interface LiveStrategyRun {
+  run_id: string
+  broker_id: string
+  symbol: string
+  timeframe: string
+  status: string
+  created_at: string
+}
+
+interface VaultExportCredentialItem {
+  broker_id: string
+  environment: string
+  api_key_masked: string
+  encrypted_payload: string
+  whitelisted_static_ip?: string | null
+  updated_at: string
+}
+
+export interface VaultExportResponse {
+  key_count: number
+  audit_log_id: number
+  exported_at: string
+  warning: string
+  credentials: VaultExportCredentialItem[]
+}
+
+export interface ReconciliationDiscrepancy {
+  broker_id: string
+  kind: string
+  symbol: string
+  detail: string
+}
+
+export interface ReconciliationStatusResponse {
+  state: 'SYNCED' | 'DRIFT' | string
+  drifted: boolean
+  last_checked_at?: string | null
+  discrepancies: ReconciliationDiscrepancy[]
+  paused_runs: string[]
+}
+
+export interface LiveExecutionHealthResponse {
+  binance_ws_connected: boolean
+  binance_environment: string
+  kotak_session_state: string
+  kotak_trading_day_ist?: string | null
+  kotak_algo_id: string
+  kotak_verified_ip?: string | null
+  kotak_reauth_due: boolean
+  reconciler_state: string
+  reconciler_drifted: boolean
+  kill_switch_halted: boolean
+}
+
+export interface NotificationConfigStatusResponse {
+  telegram_enabled: boolean
+  webhook_enabled: boolean
+  telegram_configured: boolean
+  webhook_configured: boolean
+  telegram_chat_id_masked?: string | null
+  webhook_url_masked?: string | null
+}
+
+export interface NotificationTestResponse {
+  sent: boolean
+  skipped_reason?: string | null
+  message: string
+  deliveries: Array<{ channel: string; ok: boolean; status?: number; error?: string }>
+}

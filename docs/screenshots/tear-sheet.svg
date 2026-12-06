@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="QuantLoom Tear Sheet Reserved Screenshot Slot">
+  <rect width="1280" height="720" fill="#0D1117"/>
+  <rect x="24" y="24" width="1232" height="672" rx="12" fill="#161B22" stroke="#30363D" stroke-width="2" stroke-dasharray="10 8"/>
+  <rect x="48" y="48" width="1184" height="56" rx="8" fill="#0D1117" stroke="#06B6D4" stroke-opacity="0.45"/>
+  <text x="72" y="82" fill="#E6EDF3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">QUANTITATIVE TEAR SHEET &amp; EQUITY CURVE — RESERVED CAPTURE SLOT</text>
+  <rect x="48" y="128" width="276" height="112" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <rect x="348" y="128" width="276" height="112" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <rect x="648" y="128" width="276" height="112" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <rect x="948" y="128" width="284" height="112" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="72" y="168" fill="#8B949E" font-family="ui-sans-serif, sans-serif" font-size="14">Total Return (Decimal)</text>
+  <text x="372" y="168" fill="#8B949E" font-family="ui-sans-serif, sans-serif" font-size="14">Annualized Sharpe</text>
+  <text x="672" y="168" fill="#8B949E" font-family="ui-sans-serif, sans-serif" font-size="14">Max Drawdown</text>
+  <text x="972" y="168" fill="#8B949E" font-family="ui-sans-serif, sans-serif" font-size="14">Win Rate / Profit Factor</text>
+  <rect x="48" y="264" width="1184" height="408" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <polyline points="88,580 240,540 380,555 540,460 720,420 900,340 1160,295" fill="none" stroke="#2563EB" stroke-width="5"/>
+  <text x="88" y="636" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">Replace docs/screenshots/tear-sheet.svg with live Backtest Tear Sheet PNG capture</text>
+</svg>

@@ -60,6 +60,9 @@ class BrokerOrderRequest(BaseModel):
     client_order_id: str | None = None
     disclosed_qty: float = 0.0
     amo: str = "NO"
+    algo_id: str | None = None
+    mpp_pct: float | None = None
+    reference_price: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -152,3 +155,29 @@ class BaseBroker(ABC):
     @abstractmethod
     async def health_check(self) -> BrokerHealth:
         """Return connectivity, server-time/session status, and latency."""
+
+    async def quantize_order(
+        self,
+        order: BrokerOrderRequest,
+        *,
+        reference_price: float | None = None,
+    ) -> BrokerOrderRequest:
+        """Normalize order quantities/prices against exchange filters before risk checks."""
+        _ = reference_price
+        return order
+
+    async def get_open_orders(self) -> list[BrokerOrderResult]:
+        """Return currently working open orders at the venue."""
+        return []
+
+    async def get_order_by_client_id(
+        self,
+        client_order_id: str,
+        symbol: str | None = None,
+    ) -> BrokerOrderResult | None:
+        """Resolve an ambiguous order submission via deterministic client_order_id."""
+        _ = symbol
+        for order in await self.get_open_orders():
+            if order.client_order_id == client_order_id:
+                return order
+        return None

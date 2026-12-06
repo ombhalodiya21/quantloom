@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use [GitHub Discussions](https://github.com/QuantLoom/QuantLoom/discussions) for broad product directions, new asset classes, or architecture proposals. Review the [public roadmap](https://github.com/QuantLoom/QuantLoom/blob/main/ROADMAP.md) before submitting a duplicate request.
+        Use [GitHub Discussions](https://github.com/ombhalodiya21/quantloom/discussions) for broad product directions, new asset classes, or architecture proposals. Review [CHANGELOG.md](https://github.com/ombhalodiya21/quantloom/blob/main/CHANGELOG.md) before submitting a duplicate request.
   - type: textarea
     id: problem
     attributes:

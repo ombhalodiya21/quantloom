@@ -10,11 +10,11 @@ after publishing changes.
 
 | Alert | Assessment and action |
 | --- | --- |
-| [966](https://github.com/QuantLoom/QuantLoom/security/code-scanning/966) | Bound dated-contract input before regex matching and bound the root repetition. Long untrusted inputs cannot reach the regex. Only known roots are mapped; continuous contracts are not substituted. |
-| [967](https://github.com/QuantLoom/QuantLoom/security/code-scanning/967), [968](https://github.com/QuantLoom/QuantLoom/security/code-scanning/968) | Credential errors already had an exact allowlist. Return the canonical static code, never the exception-derived string. Preserve existing validation codes and the generic fallback. |
-| [969](https://github.com/QuantLoom/QuantLoom/security/code-scanning/969) | Advertisement errors must not return arbitrary `ValueError` text. Return static invalid/conflict codes with the existing 400/409 statuses. Other failures retain a generic 500 response. |
-| [970](https://github.com/QuantLoom/QuantLoom/security/code-scanning/970) | Dismissed as a false positive with owner authorization. SHA-256 computes an HTTP content digest, not a password verifier. The documented protocol is unchanged. |
-| [971](https://github.com/QuantLoom/QuantLoom/security/code-scanning/971) | Dismissed as `won't fix` with owner authorization to accept the provider protocol risk. Webull requires MD5(body) within its signing protocol; the cryptographic limitation is not claimed to be fixed. |
+| [966](https://github.com/ombhalodiya21/quantloom/security/code-scanning/966) | Bound dated-contract input before regex matching and bound the root repetition. Long untrusted inputs cannot reach the regex. Only known roots are mapped; continuous contracts are not substituted. |
+| [967](https://github.com/ombhalodiya21/quantloom/security/code-scanning/967), [968](https://github.com/ombhalodiya21/quantloom/security/code-scanning/968) | Credential errors already had an exact allowlist. Return the canonical static code, never the exception-derived string. Preserve existing validation codes and the generic fallback. |
+| [969](https://github.com/ombhalodiya21/quantloom/security/code-scanning/969) | Advertisement errors must not return arbitrary `ValueError` text. Return static invalid/conflict codes with the existing 400/409 statuses. Other failures retain a generic 500 response. |
+| [970](https://github.com/ombhalodiya21/quantloom/security/code-scanning/970) | Dismissed as a false positive with owner authorization. SHA-256 computes an HTTP content digest, not a password verifier. The documented protocol is unchanged. |
+| [971](https://github.com/ombhalodiya21/quantloom/security/code-scanning/971) | Dismissed as `won't fix` with owner authorization to accept the provider protocol risk. Webull requires MD5(body) within its signing protocol; the cryptographic limitation is not claimed to be fixed. |
 
 ## Forthright content digest
 

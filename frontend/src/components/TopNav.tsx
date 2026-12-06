@@ -72,7 +72,7 @@ export function TopNav({
 
       <div className="flex flex-wrap items-center gap-2.5">
         <a
-          href="https://github.com/ombhalodiya21/QuantLoom"
+          href="https://github.com/ombhalodiya21/quantloom"
           target="_blank"
           rel="noreferrer"
           aria-label="QuantLoom on GitHub (opens in a new tab)"

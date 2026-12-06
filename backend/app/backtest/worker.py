@@ -141,10 +141,28 @@ def main() -> None:
             bars=bars,
             symbol=str(payload["symbol"]),
             timeframe=str(payload.get("timeframe", "1h")),
-            initial_capital=float(payload.get("initial_capital", 100000.0)),
-            slippage_bps=float(payload.get("slippage_bps", 5.0)),
+            initial_capital=str(payload.get("initial_capital", "100000.0")),
+            slippage_bps=str(payload.get("slippage_bps", "5.0")),
             commission_model=str(payload.get("commission_model", "binance_spot")),
-            commission_pct=float(payload.get("commission_pct", 0.1)),
+            commission_pct=str(payload.get("commission_pct", "0.1")),
+            tie_breaker=str(payload.get("tie_breaker", "worst_case")),
+            max_volume_participation=(
+                str(payload["max_volume_participation"])
+                if payload.get("max_volume_participation") is not None
+                else None
+            ),
+            maker_fee_bps=(
+                str(payload["maker_fee_bps"])
+                if payload.get("maker_fee_bps") is not None
+                else None
+            ),
+            taker_fee_bps=(
+                str(payload["taker_fee_bps"])
+                if payload.get("taker_fee_bps") is not None
+                else None
+            ),
+            funding_rate_bps=str(payload.get("funding_rate_bps", "0.0")),
+            india_segment=payload.get("india_segment"),
         )
         sys.stdout.write(json.dumps(result.model_dump()))
     except Exception as exc:

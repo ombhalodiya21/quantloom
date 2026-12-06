@@ -1,5 +1,6 @@
 # Zero-Cost Production Compose Stack ($0 Oracle Cloud Always Free VM + Free Let's Encrypt HTTPS)
 # Supports pulling pre-built multi-arch GHCR images or building locally via `--build`.
+# Uses PostgreSQL 16 (asyncpg) by default; SQLite remains strictly for local dev (`docker-compose.yml`).
 
 x-logging: &default-logging
   driver: json-file
@@ -8,6 +9,30 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quantloom-postgres-prod
+    networks:
+      - quantloom_internal
+    volumes:
+      - quantloom_pg_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-quantloom}
+      POSTGRES_USER: ${POSTGRES_USER:-quantloom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantloom_change_me}
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 384M
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-quantloom} -d $${POSTGRES_DB:-quantloom}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   backend:
     image: ghcr.io/${GITHUB_OWNER:-ombhalodiya21}/quantloom-backend:${IMAGE_TAG:-latest}
     build:
@@ -22,13 +47,20 @@ services:
       - quantloom_paper_data:/app/data
       - quantloom_broker_config:/app/config
       - quantloom_audit_logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       ENVIRONMENT: production
       ENGINE_NAME: ${ENGINE_NAME:-quantloom-core}
       CORS_ORIGINS: ${CORS_ORIGINS:-["https://localhost","http://localhost:3000"]}
-      PAPER_DATABASE_URL: ${PAPER_DATABASE_URL:-sqlite+aiosqlite:////app/data/quantloom_paper.db}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-quantloom}:${POSTGRES_PASSWORD:-quantloom_change_me}@postgres:5432/${POSTGRES_DB:-quantloom}}
+      PAPER_DATABASE_URL: ${PAPER_DATABASE_URL:-${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-quantloom}:${POSTGRES_PASSWORD:-quantloom_change_me}@postgres:5432/${POSTGRES_DB:-quantloom}}}
       MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY:-}
       QUANTLOOM_API_TOKEN: ${QUANTLOOM_API_TOKEN:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      JWT_SESSION_TTL_SECONDS: ${JWT_SESSION_TTL_SECONDS:-900}
+      STEP_UP_TTL_SECONDS: ${STEP_UP_TTL_SECONDS:-120}
       EXPECTED_STATIC_IPV4: ${EXPECTED_STATIC_IPV4:-}
       BROKER_API_RATE_LIMIT_PER_MIN: ${BROKER_API_RATE_LIMIT_PER_MIN:-60}
       KILL_SWITCH_RATE_LIMIT_PER_MIN: ${KILL_SWITCH_RATE_LIMIT_PER_MIN:-30}
@@ -117,11 +149,38 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
+  strategy-runner:
+    image: ghcr.io/${GITHUB_OWNER:-ombhalodiya21}/quantloom-backend:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: quantloom-strategy-runner-prod
+    profiles: ["sandbox"]
+    user: "10001:10001"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    command: ["python", "-m", "app.backtest.worker"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging: *default-logging
+    restart: "no"
+
 networks:
   quantloom_internal:
     driver: bridge
 
 volumes:
+  quantloom_pg_data:
   quantloom_paper_data:
   quantloom_broker_config:
   quantloom_audit_logs:

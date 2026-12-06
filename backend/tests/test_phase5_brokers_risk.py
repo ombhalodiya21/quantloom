@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from app import main as main_mod
+from app import security as sec_mod
 from app.brokers import (
     BaseBroker,
     BinanceLiveBroker,
@@ -337,6 +338,18 @@ def test_kotak_neo_static_ip_totp_mpin_products_and_rate_limiter(
     asyncio.run(scenario())
 
 
+def _step_up_headers(client: TestClient, action: str) -> dict[str, str]:
+    sec_mod.step_up_rate_limiter.reset()
+    sec_mod.kill_switch_rate_limiter.reset()
+    sec_mod.broker_api_rate_limiter.reset()
+    res = client.post(
+        "/api/auth/step-up",
+        json={"action": action, "confirm_phrase": "CONFIRM"},
+    )
+    assert res.status_code == 200
+    return {"X-QuantLoom-Step-Up": str(res.json()["step_up_token"])}
+
+
 def test_fernet_vault_risk_manager_and_kill_switch_e2e(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -400,6 +413,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
         # 1. Save secret via API -> encrypted at rest, never returned in GET/POST
         save_res = client.post(
             "/api/v1/brokers/credentials",
+            headers=_step_up_headers(client, "vault_update"),
             json={
                 "broker_id": "binance",
                 "environment": "testnet",
@@ -432,6 +446,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
         # Max Qty violation -> 403
         qty_fail = client.post(
             "/api/v1/brokers/binance/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "BTCUSDT",
                 "side": "BUY",
@@ -446,6 +461,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
         # Max Notional violation -> 403
         notional_fail = client.post(
             "/api/v1/brokers/binance/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "BTCUSDT",
                 "side": "BUY",
@@ -460,6 +476,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
         # Valid order passes RiskManager -> reaches broker
         ok_res = client.post(
             "/api/v1/brokers/binance/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "ETHUSDT",
                 "side": "BUY",
@@ -474,6 +491,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
         # Immediate identical order -> blocked by DUPLICATE_DEBOUNCE
         dup_res = client.post(
             "/api/v1/brokers/binance/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "ETHUSDT",
                 "side": "BUY",
@@ -495,6 +513,7 @@ def test_fernet_vault_risk_manager_and_kill_switch_e2e(
 
         confirmed = client.post(
             "/api/v1/risk/kill-switch",
+            headers=_step_up_headers(client, "flatten_all"),
             json={"reason": "Emergency halt", "flatten_positions": True, "confirm_flatten": True},
         )
         assert confirmed.status_code == 200
@@ -586,6 +605,7 @@ def test_runaway_strategy_25_orders_blocks_11_plus_and_logs_without_hitting_brok
         for idx in range(25):
             res = client.post(
                 "/api/v1/brokers/binance/orders",
+                headers=_step_up_headers(client, "live_order"),
                 json={
                     "symbol": "ETHUSDT",
                     "side": "BUY",
@@ -714,6 +734,7 @@ def test_binance_spot_testnet_end_to_end_order_placement_and_cancellation(
     with TestClient(main_mod.app) as client:
         client.post(
             "/api/v1/brokers/credentials",
+            headers=_step_up_headers(client, "vault_update"),
             json={
                 "broker_id": "binance",
                 "environment": "testnet",
@@ -728,6 +749,7 @@ def test_binance_spot_testnet_end_to_end_order_placement_and_cancellation(
 
         order_res = client.post(
             "/api/v1/brokers/binance/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "BTCUSDT",
                 "side": "BUY",
@@ -852,6 +874,7 @@ def test_kotak_neo_totp_balances_positions_small_limit_and_kill_switch_cancel(
     with TestClient(main_mod.app) as client:
         client.post(
             "/api/v1/brokers/credentials",
+            headers=_step_up_headers(client, "vault_update"),
             json={
                 "broker_id": "kotak_neo",
                 "environment": "prod",
@@ -878,6 +901,7 @@ def test_kotak_neo_totp_balances_positions_small_limit_and_kill_switch_cancel(
         # Place 1 share CNC limit order far below market price
         order_res = client.post(
             "/api/v1/brokers/kotak_neo/orders",
+            headers=_step_up_headers(client, "live_order"),
             json={
                 "symbol": "RELIANCE-EQ",
                 "side": "BUY",

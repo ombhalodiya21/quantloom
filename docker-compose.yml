@@ -41,6 +41,27 @@ services:
       - backend
     restart: unless-stopped
 
+  strategy-runner:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: quantloom-strategy-runner-dev
+    profiles: ["sandbox"]
+    user: "10001:10001"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    command: ["python", "-m", "app.backtest.worker"]
+    restart: "no"
+
 volumes:
   quantloom_dev_data:
   quantloom_dev_logs:

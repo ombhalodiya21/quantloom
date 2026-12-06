@@ -27,8 +27,8 @@ case "$CMD" in
     echo "[QuantLoom] Running backend tests in disposable Python 3.11 container..."
     docker run --rm -v "$(pwd)/backend:/work" -w /work python:3.11.11-slim bash -c \
       "pip install -q -r requirements.txt && ruff check . && pytest -v"
-    echo "[QuantLoom] Running frontend checks in disposable Node 20 container..."
-    docker run --rm -v "$(pwd)/frontend:/work" -w /work node:20.18.1-alpine sh -c \
+    echo "[QuantLoom] Running frontend checks in disposable Node 22 container..."
+    docker run --rm -v "$(pwd)/frontend:/work" -w /work node:22.15.0-alpine sh -c \
       "npm ci --no-audit --no-fund && npm run type-check && npm run lint && npm run build"
     ;;
   preflight)
@@ -38,23 +38,7 @@ case "$CMD" in
     bash scripts/backup_db.sh
     ;;
   restore)
-    SNAPSHOT="${2:-}"
-    if [[ -z "$SNAPSHOT" || ! -f "$SNAPSHOT" ]]; then
-      echo "Usage: ./scripts/docker_ops.sh restore ./backups/<snapshot>.gz"
-      exit 1
-    fi
-    if [[ "$SNAPSHOT" == *.sql.gz ]]; then
-      if [[ -z "${DATABASE_URL:-}" ]]; then
-        echo "ERROR: DATABASE_URL is required to restore PostgreSQL snapshot."
-        exit 1
-      fi
-      gunzip -c "$SNAPSHOT" | psql "$DATABASE_URL"
-    else
-      TARGET_DB="${SQLITE_DB_PATH:-./backend/quantloom_paper.db}"
-      gunzip -c "$SNAPSHOT" > "${TARGET_DB}.restoring"
-      mv -f "${TARGET_DB}.restoring" "$TARGET_DB"
-    fi
-    echo "[QuantLoom] Restored snapshot from $SNAPSHOT"
+    bash scripts/restore_db.sh "${@:2}"
     ;;
   clean)
     docker image prune -f

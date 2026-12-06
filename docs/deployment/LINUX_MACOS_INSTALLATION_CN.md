@@ -24,13 +24,13 @@ macOS è¯·å®‰è£… Docker Desktop å¹¶ç­‰å¾…çŠ¶æ€æ˜�
 ## 2. ä¸€é”®å®‰è£…
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash
 ```
 
 æŒ‡å®šå®‰è£…ç›®å½•ï¼š
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash -s -- /opt/quantloom
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash -s -- /opt/quantloom
 ```
 
 å†™å…¥ `/opt` æ—¶éœ€è¦ç¡®ä¿å½“å‰ç”¨æˆ·å¯¹ç›®å½•æœ‰æƒé™ã€‚ä¸è¦ç›´æŽ¥ç”¨ root è¿è¡Œæ•´å¥—æœåŠ¡æ¥è§„é¿æƒé™é—®é¢˜ã€‚

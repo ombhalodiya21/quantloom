@@ -24,14 +24,14 @@ docker info
 ä»¥æ™®é€šç”¨æˆ·æ‰“å¼€ PowerShellï¼š
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 å®‰è£…å™¨ä¼šè¯¢é—®ç®¡ç†å‘˜è´¦å·ã€å¯†ç ã€é‚®ç®±å’Œç«¯å£ã€‚é»˜è®¤ç›®å½•æ˜¯ `%USERPROFILE%\quantloom`ã€‚å¦‚éœ€æŒ‡å®šç›®å½•ï¼š
 
 ```powershell
 $env:QUANTLOOM_INSTALL_DIR = "D:\QuantLoom"
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 ä¸è¦åœ¨å·²ç»æœ‰æ•°æ®çš„å®žä¾‹ä¸Šéšæ„æ›´æ¢å®‰è£…ç›®å½•ï¼Œå¦åˆ™ Docker Compose ä¼šæŠŠå®ƒè¯†åˆ«ä¸ºå¦ä¸€ä¸ªé¡¹ç›®ã€‚

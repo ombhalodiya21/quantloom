@@ -1,13 +1,267 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
+import secrets
 import time
+import uuid
 from collections import defaultdict, deque
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
 
+import jwt
 from fastapi import HTTPException, Request, WebSocket
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .config import settings
+from .risk.models import AuthRevokedToken
+
+_EPHEMERAL_JWT_SECRET = secrets.token_bytes(32)
+STEP_UP_HEADER = "x-quantloom-step-up"
+ALT_STEP_UP_HEADER = "x-step-up-token"
+
+VALID_STEP_UP_ACTIONS = frozenset(
+    {
+        "live_strategy_start",
+        "live_order",
+        "flatten_all",
+        "vault_update",
+        "vault_export",
+        "reconcile_sync",
+        "kotak_reauth",
+        "*",
+    }
+)
+
+
+def _get_jwt_signing_key() -> bytes:
+    explicit = settings.jwt_secret_key.strip()
+    if explicit:
+        return hashlib.sha256(explicit.encode("utf-8")).digest()
+    seed = settings.quantloom_api_token.strip() or settings.master_encryption_key.strip()
+    if seed:
+        return hashlib.sha256(f"quantloom-jwt:{seed}".encode()).digest()
+    return _EPHEMERAL_JWT_SECRET
+
+
+class AuthSessionStore:
+    """Tracks revoked JWT session IDs (JTIs) and single-use step-up confirmation nonces."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._revoked_jtis: dict[str, int] = {}
+        self._step_up_nonces: dict[str, tuple[int, str]] = {}
+        self._session_factory: async_sessionmaker[AsyncSession] | None = None
+
+    def bind_session_factory(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._session_factory = session_factory
+
+    def _prune_locked(self, now_epoch: int) -> None:
+        expired_jtis = [jti for jti, exp in self._revoked_jtis.items() if exp <= now_epoch]
+        for jti in expired_jtis:
+            self._revoked_jtis.pop(jti, None)
+        expired_nonces = [
+            nonce for nonce, (exp, _act) in self._step_up_nonces.items() if exp <= now_epoch
+        ]
+        for nonce in expired_nonces:
+            self._step_up_nonces.pop(nonce, None)
+
+    def reset(self) -> None:
+        self._revoked_jtis.clear()
+        self._step_up_nonces.clear()
+
+    def issue_session(
+        self,
+        *,
+        ttl_seconds: int | None = None,
+        scope: str = "operator",
+    ) -> dict[str, Any]:
+        ttl = ttl_seconds if ttl_seconds is not None else settings.jwt_session_ttl_seconds
+        ttl = max(1, min(int(ttl), 86400))
+        now = int(time.time())
+        exp = now + ttl
+        jti = uuid.uuid4().hex
+        payload = {
+            "sub": "operator",
+            "scope": scope,
+            "type": "session",
+            "jti": jti,
+            "iat": now,
+            "exp": exp,
+        }
+        token = jwt.encode(payload, _get_jwt_signing_key(), algorithm="HS256")
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "jti": jti,
+            "expires_in": ttl,
+            "expires_at": datetime.fromtimestamp(exp, tz=UTC).isoformat(),
+        }
+
+    async def revoke_jti(self, jti: str, exp_epoch: int) -> None:
+        now = int(time.time())
+        async with self._lock:
+            self._prune_locked(now)
+            self._revoked_jtis[jti] = max(exp_epoch, now + 60)
+
+        if self._session_factory is not None:
+            try:
+                async with self._session_factory() as session:
+                    await session.execute(
+                        delete(AuthRevokedToken).where(
+                            AuthRevokedToken.expires_at <= datetime.fromtimestamp(now, tz=UTC)
+                        )
+                    )
+                    existing = await session.get(AuthRevokedToken, jti)
+                    if existing is None:
+                        session.add(
+                            AuthRevokedToken(
+                                jti=jti,
+                                expires_at=datetime.fromtimestamp(max(exp_epoch, now + 60), tz=UTC),
+                            )
+                        )
+                    await session.commit()
+            except Exception:
+                # In-memory blocklist already captured jti if DB not yet initialized
+                pass
+
+    async def is_jti_revoked(self, jti: str) -> bool:
+        now = int(time.time())
+        async with self._lock:
+            self._prune_locked(now)
+            if jti in self._revoked_jtis:
+                return True
+
+        if self._session_factory is not None:
+            try:
+                async with self._session_factory() as session:
+                    row = await session.get(AuthRevokedToken, jti)
+                    if row is not None:
+                        exp_epoch = int(row.expires_at.timestamp())
+                        async with self._lock:
+                            self._revoked_jtis[jti] = exp_epoch
+                        return True
+            except Exception:
+                pass
+        return False
+
+    async def verify_session_jwt(self, token: str) -> dict[str, Any]:
+        try:
+            decoded = jwt.decode(
+                token,
+                _get_jwt_signing_key(),
+                algorithms=["HS256"],
+                options={"require": ["exp", "jti", "type", "sub"]},
+            )
+        except jwt.ExpiredSignatureError as exc:
+            raise HTTPException(status_code=401, detail="Session JWT has expired.") from exc
+        except jwt.InvalidTokenError as exc:
+            raise HTTPException(status_code=401, detail="Invalid session JWT.") from exc
+
+        if decoded.get("type") != "session":
+            raise HTTPException(status_code=401, detail="Invalid token type for session auth.")
+
+        jti = str(decoded.get("jti", ""))
+        if not jti or await self.is_jti_revoked(jti):
+            raise HTTPException(status_code=401, detail="Session JWT has been revoked.")
+
+        return dict(decoded)
+
+    async def issue_step_up(
+        self,
+        *,
+        action: str,
+        ttl_seconds: int | None = None,
+    ) -> dict[str, Any]:
+        clean_action = action.strip()
+        if clean_action not in VALID_STEP_UP_ACTIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported step-up action '{clean_action}'.",
+            )
+        ttl = ttl_seconds if ttl_seconds is not None else settings.step_up_ttl_seconds
+        ttl = max(1, min(int(ttl), 600))
+        now = int(time.time())
+        exp = now + ttl
+        nonce = uuid.uuid4().hex
+        payload = {
+            "sub": "operator",
+            "type": "step_up",
+            "action": clean_action,
+            "nonce": nonce,
+            "iat": now,
+            "exp": exp,
+        }
+        async with self._lock:
+            self._prune_locked(now)
+            self._step_up_nonces[nonce] = (exp, clean_action)
+
+        token = jwt.encode(payload, _get_jwt_signing_key(), algorithm="HS256")
+        return {
+            "step_up_token": token,
+            "action": clean_action,
+            "nonce": nonce,
+            "expires_in": ttl,
+            "expires_at": datetime.fromtimestamp(exp, tz=UTC).isoformat(),
+        }
+
+    async def consume_step_up_token(
+        self, raw_token: str, *, expected_action: str
+    ) -> dict[str, Any]:
+        cleaned = raw_token.strip()
+        if not cleaned:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Explicit step-up confirmation ({STEP_UP_HEADER}) is required "
+                    f"for '{expected_action}'."
+                ),
+            )
+
+        try:
+            decoded = jwt.decode(
+                cleaned,
+                _get_jwt_signing_key(),
+                algorithms=["HS256"],
+                options={"require": ["exp", "nonce", "type", "action"]},
+            )
+        except jwt.ExpiredSignatureError as exc:
+            raise HTTPException(
+                status_code=403, detail="Step-up confirmation token has expired."
+            ) from exc
+        except jwt.InvalidTokenError as exc:
+            raise HTTPException(
+                status_code=403, detail="Invalid step-up confirmation token."
+            ) from exc
+
+        if decoded.get("type") != "step_up":
+            raise HTTPException(status_code=403, detail="Token is not a step-up confirmation.")
+
+        token_action = str(decoded.get("action", ""))
+        if token_action not in {expected_action, "*"}:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Step-up token scoped for '{token_action}', expected '{expected_action}'.",
+            )
+
+        nonce = str(decoded.get("nonce", ""))
+        now = int(time.time())
+        async with self._lock:
+            self._prune_locked(now)
+            record = self._step_up_nonces.pop(nonce, None)
+
+        if record is None or record[0] <= now:
+            raise HTTPException(
+                status_code=403,
+                detail="Step-up confirmation nonce is missing, expired, or already used.",
+            )
+        return dict(decoded)
+
+
+auth_session_store = AuthSessionStore()
 
 
 class SlidingWindowRateLimiter:
@@ -46,17 +300,53 @@ def _extract_request_token(request: Request) -> str:
     return request.headers.get("x-api-key", "").strip()
 
 
-async def require_api_auth(request: Request) -> None:
-    """Verify Bearer / X-API-Key token when QUANTLOOM_API_TOKEN is configured."""
+def extract_step_up_token(request: Request) -> str:
+    return (
+        request.headers.get(STEP_UP_HEADER, "").strip()
+        or request.headers.get(ALT_STEP_UP_HEADER, "").strip()
+    )
+
+
+async def verify_bootstrap_token(provided: str) -> None:
+    """Verify bootstrap QUANTLOOM_API_TOKEN when configured."""
     expected = settings.quantloom_api_token.strip()
     if not expected:
         return
-    provided = _extract_request_token(request)
-    if not provided or not hmac.compare_digest(provided, expected):
+    if not provided or not hmac.compare_digest(provided.strip(), expected):
         raise HTTPException(
             status_code=401,
-            detail="Invalid or missing QuantLoom API token.",
+            detail="Invalid or missing bootstrap QuantLoom API token.",
         )
+
+
+async def require_api_auth(request: Request) -> None:
+    """Verify bootstrap QUANTLOOM_API_TOKEN or a valid unrevoked short-lived session JWT."""
+    expected = settings.quantloom_api_token.strip()
+    provided = _extract_request_token(request)
+
+    if provided:
+        if expected and hmac.compare_digest(provided, expected):
+            return
+        await auth_session_store.verify_session_jwt(provided)
+        return
+
+    if not expected:
+        return
+
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid or missing QuantLoom API token or session JWT.",
+    )
+
+
+def require_step_up(action: str) -> Callable[[Request], Awaitable[None]]:
+    """FastAPI dependency enforcing single-use step-up confirmation on high-risk endpoints."""
+
+    async def _dependency(request: Request) -> None:
+        raw_step_up = extract_step_up_token(request)
+        await auth_session_store.consume_step_up_token(raw_step_up, expected_action=action)
+
+    return _dependency
 
 
 def _client_key(request: Request, scope: str) -> str:
@@ -72,6 +362,10 @@ kill_switch_rate_limiter = SlidingWindowRateLimiter(
     max_requests=settings.kill_switch_rate_limit_per_min,
     window_seconds=60.0,
 )
+step_up_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=max(60, settings.broker_api_rate_limit_per_min),
+    window_seconds=60.0,
+)
 
 
 async def enforce_broker_rate_limit(request: Request) -> None:
@@ -82,8 +376,12 @@ async def enforce_kill_switch_rate_limit(request: Request) -> None:
     await kill_switch_rate_limiter.check(_client_key(request, "kill_switch"))
 
 
+async def enforce_step_up_rate_limit(request: Request) -> None:
+    await step_up_rate_limiter.check(_client_key(request, "step_up"))
+
+
 async def verify_websocket_security(websocket: WebSocket) -> bool:
-    """Verify WebSocket Origin allow-list and optional QUANTLOOM_API_TOKEN."""
+    """Verify WebSocket Origin allow-list and optional QUANTLOOM_API_TOKEN or session JWT."""
     origin = (websocket.headers.get("origin") or "").strip().rstrip("/")
     allowed_origins = {o.strip().rstrip("/") for o in settings.cors_origins if o.strip()}
     if origin and allowed_origins and origin not in allowed_origins and "*" not in allowed_origins:
@@ -91,16 +389,25 @@ async def verify_websocket_security(websocket: WebSocket) -> bool:
         return False
 
     expected = settings.quantloom_api_token.strip()
-    if expected:
-        auth_header = (websocket.headers.get("authorization") or "").strip()
-        bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-        provided = (
-            websocket.query_params.get("token", "").strip()
-            or websocket.headers.get("x-api-key", "").strip()
-            or bearer
-        )
-        if not provided or not hmac.compare_digest(provided, expected):
+    auth_header = (websocket.headers.get("authorization") or "").strip()
+    bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    provided = (
+        websocket.query_params.get("token", "").strip()
+        or websocket.headers.get("x-api-key", "").strip()
+        or bearer
+    )
+    if provided:
+        if expected and hmac.compare_digest(provided, expected):
+            return True
+        try:
+            await auth_session_store.verify_session_jwt(provided)
+            return True
+        except HTTPException:
             await websocket.close(code=1008)
             return False
+
+    if expected:
+        await websocket.close(code=1008)
+        return False
 
     return True

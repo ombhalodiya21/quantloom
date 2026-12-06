@@ -2,10 +2,10 @@
   "name": "quantloom-frontend",
   "version": "0.1.0",
   "author": "Om Bhalodiya",
-  "homepage": "https://github.com/ombhalodiya21/QuantLoom",
+  "homepage": "https://github.com/ombhalodiya21/quantloom",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ombhalodiya21/QuantLoom.git"
+    "url": "https://github.com/ombhalodiya21/quantloom.git"
   },
   "private": true,
   "scripts": {

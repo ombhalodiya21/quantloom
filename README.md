@@ -25,7 +25,7 @@
   <img src="https://img.shields.io/badge/FastAPI-Async-009688.svg" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Next.js-15%20%2F%20TypeScript-0D1117.svg" alt="Next.js 15" />
   <img src="https://img.shields.io/badge/Docker-Multi--Arch%20Ready-2496ED.svg" alt="Docker Ready" />
-  <a href="https://codespaces.new/ombhalodiya21/QuantLoom"><img src="https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-2563EB.svg" alt="Open in GitHub Codespaces" /></a>
+  <a href="https://codespaces.new/ombhalodiya21/quantloom"><img src="https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-2563EB.svg" alt="Open in GitHub Codespaces" /></a>
 </p>
 
 ---
@@ -76,17 +76,52 @@ flowchart LR
 
 ---
 
+## 60-Second Zero-Key Quickstart (Binance Public `BTCUSDT`)
+
+Try QuantLoom immediately without creating an account or entering any exchange API keys — market data streams directly from Binance public spot endpoints (`provider: auto`):
+
+1. Start the stack (`docker compose up --build` or the local dev commands below) and open `http://localhost:3000`.
+2. Keep the default **`BTCUSDT`** (`1h`) chart and **`EMA Crossover`** template (`EmaCrossoverStrategy`, 9/21 EMA) loaded in the Monaco Editor.
+3. Click **Run Backtest** to execute chronological `t -> t+1` replay inside the AST sandbox and inspect the **Tear Sheet** KPIs, equity curve, and chart markers — or open **AI Strategist** and click **Generate & Validate Strategy** (`Mode B` offline Local Quantitative Synthesizer) for 4-window Walk-Forward + 1,000-run Monte Carlo validation with `$0` LLM cost.
+
+Or trigger a zero-key sandbox backtest directly via the FastAPI endpoint:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/api/v1/backtest/run \
+  -H "Content-Type: application/json" \
+  -d '{
+    "symbol": "BTCUSDT",
+    "timeframe": "1h",
+    "provider": "auto",
+    "limit": 120,
+    "initial_capital": 100000,
+    "code": "from app.backtest.strategy import BarEvent, Strategy, StrategyContext\n\nclass QuickstartEma(Strategy):\n    def on_bar(self, context: StrategyContext, bar: BarEvent) -> None:\n        if len(context.history) < 21:\n            return\n        closes = [b.close for b in context.history]\n        fast = sum(closes[-9:]) / 9.0\n        slow = sum(closes[-21:]) / 21.0\n        qty = context.positions.get(context.symbol, 0.0)\n        if fast > slow and qty <= 0:\n            self.buy(context.symbol, round((context.cash * 0.5) / bar.close, 4))\n        elif fast < slow and qty > 0:\n            self.sell(context.symbol, qty)\n"
+  }' | python3 -m json.tool | head -n 30
+```
+
+---
+
+## Workstation Preview (Capture Slots)
+
+> Reserved capture slots in [`docs/screenshots/`](docs/screenshots/README.md) — ready to be swapped for live `1920x1080` PNG captures:
+
+| IDE Workspace & Live Chart | Quantitative Tear Sheet | Paper & Emergency Kill Switch |
+|---|---|---|
+| ![QuantLoom IDE Workspace](docs/screenshots/ide-workspace.svg) | ![QuantLoom Tear Sheet](docs/screenshots/tear-sheet.svg) | ![QuantLoom Emergency Kill Switch](docs/screenshots/kill-switch.svg) |
+
+---
+
 ## 5-Minute Local Docker Setup
 
 1. **Clone & configure environment variables:**
    ```bash
-   git clone https://github.com/ombhalodiya21/QuantLoom.git quantloom
+   git clone https://github.com/ombhalodiya21/quantloom.git quantloom
    cd quantloom
    cp .env.example .env
    ```
 2. **Generate a Fernet `MASTER_ENCRYPTION_KEY`** (never commit `.env`):
    ```bash
-   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
    Paste the output into `.env` as `MASTER_ENCRYPTION_KEY=<generated-key>`.
 3. **Start both services:**
@@ -100,14 +135,29 @@ flowchart LR
 
 ### Local Development (Without Docker)
 
+**Backend — macOS / Linux (`bash` / `zsh`):**
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+**Backend — Windows (PowerShell):**
+
 ```powershell
-# Terminal 1 — Backend
 cd backend
 python -m venv .venv
-.\.venv\Scripts\pip install -r requirements.txt
-.\.venv\Scripts\uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
 
-# Terminal 2 — Frontend
+**Frontend — All Platforms (`Node.js 20+`):**
+
+```bash
 cd frontend
 npm install
 npm run dev
@@ -117,17 +167,27 @@ npm run dev
 
 ## $0 Oracle Cloud Always Free Deployment (Static IPv4 for Kotak Neo / SEBI Rules)
 
-Indian brokers (including Kotak Neo under SEBI 2026 retail algo guidelines) require API orders to originate from a **whitelisted static IPv4 address** alongside daily TOTP + MPIN authentication. You can run QuantLoom 24/7 for **$0/month** on an **Oracle Cloud Infrastructure (OCI) Always Free VM**:
+Indian brokers (including Kotak Neo under SEBI 2026 retail algo guidelines) require API orders to originate from a **whitelisted static IPv4 address** alongside daily TOTP + MPIN authentication. You can run QuantLoom 24/7 for **$0/month** on an **Oracle Cloud Infrastructure (OCI) Always Free ARM64 VM**:
 
-1. **Provision an Always Free VM:**
-   - Create an OCI Compute instance using **Always Free** shape (`VM.Standard.A1.Flex` ARM64 or `VM.Standard.E2.1.Micro` AMD64, Ubuntu 24.04 LTS).
-2. **Attach a Reserved Static Public IPv4:**
+1. **Provision an Always Free ARM64 VM (`VM.Standard.A1.Flex`):**
+   - Create an OCI Compute instance using the **Always Free** **`VM.Standard.A1.Flex`** (`ARM64`, Ubuntu 24.04 LTS — recommended **2–4 OCPUs, 12–24 GB RAM**).
+   - Do **not** deploy the full Docker stack (FastAPI + Next.js + Caddy + SQLite/Postgres) onto 1 GB RAM micro instances; full-stack builds and runtime headroom require A1.Flex memory.
+2. **Configure a 4 GB Swapfile (Recommended Headroom):**
+   ```bash
+   sudo fallocate -l 4G /swapfile
+   sudo chmod 600 /swapfile
+   sudo mkswap /swapfile
+   sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   sudo sysctl -w vm.swappiness=10
+   ```
+3. **Attach a Reserved Static Public IPv4:**
    - In OCI Console → **Networking → IP Management → Reserved Public IPs**, reserve a permanent public IPv4 address and attach it to your VM's VNIC.
    - Whitelist this exact static IPv4 in your broker developer portal (e.g., Kotak Neo) and set `whitelisted_static_ip` in QuantLoom Broker Credentials.
-3. **Open Firewall Ports (`80` and `443`):**
+4. **Open Firewall Ports (`80` and `443`):**
    - In OCI VCN Security List, allow inbound TCP `80` and `443` from `0.0.0.0/0` (Caddy obtains free Let's Encrypt HTTPS certificates automatically).
-   - Inside Ubuntu, open `80/tcp` and `443/tcp` (`sudo ufw allow 80,443/tcp` or `iptables`), install Docker & Docker Compose v2.
-4. **Run Pre-Flight Check, Configure `.env` & Launch `docker-compose.prod.yml`:**
+   - Inside Ubuntu, open `80/tcp` and `443/tcp` (`sudo ufw allow 80,443/tcp` or `iptables`), then install Docker Engine & Docker Compose v2.
+5. **Run Pre-Flight Check, Configure `.env` & Launch `docker-compose.prod.yml`:**
    ```bash
    cp .env.example .env
    # Set QUANTLOOM_DOMAIN=quant.yourdomain.com
@@ -137,11 +197,13 @@ Indian brokers (including Kotak Neo under SEBI 2026 retail algo guidelines) requ
    # Set MASTER_ENCRYPTION_KEY=<32-byte-fernet-key>
    # Set QUANTLOOM_API_TOKEN=<strong-random-bearer-token>
    docker compose -f docker-compose.prod.yml up -d --build
-   python scripts/preflight_check.py
+   python3 scripts/preflight_check.py
    ```
    Caddy uses the root `./Caddyfile` to automatically terminate Let's Encrypt HTTPS for `QUANTLOOM_DOMAIN` with HSTS/frame security headers, proxy `/api/*` and WebSockets (`/ws/*`) to FastAPI, and serve Next.js standalone on `/`. Schedule `./scripts/backup_db.sh` via cron for automated 7-day rolling snapshots.
 
 ### Deploy via Pre-Built GHCR Images ($0 Setup)
+
+Pulls `ghcr.io/ombhalodiya21/quantloom-backend` and `ghcr.io/ombhalodiya21/quantloom-frontend` multi-arch (`linux/amd64`, `linux/arm64`) images:
 
 ```bash
 export GITHUB_OWNER=ombhalodiya21
@@ -205,7 +267,14 @@ broker_plugin_registry.register(
 
 - **Strategy Code Isolation:** User strategy scripts are validated via strict AST allow-lists and executed inside isolated subprocesses with clean environments, restricted builtins, and CPU/memory/timeout limits.
 - **Credential Encryption:** Broker API secrets, TOTP keys, and MPINs are encrypted at rest with `cryptography.fernet` (`MASTER_ENCRYPTION_KEY`) and never returned in API responses.
-- **Vulnerability Reporting:** Open a private GitHub Security Advisory for sensitive disclosures. Do not commit `.env`, `.db`, or `.sqlite` artifacts.
+- **Vulnerability Reporting:** See [SECURITY.md](SECURITY.md) or open a [private GitHub Security Advisory](https://github.com/ombhalodiya21/quantloom/security/advisories/new) for sensitive disclosures. Do not commit `.env`, `.db`, or `.sqlite` artifacts.
+
+---
+
+## Contributing & Changelog
+
+- **Contributing Guide:** See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, backend/frontend quality checks, and the Broker Plugin PR checklist.
+- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0` baseline notes and `[Unreleased] / v1.1.0` changes.
 
 ---
 

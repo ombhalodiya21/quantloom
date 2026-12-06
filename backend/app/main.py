@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -23,7 +24,12 @@ from .ai_strategist import (
     run_validation_pipeline,
     synthesize_candidates,
 )
-from .backtest import StrategyTimeoutError, StrategyValidationError, run_sandboxed_backtest
+from .backtest import (
+    StrategyTimeoutError,
+    StrategyValidationError,
+    run_sandboxed_backtest,
+    validate_strategy_ast,
+)
 from .brokers import (
     BaseBroker,
     BrokerAuthError,
@@ -39,8 +45,14 @@ from .brokers import (
     broker_plugin_registry,
 )
 from .config import settings
+from .execution import (
+    ExecutionReconciler,
+    OrderIntentError,
+    OrderIntentManager,
+)
 from .logging_security import install_secret_scrubber, scrub_secrets
 from .market_data import MarketDataRegistry, ProviderStatus
+from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
 from .paper import (
     AlpacaPaperBroker,
     BinanceTestnetBroker,
@@ -53,8 +65,10 @@ from .paper import (
     init_paper_db,
 )
 from .risk import (
+    BrokerSessionState,
     CredentialSummary,
     FernetCredentialVault,
+    RiskAuditLog,
     RiskLimitsSchema,
     RiskManager,
     RiskViolationError,
@@ -62,19 +76,30 @@ from .risk import (
 from .schemas import (
     AiStrategistRequest,
     AiStrategistResponse,
+    AuthSessionRequest,
+    AuthSessionResponse,
+    AuthSessionRevokeRequest,
+    AuthStatusResponse,
     BacktestRunRequest,
     BacktestRunResponse,
     BrokerConnectRequest,
     BrokerCredentialSaveRequest,
     BrokerPluginInfoSchema,
     CandleBar,
+    EncryptedCredentialExportItem,
     EnvironmentMode,
     ExecutionLogEntry,
     HealthResponse,
     KillSwitchRequest,
     KillSwitchResponse,
+    LiveExecutionHealthResponse,
     LiveOrderCreateRequest,
+    LiveStrategyRunSchema,
+    LiveStrategyStartRequest,
     MarketCandlesResponse,
+    NotificationConfigSaveRequest,
+    NotificationConfigStatusResponse,
+    NotificationTestResponse,
     OrderBookLevel,
     OrderBookSnapshot,
     PaperAccountSnapshot,
@@ -85,19 +110,28 @@ from .schemas import (
     PaperStrategyDeployRequest,
     PaperStrategyRunSchema,
     PositionItem,
+    ReconciliationStatusResponse,
     RiskAuditLogItemSchema,
     RiskKillSwitchRequest,
     RiskKillSwitchResponse,
     RiskLimitsUpdateRequest,
     ScreenerInstrument,
+    StepUpRequest,
+    StepUpResponse,
     SystemTelemetryResponse,
     TelemetryBrokerStatusSchema,
+    VaultExportResponse,
     WorkspaceSnapshot,
 )
 from .security import (
+    auth_session_store,
     enforce_broker_rate_limit,
     enforce_kill_switch_rate_limit,
+    enforce_step_up_rate_limit,
+    extract_step_up_token,
     require_api_auth,
+    require_step_up,
+    verify_bootstrap_token,
     verify_websocket_security,
 )
 
@@ -137,7 +171,7 @@ market_registry = MarketDataRegistry(
     kotak_access_token=settings.kotak_neo_access_token,
 )
 
-paper_db_engine = create_paper_engine(settings.paper_database_url)
+paper_db_engine = create_paper_engine(settings.resolved_database_url)
 paper_session_factory = create_paper_session_factory(paper_db_engine)
 binance_testnet_broker = BinanceTestnetBroker(
     api_key=settings.binance_testnet_api_key,
@@ -154,6 +188,16 @@ credential_vault = FernetCredentialVault(
 risk_manager = RiskManager(session_factory=paper_session_factory)
 connected_live_brokers: dict[str, BaseBroker] = {}
 live_open_orders: list[tuple[str, str, str | None]] = []
+live_strategy_runs: dict[str, LiveStrategyRunSchema] = {}
+order_intent_manager = OrderIntentManager(session_factory=paper_session_factory)
+execution_reconciler = ExecutionReconciler(
+    session_factory=paper_session_factory,
+    active_brokers=connected_live_brokers,
+)
+notification_dispatcher = NotificationDispatcher(
+    session_factory=paper_session_factory,
+    vault=credential_vault,
+)
 
 _SCREENER_CATALOG: list[ScreenerInstrument] = [
     ScreenerInstrument(
@@ -242,6 +286,32 @@ paper_strategy_manager = PaperStrategyManager(
 
 _paper_db_initialized = False
 _paper_init_lock = asyncio.Lock()
+_reconcile_task: asyncio.Task[None] | None = None
+
+
+async def _pause_live_and_paper_for_drift(status_label: str = "PAUSED_DRIFT") -> list[str]:
+    paused = await paper_strategy_manager.pause_all_for_drift(status_label=status_label)
+    for run_id, run in list(live_strategy_runs.items()):
+        if run.status == "RUNNING":
+            live_strategy_runs[run_id] = run.model_copy(update={"status": status_label})
+            paused.append(run_id)
+    return paused
+
+
+async def _reconciler_loop() -> None:
+    while True:
+        try:
+            await asyncio.sleep(60.0)
+            if connected_live_brokers:
+                await execution_reconciler.reconcile_all(trigger="periodic_60s")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _logger.warning("Background reconciler iteration failed: %s", scrub_secrets(repr(exc)))
+
+
+async def _reconciler_alert(event_type: str, msg: str) -> None:
+    notification_dispatcher.emit_background(event_type=event_type, message=msg, severity="CRITICAL")
 
 
 async def _ensure_paper_ready() -> None:
@@ -252,16 +322,50 @@ async def _ensure_paper_ready() -> None:
         if _paper_db_initialized:
             return
         await init_paper_db(paper_db_engine)
+        auth_session_store.bind_session_factory(paper_session_factory)
+        order_intent_manager.session_factory = paper_session_factory
+        execution_reconciler.session_factory = paper_session_factory
+        execution_reconciler.active_brokers = connected_live_brokers
+        notification_dispatcher.session_factory = paper_session_factory
+        notification_dispatcher.vault = credential_vault
+        paper_engine._lock = asyncio.Lock()
+        risk_manager._lock = asyncio.Lock()
+        market_registry._lock = asyncio.Lock()
+        market_registry._last_tick_mono.clear()
+        market_registry._fresh_tick_streak.clear()
+        market_registry._feed_stale_state.clear()
+        auth_session_store._lock = asyncio.Lock()
+        execution_reconciler.drifted = False
+        execution_reconciler.state = "SYNCED"
+        execution_reconciler.discrepancies = []
+        execution_reconciler.paused_runs = []
+        execution_reconciler.expected_positions_by_broker.clear()
+        execution_reconciler.expected_cash_by_broker.clear()
+        execution_reconciler.register_pause_callback(_pause_live_and_paper_for_drift)
+        execution_reconciler.register_alert_callback(_reconciler_alert)
+        limits = await risk_manager.get_limits()
+        halted = bool(limits.kill_switch_engaged or limits.trading_halted)
+        _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = halted
+        _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = halted
         await paper_engine.start()
         _paper_db_initialized = True
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    global _reconcile_task
     await _ensure_paper_ready()
+    if connected_live_brokers:
+        await execution_reconciler.reconcile_all(trigger="startup")
+    _reconcile_task = asyncio.create_task(_reconciler_loop())
     try:
         yield
     finally:
+        if _reconcile_task is not None and not _reconcile_task.done():
+            _reconcile_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await _reconcile_task
+            _reconcile_task = None
         await paper_strategy_manager.stop_all()
         await paper_engine.stop()
         await paper_db_engine.dispose()
@@ -357,8 +461,12 @@ _cached_public_ip: tuple[float, str | None] = (0.0, None)
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
 def health() -> HealthResponse:
-    """Return engine liveness status."""
-    return HealthResponse(status="ok", engine=settings.engine_name)
+    """Return engine liveness status and active strategy sandbox mode."""
+    return HealthResponse(
+        status="ok",
+        engine=settings.engine_name,
+        sandbox_mode=settings.resolved_sandbox_mode,
+    )
 
 
 @app.get("/api/v1/system/telemetry", response_model=SystemTelemetryResponse, tags=["system"])
@@ -682,6 +790,12 @@ async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
             slippage_bps=payload.slippage_bps,
             commission_model=payload.commission_model,
             commission_pct=payload.commission_pct,
+            tie_breaker=payload.tie_breaker,
+            max_volume_participation=payload.max_volume_participation,
+            maker_fee_bps=payload.maker_fee_bps,
+            taker_fee_bps=payload.taker_fee_bps,
+            funding_rate_bps=payload.funding_rate_bps,
+            india_segment=payload.india_segment,
         )
     except StrategyValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -880,6 +994,89 @@ async def websocket_strategy_logs(websocket: WebSocket, run_id: str) -> None:
 
 
 # ==============================================================================
+# Auth Session & Step-Up Confirmation Endpoints
+# ==============================================================================
+
+
+@app.get("/api/auth/status", response_model=AuthStatusResponse, tags=["auth"])
+def get_auth_status() -> AuthStatusResponse:
+    """Return session auth mode, TTL configuration, and MultiFernet/DB metadata."""
+    dialect = "postgresql" if settings.resolved_database_url.startswith("postgresql") else "sqlite"
+    return AuthStatusResponse(
+        auth_required=bool(settings.quantloom_api_token.strip()),
+        jwt_ttl_seconds=settings.jwt_session_ttl_seconds,
+        step_up_ttl_seconds=settings.step_up_ttl_seconds,
+        vault_key_count=credential_vault.key_count,
+        database_dialect=dialect,
+    )
+
+
+@app.post("/api/auth/session", response_model=AuthSessionResponse, tags=["auth"])
+async def create_auth_session(
+    request: Request,
+    payload: AuthSessionRequest | None = None,
+) -> AuthSessionResponse:
+    """Exchange bootstrap QUANTLOOM_API_TOKEN (or dev operator request) for short-lived JWT."""
+    auth_hdr = request.headers.get("authorization", "").strip()
+    header_token = (
+        auth_hdr[7:].strip()
+        if auth_hdr.lower().startswith("bearer ")
+        else request.headers.get("x-api-key", "").strip()
+    )
+    body_token = payload.api_token.strip() if payload else ""
+    await verify_bootstrap_token(header_token or body_token)
+    ttl = payload.ttl_seconds if payload else None
+    issued = auth_session_store.issue_session(ttl_seconds=ttl)
+    return AuthSessionResponse(
+        **issued,
+        auth_required=bool(settings.quantloom_api_token.strip()),
+    )
+
+
+@app.post("/api/auth/session/revoke", tags=["auth"])
+async def revoke_auth_session(
+    request: Request,
+    payload: AuthSessionRevokeRequest | None = None,
+) -> dict[str, Any]:
+    """Revoke an active short-lived JWT session so future requests return 401."""
+    await _ensure_paper_ready()
+    auth_hdr = request.headers.get("authorization", "").strip()
+    header_token = (
+        auth_hdr[7:].strip()
+        if auth_hdr.lower().startswith("bearer ")
+        else request.headers.get("x-api-key", "").strip()
+    )
+    token = (payload.token.strip() if payload else "") or header_token
+    if not token:
+        raise HTTPException(status_code=400, detail="Session JWT token is required to revoke.")
+    decoded = await auth_session_store.verify_session_jwt(token)
+    jti = str(decoded.get("jti", ""))
+    exp = int(decoded.get("exp", 0))
+    await auth_session_store.revoke_jti(jti, exp)
+    return {"revoked": True, "jti": jti}
+
+
+@app.post(
+    "/api/auth/step-up",
+    response_model=StepUpResponse,
+    tags=["auth"],
+    dependencies=[Depends(require_api_auth), Depends(enforce_step_up_rate_limit)],
+)
+async def issue_step_up_confirmation(payload: StepUpRequest) -> StepUpResponse:
+    """Issue a short-lived single-use nonce token for high-risk live operations."""
+    if payload.confirm_phrase.strip().upper() != "CONFIRM":
+        raise HTTPException(
+            status_code=400,
+            detail="confirm_phrase must equal 'CONFIRM' to authorize step-up action.",
+        )
+    issued = await auth_session_store.issue_step_up(
+        action=payload.action,
+        ttl_seconds=payload.ttl_seconds,
+    )
+    return StepUpResponse(**issued)
+
+
+# ==============================================================================
 # Phase 5: Unified Live Broker Adapters, Encrypted Vault & Pre-Trade Risk Engine
 # ==============================================================================
 
@@ -912,10 +1109,14 @@ async def list_broker_credentials() -> list[CredentialSummary]:
     "/api/v1/brokers/credentials",
     response_model=CredentialSummary,
     tags=["brokers"],
-    dependencies=[Depends(require_api_auth), Depends(enforce_broker_rate_limit)],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("vault_update")),
+    ],
 )
 async def save_broker_credentials(payload: BrokerCredentialSaveRequest) -> CredentialSummary:
-    """Encrypt and persist broker credentials at rest using Fernet."""
+    """Encrypt and persist broker credentials at rest using MultiFernet (requires step-up)."""
     await _ensure_paper_ready()
     secrets_payload = {
         "api_key": payload.api_key,
@@ -932,6 +1133,56 @@ async def save_broker_credentials(payload: BrokerCredentialSaveRequest) -> Crede
         environment=payload.environment,
         secrets_payload=secrets_payload,
         whitelisted_static_ip=payload.whitelisted_static_ip,
+    )
+
+
+@app.post(
+    "/api/v1/brokers/credentials/export",
+    response_model=VaultExportResponse,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("vault_export")),
+    ],
+)
+@app.post(
+    "/api/v1/vault/export",
+    response_model=VaultExportResponse,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("vault_export")),
+    ],
+)
+async def export_vault_credentials() -> VaultExportResponse:
+    """Export MultiFernet-encrypted vault backup bundle under step-up confirmation & audit log."""
+    await _ensure_paper_ready()
+    items = await credential_vault.export_encrypted_bundle()
+    now = datetime.now(UTC)
+    async with paper_session_factory() as session:
+        audit = RiskAuditLog(
+            event_type="VAULT_EXPORT",
+            actor="operator",
+            details=f"Exported encrypted credential backup bundle ({len(items)} broker record(s)).",
+            created_at=now,
+        )
+        session.add(audit)
+        await session.commit()
+        await session.refresh(audit)
+
+    return VaultExportResponse(
+        key_count=credential_vault.key_count,
+        audit_log_id=audit.id,
+        exported_at=now.isoformat(),
+        warning=(
+            "Ciphertexts remain encrypted with your primary MASTER_ENCRYPTION_KEY. "
+            "Store MASTER_ENCRYPTION_KEY separately in a secure offline secret store."
+        ),
+        credentials=[
+            EncryptedCredentialExportItem.model_validate(item.model_dump()) for item in items
+        ],
     )
 
 
@@ -967,6 +1218,10 @@ async def _get_or_build_live_broker(broker_id: str) -> BaseBroker:
             whitelisted_static_ip=static_ip or "",
             public_ip_lookup_url=settings.public_ip_lookup_url,
             environment="prod" if env_name in {"live", "prod"} else env_name,
+            algo_id=settings.kotak_algo_id,
+            mpp_pct=settings.kotak_mpp_pct,
+            enforce_market_hours=settings.kotak_enforce_market_hours,
+            mis_square_off_hhmm=settings.kotak_mis_square_off_hhmm,
         )
     else:
         broker = broker_plugin_registry.create(clean_id, **secrets_map)
@@ -993,6 +1248,70 @@ async def connect_live_broker(
         else:
             health = await broker.connect()
         connected_live_brokers[clean_id] = broker
+        if clean_id == "kotak_neo":
+            async with paper_session_factory() as session:
+                state_row = await session.get(BrokerSessionState, "kotak_neo")
+                if state_row is None:
+                    state_row = BrokerSessionState(broker_id="kotak_neo")
+                    session.add(state_row)
+                state_row.session_state = getattr(broker, "session_state", "ACTIVE")
+                state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
+                state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
+                state_row.verified_ip = health.public_ip
+                state_row.last_auth_at = datetime.now(UTC)
+                state_row.message = health.message
+                await session.commit()
+        return health
+    except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/v1/brokers/kotak_neo/reauth",
+    response_model=BrokerHealth,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("kotak_reauth")),
+    ],
+)
+async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> BrokerHealth:
+    """Re-authenticate Kotak Neo daily IST session live without container restart."""
+    await _ensure_paper_ready()
+    try:
+        broker = await _get_or_build_live_broker("kotak_neo")
+        if hasattr(broker, "reauth"):
+            health = await broker.reauth(  # type: ignore[attr-defined]
+                totp_code=payload.totp_code if payload else "",
+                mpin=payload.mpin if payload else "",
+            )
+        else:
+            health = await broker.connect()
+        connected_live_brokers["kotak_neo"] = broker
+        async with paper_session_factory() as session:
+            state_row = await session.get(BrokerSessionState, "kotak_neo")
+            if state_row is None:
+                state_row = BrokerSessionState(broker_id="kotak_neo")
+                session.add(state_row)
+            state_row.session_state = getattr(broker, "session_state", "ACTIVE")
+            state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
+            state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
+            state_row.verified_ip = health.public_ip
+            state_row.last_auth_at = datetime.now(UTC)
+            state_row.message = health.message
+            session.add(
+                RiskAuditLog(
+                    event_type="KOTAK_SESSION_REAUTH",
+                    actor="operator",
+                    broker_id="kotak_neo",
+                    details=(
+                        f"Re-authenticated Kotak Neo session "
+                        f"({state_row.trading_day_ist} IST)."
+                    ),
+                )
+            )
+            await session.commit()
         return health
     except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1057,7 +1376,11 @@ async def live_broker_positions(broker_id: str) -> list[BrokerPosition]:
     "/api/v1/brokers/{broker_id}/orders",
     response_model=BrokerOrderResult,
     tags=["brokers"],
-    dependencies=[Depends(require_api_auth), Depends(enforce_broker_rate_limit)],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("live_order")),
+    ],
 )
 async def place_live_broker_order(
     broker_id: str,
@@ -1079,6 +1402,9 @@ async def place_live_broker_order(
         exchange_segment=payload.exchange_segment,
         validity=payload.validity,
         client_order_id=payload.client_order_id,
+        algo_id=payload.algo_id,
+        mpp_pct=payload.mpp_pct,
+        reference_price=payload.reference_price,
     )
     ref_price = (
         payload.reference_price
@@ -1088,18 +1414,43 @@ async def place_live_broker_order(
         or 100.0
     )
 
-    # Mandatory Pre-Trade Risk Guardrails (cannot be bypassed)
+    # Mandatory Pre-Trade Risk Guardrails & Drift Block (cannot be bypassed)
+    if execution_reconciler.drifted:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "[RECONCILIATION_DRIFT] Execution drifted from venue state. "
+                "Synchronize via /api/execution/reconciliation/sync before placing orders."
+            ),
+        )
+    if any(run.status == "RUNNING" for run in live_strategy_runs.values()):
+        stale, age_s, thresh_s = market_registry.is_feed_stale(payload.symbol)
+        if stale:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"[FEED_STALE] Market feed for {payload.symbol} stale "
+                    f"({age_s:.1f}s > {thresh_s:.1f}s)."
+                ),
+            )
+
     paper_snap = await paper_engine.get_snapshot()
     daily_pnl = float(paper_snap["realized_pnl"]) + float(paper_snap["unrealized_pnl"])  # type: ignore[arg-type]
     try:
+        order_req = await broker.quantize_order(order_req, reference_price=float(ref_price))
         await risk_manager.validate_live_order(
             broker_id=clean_id,
             order=order_req,
             reference_price=float(ref_price),
             current_daily_pnl=daily_pnl,
         )
-        result = await broker.place_order(order_req)
-    except RiskViolationError as exc:
+        result = await order_intent_manager.dispatch_with_intent(
+            broker=broker,
+            broker_id=clean_id,
+            order=order_req,
+            run_id="manual",
+        )
+    except (RiskViolationError, OrderIntentError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except (
         StaticIpMismatchError,
@@ -1178,6 +1529,94 @@ async def get_risk_audit_logs(
     return [RiskAuditLogItemSchema.model_validate(item) for item in rows]
 
 
+@app.get(
+    "/api/v1/live/strategies",
+    response_model=list[LiveStrategyRunSchema],
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth)],
+)
+def list_live_strategies() -> list[LiveStrategyRunSchema]:
+    """List live-mode strategy execution sessions."""
+    return list(live_strategy_runs.values())
+
+
+@app.post(
+    "/api/v1/live/strategies/start",
+    response_model=LiveStrategyRunSchema,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("live_strategy_start")),
+    ],
+)
+async def start_live_strategy(payload: LiveStrategyStartRequest) -> LiveStrategyRunSchema:
+    """Validate strategy AST, verify live broker readiness & Kill Switch, and arm live strategy."""
+    await _ensure_paper_ready()
+    if _KILL_SWITCH_STATE[EnvironmentMode.LIVE]:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot start live strategy while Live Emergency Kill Switch is engaged.",
+        )
+    limits = await risk_manager.get_limits()
+    if limits.kill_switch_engaged:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot start live strategy while RiskManager Kill Switch is engaged.",
+        )
+
+    try:
+        validate_strategy_ast(payload.code)
+    except StrategyValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    clean_broker = payload.broker_id.strip().lower()
+    await _get_or_build_live_broker(clean_broker)
+
+    run_id = f"live-{int(pytime.time() * 1000)}"
+    now_iso = datetime.now(UTC).isoformat()
+    run = LiveStrategyRunSchema(
+        run_id=run_id,
+        broker_id=clean_broker,
+        symbol=payload.symbol.strip().upper(),
+        timeframe=payload.timeframe,
+        status="RUNNING",
+        created_at=now_iso,
+    )
+    live_strategy_runs[run_id] = run
+
+    async with paper_session_factory() as session:
+        session.add(
+            RiskAuditLog(
+                event_type="LIVE_STRATEGY_STARTED",
+                actor="operator",
+                broker_id=clean_broker,
+                details=(
+                    f"Started guarded live strategy {run_id} "
+                    f"on {run.symbol} ({run.timeframe})."
+                ),
+            )
+        )
+        await session.commit()
+
+    return run
+
+
+@app.post(
+    "/api/v1/live/strategies/{run_id}/stop",
+    response_model=LiveStrategyRunSchema,
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth), Depends(enforce_broker_rate_limit)],
+)
+def stop_live_strategy(run_id: str) -> LiveStrategyRunSchema:
+    existing = live_strategy_runs.get(run_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Live strategy '{run_id}' not found.")
+    stopped = existing.model_copy(update={"status": "STOPPED"})
+    live_strategy_runs[run_id] = stopped
+    return stopped
+
+
 @app.post(
     "/api/v1/risk/kill-switch",
     response_model=RiskKillSwitchResponse,
@@ -1185,14 +1624,33 @@ async def get_risk_audit_logs(
     dependencies=[Depends(require_api_auth), Depends(enforce_kill_switch_rate_limit)],
 )
 async def risk_emergency_kill_switch(
+    request: Request,
     payload: RiskKillSwitchRequest,
 ) -> RiskKillSwitchResponse:
     """Halt strategies, cancel all open paper/broker orders, and write an immutable audit log."""
     await _ensure_paper_ready()
+    if payload.flatten_positions and not payload.confirm_flatten:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "[CONFIRM_FLATTEN_REQUIRED] Position flattening requires explicit "
+                "double-confirmation (confirm_flatten=True)."
+            ),
+        )
+    if payload.flatten_positions:
+        await auth_session_store.consume_step_up_token(
+            extract_step_up_token(request),
+            expected_action="flatten_all",
+        )
+
     _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = True
     _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = True
     if payload.environment is not None:
         _KILL_SWITCH_STATE[payload.environment] = True
+
+    for run_id, run in list(live_strategy_runs.items()):
+        if run.status == "RUNNING":
+            live_strategy_runs[run_id] = run.model_copy(update={"status": "STOPPED"})
 
     await paper_strategy_manager.stop_all()
     cancelled_paper = await paper_engine.cancel_all_open_orders()
@@ -1207,9 +1665,53 @@ async def risk_emergency_kill_switch(
             extra_cancelled_count=cancelled_paper,
         )
         live_open_orders.clear()
+        notification_dispatcher.emit_background(
+            event_type="KILL_SWITCH_ENGAGED",
+            message=(
+                f"{payload.reason} (cancelled={res['cancelled_orders']}, "
+                f"flattened={res['flattened_positions']})"
+            ),
+            severity="CRITICAL",
+        )
     except RiskViolationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    return RiskKillSwitchResponse.model_validate(res)
+
+
+@app.post(
+    "/api/v1/risk/flatten-all",
+    response_model=RiskKillSwitchResponse,
+    tags=["risk"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_kill_switch_rate_limit),
+        Depends(require_step_up("flatten_all")),
+    ],
+)
+async def flatten_all_live_positions(
+    payload: RiskKillSwitchRequest | None = None,
+) -> RiskKillSwitchResponse:
+    """Engage Kill Switch and flatten all open live positions under step-up confirmation."""
+    await _ensure_paper_ready()
+    _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = True
+    _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = True
+    for run_id, run in list(live_strategy_runs.items()):
+        if run.status == "RUNNING":
+            live_strategy_runs[run_id] = run.model_copy(update={"status": "STOPPED"})
+
+    await paper_strategy_manager.stop_all()
+    cancelled_paper = await paper_engine.cancel_all_open_orders()
+    reason = payload.reason if payload else "Operator Flatten All"
+    res = await risk_manager.engage_kill_switch(
+        reason=reason,
+        flatten_positions=True,
+        confirm_flatten=True,
+        active_brokers=connected_live_brokers,
+        open_broker_orders=list(live_open_orders),
+        extra_cancelled_count=cancelled_paper,
+    )
+    live_open_orders.clear()
     return RiskKillSwitchResponse.model_validate(res)
 
 
@@ -1223,6 +1725,139 @@ async def reset_risk_kill_switch() -> dict[str, Any]:
     _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = False
     _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = False
     return await risk_manager.reset_kill_switch()
+
+
+@app.get(
+    "/api/execution/reconciliation/status",
+    response_model=ReconciliationStatusResponse,
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_execution_reconciliation_status() -> ReconciliationStatusResponse:
+    await _ensure_paper_ready()
+    return ReconciliationStatusResponse.model_validate(execution_reconciler.status_snapshot())
+
+
+@app.post(
+    "/api/execution/reconciliation/sync",
+    response_model=ReconciliationStatusResponse,
+    tags=["brokers"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("reconcile_sync")),
+    ],
+)
+async def sync_execution_reconciliation() -> ReconciliationStatusResponse:
+    await _ensure_paper_ready()
+    snap = await execution_reconciler.sync_from_venue()
+    return ReconciliationStatusResponse.model_validate(snap)
+
+
+@app.get(
+    "/api/execution/health",
+    response_model=LiveExecutionHealthResponse,
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_live_execution_health() -> LiveExecutionHealthResponse:
+    await _ensure_paper_ready()
+    binance = connected_live_brokers.get("binance")
+    binance_ws_connected = bool(
+        binance is not None
+        and getattr(binance, "user_stream", None) is not None
+        and getattr(binance.user_stream, "connected", False)  # type: ignore[attr-defined]
+    )
+    binance_env = (
+        binance.environment_label()  # type: ignore[attr-defined]
+        if binance is not None and hasattr(binance, "environment_label")
+        else ("BINANCE_LIVE" if settings.binance_api_key else "BINANCE_TESTNET")
+    )
+
+    kotak = connected_live_brokers.get("kotak_neo")
+    kotak_state = getattr(kotak, "session_state", None)
+    kotak_day = getattr(kotak, "session_ist_date", None)
+    kotak_algo = getattr(kotak, "algo_id", settings.kotak_algo_id)
+    kotak_ip = getattr(kotak, "_verified_public_ip", None)
+    if kotak_state is None:
+        async with paper_session_factory() as session:
+            row = await session.get(BrokerSessionState, "kotak_neo")
+            if row is not None:
+                kotak_state = row.session_state
+                kotak_day = row.trading_day_ist
+                kotak_algo = row.algo_id or kotak_algo
+                kotak_ip = row.verified_ip
+    final_kotak_state = str(kotak_state or "UNAUTHENTICATED")
+
+    return LiveExecutionHealthResponse(
+        binance_ws_connected=binance_ws_connected,
+        binance_environment=binance_env,
+        kotak_session_state=final_kotak_state,
+        kotak_trading_day_ist=kotak_day,
+        kotak_algo_id=str(kotak_algo),
+        kotak_verified_ip=kotak_ip,
+        kotak_reauth_due=check_ist_morning_reauth_due(
+            session_state=final_kotak_state,
+            session_ist_date=kotak_day,
+        ),
+        reconciler_state=execution_reconciler.state,
+        reconciler_drifted=execution_reconciler.drifted,
+        kill_switch_halted=bool(_KILL_SWITCH_STATE[EnvironmentMode.LIVE]),
+    )
+
+
+@app.get(
+    "/api/notifications/config",
+    response_model=NotificationConfigStatusResponse,
+    tags=["risk"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_notifications_config() -> NotificationConfigStatusResponse:
+    await _ensure_paper_ready()
+    return NotificationConfigStatusResponse.model_validate(
+        await notification_dispatcher.get_public_status()
+    )
+
+
+@app.put(
+    "/api/notifications/config",
+    response_model=NotificationConfigStatusResponse,
+    tags=["risk"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("vault_update")),
+    ],
+)
+async def update_notifications_config(
+    payload: NotificationConfigSaveRequest,
+) -> NotificationConfigStatusResponse:
+    await _ensure_paper_ready()
+    res = await notification_dispatcher.save_config(
+        telegram_enabled=payload.telegram_enabled,
+        webhook_enabled=payload.webhook_enabled,
+        telegram_bot_token=payload.telegram_bot_token,
+        telegram_chat_id=payload.telegram_chat_id,
+        webhook_url=payload.webhook_url,
+    )
+    return NotificationConfigStatusResponse.model_validate(res)
+
+
+@app.post(
+    "/api/notifications/test",
+    response_model=NotificationTestResponse,
+    tags=["risk"],
+    dependencies=[Depends(require_api_auth), Depends(enforce_broker_rate_limit)],
+)
+async def send_test_notification() -> NotificationTestResponse:
+    await _ensure_paper_ready()
+    res = await notification_dispatcher.dispatch_alert(
+        event_type="TEST_ALERT",
+        message="QuantLoom v1.1.0 outbound notification smoke check.",
+        severity="INFO",
+        bypass_limits=True,
+    )
+    return NotificationTestResponse.model_validate(res)
 
 
 async def _execute_ai_strategist(

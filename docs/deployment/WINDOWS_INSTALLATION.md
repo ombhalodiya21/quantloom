@@ -24,14 +24,14 @@ If `docker info` fails, Docker Desktop is usually not running; that is not a Qua
 Open PowerShell as your normal user:
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 The installer asks for the administrator, email, password, and ports. The default directory is `%USERPROFILE%\quantloom`. To choose another location:
 
 ```powershell
 $env:QUANTLOOM_INSTALL_DIR = "D:\QuantLoom"
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 Do not casually change the directory of an existing instance. Compose may treat the new directory as a separate project.

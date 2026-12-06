@@ -1,5 +1,5 @@
-# Multi-architecture (linux/amd64, linux/arm64) hardened Node 20 Alpine Next.js image
-FROM node:20.18.1-alpine AS deps
+# Multi-architecture (linux/amd64, linux/arm64) hardened Node 22 LTS Alpine Next.js image
+FROM node:22.15.0-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN --mount=type=cache,target=/root/.npm \
@@ -14,7 +14,7 @@ ENV NODE_ENV=development \
 EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
-FROM node:20.18.1-alpine AS builder
+FROM node:22.15.0-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -23,7 +23,7 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN mkdir -p /app/public && npm run build
 
-FROM node:20.18.1-alpine AS runner
+FROM node:22.15.0-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

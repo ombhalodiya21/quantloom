@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +17,7 @@ class EnvironmentMode(StrEnum):
 class HealthResponse(BaseModel):
     status: str = "ok"
     engine: str = "quantloom-core"
+    sandbox_mode: str = "DEV_SUBPROCESS_MODE"
 
 
 class ScreenerInstrument(BaseModel):
@@ -109,9 +111,18 @@ class BacktestRunRequest(BaseModel):
     slippage_bps: float = Field(default=5.0, ge=0.0, le=500.0)
     commission_model: str = Field(
         default="binance_spot",
-        pattern="^(binance_spot|kotak_neo_equity|kotak_neo_fno|custom)$",
+        pattern="^(binance_spot|binance_perp|kotak_neo_equity|kotak_neo_fno|custom)$",
     )
     commission_pct: float = Field(default=0.1, ge=0.0, le=5.0)
+    tie_breaker: str = Field(default="worst_case", pattern="^(worst_case|ohlc_heuristic)$")
+    max_volume_participation: float = Field(default=0.05, gt=0.0, le=1.0)
+    maker_fee_bps: float | None = Field(default=None, ge=0.0, le=500.0)
+    taker_fee_bps: float | None = Field(default=None, ge=0.0, le=500.0)
+    funding_rate_bps: float = Field(default=0.0, ge=-100.0, le=100.0)
+    india_segment: str | None = Field(
+        default=None,
+        pattern="^(NSE_EQ_CNC|NSE_EQ_MIS|NFO_FUT|NFO_OPT)$",
+    )
     limit: int = Field(default=250, ge=20, le=500)
     code: str = Field(..., min_length=10, max_length=50_000)
 
@@ -282,6 +293,7 @@ class BrokerCredentialSaveRequest(BaseModel):
 
 class BrokerConnectRequest(BaseModel):
     totp_code: str = Field(default="")
+    mpin: str = Field(default="")
 
 
 class LiveOrderCreateRequest(BaseModel):
@@ -296,6 +308,8 @@ class LiveOrderCreateRequest(BaseModel):
     validity: str = Field(default="DAY")
     client_order_id: str | None = None
     reference_price: float | None = Field(default=None, gt=0.0)
+    algo_id: str | None = None
+    mpp_pct: float | None = Field(default=None, ge=0.0, le=20.0)
 
 
 class RiskLimitsUpdateRequest(BaseModel):
@@ -425,3 +439,128 @@ class AiStrategistResponse(BaseModel):
     gates: list[AiGateCheckSchema]
     suggestions: list[str]
     disclaimer: str
+
+
+class AuthSessionRequest(BaseModel):
+    api_token: str = Field(default="")
+    ttl_seconds: int | None = Field(default=None, ge=1, le=86400)
+
+
+class AuthSessionResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    jti: str
+    expires_in: int
+    expires_at: str
+    auth_required: bool
+
+
+class AuthSessionRevokeRequest(BaseModel):
+    token: str = Field(default="")
+
+
+class AuthStatusResponse(BaseModel):
+    auth_required: bool
+    jwt_ttl_seconds: int
+    step_up_ttl_seconds: int
+    vault_key_count: int
+    database_dialect: str
+
+
+class StepUpRequest(BaseModel):
+    action: str = Field(..., min_length=1, max_length=64)
+    confirm_phrase: str = Field(default="CONFIRM", min_length=1, max_length=64)
+    ttl_seconds: int | None = Field(default=None, ge=1, le=600)
+
+
+class StepUpResponse(BaseModel):
+    step_up_token: str
+    action: str
+    nonce: str
+    expires_in: int
+    expires_at: str
+
+
+class LiveStrategyStartRequest(BaseModel):
+    broker_id: str = Field(..., min_length=2, max_length=32)
+    symbol: str = Field(..., min_length=1, max_length=32)
+    timeframe: str = Field(default="1m", pattern="^(1m|5m|15m|1h|1d)$")
+    code: str = Field(..., min_length=10, max_length=50_000)
+
+
+class LiveStrategyRunSchema(BaseModel):
+    run_id: str
+    broker_id: str
+    symbol: str
+    timeframe: str
+    status: str
+    created_at: str
+
+
+class EncryptedCredentialExportItem(BaseModel):
+    broker_id: str
+    environment: str
+    api_key_masked: str
+    encrypted_payload: str
+    whitelisted_static_ip: str | None = None
+    updated_at: str
+
+
+class VaultExportResponse(BaseModel):
+    key_count: int
+    audit_log_id: int
+    exported_at: str
+    warning: str
+    credentials: list[EncryptedCredentialExportItem]
+
+
+class ReconciliationDiscrepancySchema(BaseModel):
+    broker_id: str
+    kind: str
+    symbol: str
+    detail: str
+
+
+class ReconciliationStatusResponse(BaseModel):
+    state: str
+    drifted: bool
+    last_checked_at: str | None = None
+    discrepancies: list[ReconciliationDiscrepancySchema] = Field(default_factory=list)
+    paused_runs: list[str] = Field(default_factory=list)
+
+
+class NotificationConfigSaveRequest(BaseModel):
+    telegram_enabled: bool = False
+    webhook_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    webhook_url: str = ""
+
+
+class NotificationConfigStatusResponse(BaseModel):
+    telegram_enabled: bool
+    webhook_enabled: bool
+    telegram_configured: bool
+    webhook_configured: bool
+    telegram_chat_id_masked: str | None = None
+    webhook_url_masked: str | None = None
+
+
+class NotificationTestResponse(BaseModel):
+    sent: bool
+    skipped_reason: str | None = None
+    message: str = ""
+    deliveries: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LiveExecutionHealthResponse(BaseModel):
+    binance_ws_connected: bool
+    binance_environment: str
+    kotak_session_state: str
+    kotak_trading_day_ist: str | None = None
+    kotak_algo_id: str
+    kotak_verified_ip: str | None = None
+    kotak_reauth_due: bool
+    reconciler_state: str
+    reconciler_drifted: bool
+    kill_switch_halted: bool

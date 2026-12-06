@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="QuantLoom IDE Workspace Reserved Screenshot Slot">
+  <rect width="1280" height="720" fill="#0D1117"/>
+  <rect x="24" y="24" width="1232" height="672" rx="12" fill="#161B22" stroke="#30363D" stroke-width="2" stroke-dasharray="10 8"/>
+  <rect x="48" y="48" width="1184" height="56" rx="8" fill="#0D1117" stroke="#2563EB" stroke-opacity="0.45"/>
+  <text x="72" y="82" fill="#E6EDF3" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">QUANTLOOM IDE WORKSPACE — RESERVED CAPTURE SLOT (1920x1080 PNG)</text>
+  <rect x="48" y="128" width="240" height="544" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="72" y="168" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600">Watchlist / Screener</text>
+  <text x="72" y="204" fill="#06B6D4" font-family="ui-monospace, monospace" font-size="15">BTCUSDT  Binance Public</text>
+  <rect x="308" y="128" width="472" height="380" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="332" y="168" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600">TradingView Lightweight Charts</text>
+  <polyline points="340,420 420,390 480,410 560,310 640,330 740,220" fill="none" stroke="#06B6D4" stroke-width="4"/>
+  <rect x="800" y="128" width="432" height="380" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="824" y="168" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600">Monaco Strategy Editor</text>
+  <text x="824" y="210" fill="#2563EB" font-family="ui-monospace, monospace" font-size="14">class EmaCrossoverStrategy(Strategy):</text>
+  <rect x="308" y="528" width="924" height="144" rx="8" fill="#0D1117" stroke="#30363D"/>
+  <text x="332" y="568" fill="#8B949E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16">Replace docs/screenshots/ide-workspace.svg with docs/screenshots/ide-workspace.png</text>
+</svg>

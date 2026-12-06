@@ -67,7 +67,7 @@ directory, generates random local credentials, asks for the initial
 administrator, and starts the services:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash -s -- ~/quantloom
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash -s -- ~/quantloom
 ```
 
 For a manually managed download, fetch the environment bootstrap script as
@@ -76,9 +76,9 @@ well:
 ```bash
 mkdir -p ~/quantloom/scripts
 cd ~/quantloom
-curl -O https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/docker-compose.ghcr.yml
-curl -O https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/.env.example
-curl -o scripts/bootstrap_env.py https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/scripts/bootstrap_env.py
+curl -O https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/docker-compose.ghcr.yml
+curl -O https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/.env.example
+curl -o scripts/bootstrap_env.py https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/scripts/bootstrap_env.py
 python3 scripts/bootstrap_env.py --compose-file docker-compose.ghcr.yml
 ```
 
@@ -146,7 +146,7 @@ second proxy hop in the frontend container from replacing the real client IP.
 Use this mode only when you need to build the backend from local source.
 
 ```bash
-git clone https://github.com/QuantLoom/QuantLoom.git
+git clone https://github.com/ombhalodiya21/quantloom.git
 cd QuantLoom
 python3 scripts/bootstrap_env.py
 ```
@@ -497,9 +497,9 @@ docker compose -f docker-compose.ghcr.yml pull
 If GHCR images fail:
 
 ```bash
-docker pull ghcr.io/quantloom/quantloom-backend:latest
-docker pull ghcr.io/quantloom/quantloom-frontend:latest
-docker pull ghcr.io/quantloom/quantloom-mobile:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-backend:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-frontend:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-mobile:latest
 ```
 
 Common causes include network blocks, private package visibility, or a pinned tag that does not exist.

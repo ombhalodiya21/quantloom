@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    inspect,
+    text,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -10,6 +20,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from ..config import normalize_async_database_url
 
 
 def _utc_now() -> datetime:
@@ -134,8 +146,16 @@ class PaperStrategyRun(Base):
 
 def create_paper_engine(database_url: str) -> AsyncEngine:
     """Build an async SQLAlchemy engine supporting SQLite (aiosqlite) and PostgreSQL (asyncpg)."""
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    return create_async_engine(database_url, echo=False, future=True, connect_args=connect_args)
+    normalized = normalize_async_database_url(database_url)
+    is_sqlite = normalized.startswith("sqlite")
+    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    return create_async_engine(
+        normalized,
+        echo=False,
+        future=True,
+        connect_args=connect_args,
+        pool_pre_ping=not is_sqlite,
+    )
 
 
 def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
@@ -144,6 +164,20 @@ def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[Asyn
 
 
 async def init_paper_db(engine: AsyncEngine) -> None:
-    """Create paper trading database tables idempotently."""
+    """Create paper trading database tables idempotently and migrate v1.1.0 columns."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        def _migrate_columns(sync_conn: object) -> None:
+            inspector = inspect(sync_conn)
+            if inspector.has_table("risk_configs"):
+                cols = {c["name"] for c in inspector.get_columns("risk_configs")}
+                if "trading_halted" not in cols:
+                    sync_conn.execute(  # type: ignore[attr-defined]
+                        text(
+                            "ALTER TABLE risk_configs "
+                            "ADD COLUMN trading_halted BOOLEAN DEFAULT FALSE"
+                        )
+                    )
+
+        await conn.run_sync(_migrate_columns)

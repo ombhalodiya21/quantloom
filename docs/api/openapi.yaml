@@ -3,7 +3,7 @@ info:
     â€” see `docs/agent/agent-openapi.json`. Conventions: `docs/architecture/API_CONVENTIONS.md`.'
   contact:
     name: QuantLoom
-    url: https://github.com/QuantLoom/quantloom
+    url: https://github.com/ombhalodiya21/quantloom
   license:
     name: See repository LICENSE
   title: QuantLoom Web API

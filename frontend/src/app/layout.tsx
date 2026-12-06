@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     title: 'QuantLoom — Institutional Quantitative IDE',
     description:
       'BYOK quantitative trading IDE with 4-gate Walk-Forward AI validation, paper trading, and institutional risk controls.',
-    url: 'https://github.com/ombhalodiya21/QuantLoom',
+    url: 'https://github.com/ombhalodiya21/quantloom',
     siteName: 'QuantLoom',
     images: ['/brand/quantloom-banner-dark.png'],
     type: 'website',

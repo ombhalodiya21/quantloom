@@ -17,7 +17,7 @@ FRONTEND_URL=https://app.example.com,https://m.example.com
 ## 2. èŽ·å–ç§»åŠ¨ç«¯æºç 
 
 ```bash
-git clone https://github.com/QuantLoom/QuantLoom-Mobile.git
+git clone https://github.com/ombhalodiya21/quantloom-Mobile.git
 cd QuantLoom-Mobile
 corepack enable
 pnpm install --frozen-lockfile

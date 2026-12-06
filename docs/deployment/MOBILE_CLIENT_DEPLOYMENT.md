@@ -15,7 +15,7 @@ Validate sign-in, OAuth return, reports, accounts, and live monitoring in a mobi
 ## 2. Get the source
 
 ```bash
-git clone https://github.com/QuantLoom/QuantLoom-Mobile.git
+git clone https://github.com/ombhalodiya21/quantloom-Mobile.git
 cd QuantLoom-Mobile
 corepack enable
 pnpm install --frozen-lockfile

@@ -22,15 +22,15 @@ if [[ -n "$TRACKED_FORBIDDEN" ]]; then
 fi
 echo "[PASS] Zero .env, database, or private key files tracked by Git."
 
-# 2. Verify root documentation constraint (ONLY 4 canonical root Markdown files)
+# 2. Verify root documentation constraint (canonical root Markdown files)
 ROOT_MDS="$(find . -maxdepth 1 -type f -name '*.md' -printf '%f\n' | sort)"
-EXPECTED_MDS=$'DISCLAIMER.md\nREADME.md\nTHIRD_PARTY_NOTICES.md'
+EXPECTED_MDS=$'CHANGELOG.md\nCONTRIBUTING.md\nDISCLAIMER.md\nREADME.md\nSECURITY.md\nTHIRD_PARTY_NOTICES.md'
 if [[ "$ROOT_MDS" != "$EXPECTED_MDS" ]]; then
   echo "[FAIL] Unexpected root Markdown files found:"
   echo "$ROOT_MDS"
   exit 1
 fi
-echo "[PASS] Root Markdown structure strictly matches (README.md, LICENSE, DISCLAIMER.md, THIRD_PARTY_NOTICES.md)."
+echo "[PASS] Root Markdown structure strictly matches (README.md, LICENSE, DISCLAIMER.md, THIRD_PARTY_NOTICES.md, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md)."
 
 # 3. Check README brand lockup & banner PNGs
 if [[ -f "docs/assets/quantloom-lockup-dark.png" && -f "docs/assets/quantloom-lockup-light.png" && -f "docs/assets/quantloom-banner-dark.png" && -f "docs/assets/quantloom-banner-light.png" ]]; then

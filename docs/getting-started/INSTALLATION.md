@@ -20,13 +20,13 @@ Most users should run the prebuilt GHCR images. The installer downloads the Comp
 Linux or macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash
 ```
 
 Windows PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 The default directories are `~/quantloom` and `%USERPROFILE%\quantloom`. The installer is safe to rerun for upgrades: it preserves existing `.env` values and data volumes.

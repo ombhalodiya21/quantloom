@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { Github, Globe, RefreshCw, ShieldCheck, Wifi } from 'lucide-react'
-import type { ProviderStatus, SystemTelemetryResponse } from '@/lib/types'
+import { fetchLiveExecutionHealth } from '@/lib/api'
+import type {
+  LiveExecutionHealthResponse,
+  ProviderStatus,
+  SystemTelemetryResponse,
+} from '@/lib/types'
 
 interface TelemetryStatusBarProps {
   wsStatus: 'connecting' | 'connected' | 'reconnecting'
@@ -11,6 +16,7 @@ interface TelemetryStatusBarProps {
   telemetry: SystemTelemetryResponse | null
   refreshingIp: boolean
   onRefreshIp: () => void
+  onRequestReconcileSync?: () => void
 }
 
 function formatZoneClock(now: Date, timeZone: string): string {
@@ -30,17 +36,31 @@ export function TelemetryStatusBar({
   telemetry,
   refreshingIp,
   onRefreshIp,
+  onRequestReconcileSync,
 }: TelemetryStatusBarProps) {
   const [mounted, setMounted] = useState(false)
   const [now, setNow] = useState<Date | null>(null)
+  const [execHealth, setExecHealth] = useState<LiveExecutionHealthResponse | null>(null)
 
   useEffect(() => {
     setMounted(true)
     setNow(new Date())
+    const pullExecHealth = () => {
+      fetchLiveExecutionHealth()
+        .then(setExecHealth)
+        .catch(() => {
+          // Offline / unauthenticated fallback
+        })
+    }
+    pullExecHealth()
     const timer = window.setInterval(() => {
       setNow(new Date())
     }, 1000)
-    return () => window.clearInterval(timer)
+    const healthTimer = window.setInterval(pullExecHealth, 15000)
+    return () => {
+      window.clearInterval(timer)
+      window.clearInterval(healthTimer)
+    }
   }, [])
 
   const brokers = telemetry?.brokers ?? [
@@ -101,6 +121,53 @@ export function TelemetryStatusBar({
             </span>
           ))}
         </span>
+
+        {/* Live Execution Health Strip */}
+        <span className="hidden lg:inline-flex items-center gap-2 border-l border-[var(--ql-border)] pl-3">
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] ${
+              execHealth?.binance_environment === 'BINANCE_LIVE'
+                ? 'bg-[#D97706]/15 text-[#D97706]'
+                : 'bg-[#06B6D4]/15 text-[#06B6D4]'
+            }`}
+          >
+            BN:{execHealth?.binance_ws_connected ? 'WS-OK' : execHealth?.binance_environment === 'BINANCE_LIVE' ? 'LIVE' : 'TESTNET'}
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] ${
+              execHealth?.kotak_session_state === 'ACTIVE'
+                ? 'bg-[#06B6D4]/15 text-[#06B6D4]'
+                : execHealth?.kotak_reauth_due
+                  ? 'bg-[#D97706]/15 text-[#D97706]'
+                  : 'bg-[var(--ql-surface)] text-[var(--ql-muted)]'
+            }`}
+          >
+            KN:{execHealth?.kotak_session_state ?? 'IDLE'}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+              execHealth?.reconciler_drifted
+                ? 'bg-[#D97706]/20 text-[#D97706]'
+                : 'bg-[#2563EB]/15 text-[#2563EB]'
+            }`}
+          >
+            REC:{execHealth?.reconciler_state ?? 'SYNCED'}
+            {execHealth?.reconciler_drifted && onRequestReconcileSync && (
+              <button
+                type="button"
+                onClick={onRequestReconcileSync}
+                className="ml-1 underline hover:text-[var(--ql-text)]"
+              >
+                Sync
+              </button>
+            )}
+          </span>
+          {execHealth?.kill_switch_halted && (
+            <span className="rounded bg-[#D97706] px-1.5 py-0.5 text-[10px] font-bold text-[#0D1117]">
+              HALTED
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -147,16 +214,16 @@ export function TelemetryStatusBar({
           )}
         </div>
 
-        {/* GitHub v1.0.0 Release Link */}
+        {/* GitHub v1.1.0 Release Link */}
         <a
-          href="https://github.com/ombhalodiya21/QuantLoom/releases"
+          href="https://github.com/ombhalodiya21/quantloom/releases"
           target="_blank"
           rel="noreferrer"
-          title="QuantLoom v1.0.0 on GitHub"
+          title="QuantLoom v1.1.0 on GitHub"
           className="hidden sm:inline-flex items-center gap-1 border-l border-[var(--ql-border)] pl-3 text-[var(--ql-muted)] transition hover:text-[var(--ql-accent-text)]"
         >
           <Github className="h-3 w-3" />
-          <span>v1.0.0</span>
+          <span>v1.1.0</span>
         </a>
       </div>
     </footer>

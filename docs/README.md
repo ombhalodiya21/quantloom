@@ -5,7 +5,7 @@ Strategy API V2 development, backtesting, paper/live execution, operations, and
 AI-agent access. This documentation describes the current v5 release.
 
 [ä¸­æ–‡æ–‡æ¡£](../README_CN.md) Â· [Official website](https://quantloom.com) Â·
-[Web app](https://ai.quantloom.com) Â· [GitHub](https://github.com/QuantLoom/QuantLoom)
+[Web app](https://ai.quantloom.com) Â· [GitHub](https://github.com/ombhalodiya21/quantloom)
 
 > Live trading can submit real orders. Start in paper mode, grant exchange keys
 > the minimum permissions required, and confirm the legal and operational
@@ -44,13 +44,13 @@ starts the prebuilt GHCR stack.
 Linux or macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash
 ```
 
 Windows PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.ps1 | iex
 ```
 
 After startup:

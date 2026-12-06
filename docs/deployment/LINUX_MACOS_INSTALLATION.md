@@ -24,13 +24,13 @@ On macOS, install Docker Desktop and wait for the engine to become ready.
 ## 2. Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash
 ```
 
 Custom directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash -s -- /opt/quantloom
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash -s -- /opt/quantloom
 ```
 
 Ensure the current user can write to `/opt/quantloom`. Do not run the entire service as root merely to bypass permissions.

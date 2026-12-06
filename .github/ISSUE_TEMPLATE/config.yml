@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Roadmap ideas and architecture discussions
-    url: https://github.com/QuantLoom/QuantLoom/discussions
+    url: https://github.com/ombhalodiya21/quantloom/discussions
     about: Discuss broad product directions before implementation.
-  - name: Public roadmap
-    url: https://github.com/QuantLoom/QuantLoom/blob/main/ROADMAP.md
-    about: Review current priorities, planning stages, and contribution rules.
+  - name: Release changelog & upcoming v1.1.0 work
+    url: https://github.com/ombhalodiya21/quantloom/blob/main/CHANGELOG.md
+    about: Review release history, priorities, and planned enhancements.
   - name: Security reports
-    url: https://github.com/QuantLoom/QuantLoom/security/policy
+    url: https://github.com/ombhalodiya21/quantloom/security/advisories/new
     about: Report vulnerabilities privately instead of opening a public issue.

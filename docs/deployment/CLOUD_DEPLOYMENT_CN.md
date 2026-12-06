@@ -65,7 +65,7 @@ docker compose version
 Ã¥Â¹Â¶Ã¥ÂÂ¯Ã¥Å Â¨Ã¦Å“ÂÃ¥Å Â¡Ã¯Â¼Å¡
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh | bash -s -- ~/quantloom
+curl -fsSL https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/install.sh | bash -s -- ~/quantloom
 ```
 
 Ã¥Â¦â€šÃ©Å“â‚¬Ã¦â€°â€¹Ã¥Å Â¨Ã§Â®Â¡Ã§Ââ€ Ã¤Â¸â€¹Ã¨Â½Â½Ã§Å¡â€žÃ¦â€“â€¡Ã¤Â»Â¶Ã¯Â¼Å’Ã¨Â¯Â·Ã¥ÂÅ’Ã¦â€”Â¶Ã¤Â¸â€¹Ã¨Â½Â½Ã§Å½Â¯Ã¥Â¢Æ’Ã¥Ë†ÂÃ¥Â§â€¹Ã¥Å’â€“Ã¨â€žÅ¡Ã¦Å“Â¬Ã¯Â¼Å¡
@@ -73,9 +73,9 @@ curl -fsSL https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/install.sh
 ```bash
 mkdir -p ~/quantloom/scripts
 cd ~/quantloom
-curl -O https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/docker-compose.ghcr.yml
-curl -O https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/.env.example
-curl -o scripts/bootstrap_env.py https://raw.githubusercontent.com/QuantLoom/QuantLoom/main/scripts/bootstrap_env.py
+curl -O https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/docker-compose.ghcr.yml
+curl -O https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/.env.example
+curl -o scripts/bootstrap_env.py https://raw.githubusercontent.com/ombhalodiya21/quantloom/main/scripts/bootstrap_env.py
 python3 scripts/bootstrap_env.py --compose-file docker-compose.ghcr.yml
 ```
 
@@ -139,7 +139,7 @@ docker compose -f docker-compose.ghcr.yml up -d --force-recreate frontend mobile
 Ã¥ÂÂªÃ¦Å“â€°Ã©Å“â‚¬Ã¨Â¦ÂÃ¥Å“Â¨Ã¦Å“ÂÃ¥Å Â¡Ã¥â„¢Â¨Ã¤Â¸Å Ã¥Å¸ÂºÃ¤ÂºÅ½Ã¦Å“Â¬Ã¥Å“Â°Ã¦ÂºÂÃ§Â ÂÃ¦Å¾â€žÃ¥Â»ÂºÃ¥ÂÅ½Ã§Â«Â¯Ã¦â€”Â¶Ã¯Â¼Å’Ã¦â€°ÂÃ¥Â»ÂºÃ¨Â®Â®Ã¤Â½Â¿Ã§â€Â¨Ã¨Â¿â„¢Ã¤Â¸ÂªÃ¦Â¨Â¡Ã¥Â¼ÂÃ£â‚¬â€š
 
 ```bash
-git clone https://github.com/QuantLoom/QuantLoom.git
+git clone https://github.com/ombhalodiya21/quantloom.git
 cd QuantLoom
 python3 scripts/bootstrap_env.py
 ```
@@ -478,9 +478,9 @@ docker compose -f docker-compose.ghcr.yml pull
 Ã¥Â¦â€šÃ¦Å¾Å“ GHCR Ã©â€¢Å“Ã¥Æ’ÂÃ¦â€¹â€°Ã¥Ââ€“Ã¥Â¤Â±Ã¨Â´Â¥Ã¯Â¼Å¡
 
 ```bash
-docker pull ghcr.io/quantloom/quantloom-backend:latest
-docker pull ghcr.io/quantloom/quantloom-frontend:latest
-docker pull ghcr.io/quantloom/quantloom-mobile:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-backend:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-frontend:latest
+docker pull ghcr.io/ombhalodiya21/quantloom-mobile:latest
 ```
 
 Ã¥Â¸Â¸Ã¨Â§ÂÃ¥Å½Å¸Ã¥â€ºÂ Ã¥Å’â€¦Ã¦â€¹Â¬Ã§Â½â€˜Ã§Â»Å“Ã©ËœÂ»Ã¦â€“Â­Ã£â‚¬ÂÃ¥Å’â€¦Ã¥ÂÂ¯Ã¨Â§ÂÃ¦â‚¬Â§Ã¤Â¸ÂÃ¦ËœÂ¯ publicÃ£â‚¬ÂÃ¦Ë†â€“Ã¨â‚¬â€¦Ã¥â€ºÂºÃ¥Â®Å¡Ã§Å¡â€ž tag Ã¤Â¸ÂÃ¥Â­ËœÃ¥Å“Â¨Ã£â‚¬â€š

@@ -159,10 +159,10 @@ export function CommandPalette({
         id: 'act-gh-repo',
         category: 'GitHub',
         label: 'Open QuantLoom Repository on GitHub',
-        hint: 'ombhalodiya21/QuantLoom',
+        hint: 'ombhalodiya21/quantloom',
         keywords: 'github source repository docs code',
         onSelect: () => {
-          window.open('https://github.com/ombhalodiya21/QuantLoom', '_blank', 'noopener,noreferrer')
+          window.open('https://github.com/ombhalodiya21/quantloom', '_blank', 'noopener,noreferrer')
           onClose()
         },
       },
@@ -174,7 +174,7 @@ export function CommandPalette({
         keywords: 'github releases changelog docker ghcr v1.0.0',
         onSelect: () => {
           window.open(
-            'https://github.com/ombhalodiya21/QuantLoom/releases',
+            'https://github.com/ombhalodiya21/quantloom/releases',
             '_blank',
             'noopener,noreferrer'
           )
@@ -189,7 +189,7 @@ export function CommandPalette({
         keywords: 'github codespaces devcontainer cloud workspace',
         onSelect: () => {
           window.open(
-            'https://codespaces.new/ombhalodiya21/QuantLoom',
+            'https://codespaces.new/ombhalodiya21/quantloom',
             '_blank',
             'noopener,noreferrer'
           )
@@ -204,7 +204,7 @@ export function CommandPalette({
         keywords: 'github issues bug report feedback',
         onSelect: () => {
           window.open(
-            'https://github.com/ombhalodiya21/QuantLoom/issues',
+            'https://github.com/ombhalodiya21/quantloom/issues',
             '_blank',
             'noopener,noreferrer'
           )

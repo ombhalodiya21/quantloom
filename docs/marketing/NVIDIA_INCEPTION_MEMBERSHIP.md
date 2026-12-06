@@ -12,7 +12,7 @@ Open Byte Inc. å·²åŠ å…¥ NVIDIA Inceptionã€‚
 
 Open Byte Inc. has joined NVIDIA Inception.
 
-QuantLoom: https://github.com/QuantLoom/QuantLoom
+QuantLoom: https://github.com/ombhalodiya21/quantloom
 
 NVIDIA Inception: https://www.nvidia.com/en-us/startups/
 
@@ -20,6 +20,6 @@ NVIDIA Inception: https://www.nvidia.com/en-us/startups/
 
 Open Byte Inc. å·²åŠ å…¥ NVIDIA Inceptionã€‚
 
-QuantLoomï¼šhttps://github.com/QuantLoom/QuantLoom
+QuantLoomï¼šhttps://github.com/ombhalodiya21/quantloom
 
 NVIDIA Inceptionï¼šhttps://www.nvidia.com/en-us/startups/

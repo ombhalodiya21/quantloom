@@ -31,6 +31,7 @@ class RiskLimitsSchema(BaseModel):
     max_orders_per_day: int
     duplicate_debounce_seconds: float
     kill_switch_engaged: bool
+    trading_halted: bool = False
 
 
 class RiskManager:
@@ -64,6 +65,7 @@ class RiskManager:
                 max_orders_per_day=cfg.max_orders_per_day,
                 duplicate_debounce_seconds=cfg.duplicate_debounce_seconds,
                 kill_switch_engaged=cfg.kill_switch_engaged,
+                trading_halted=cfg.trading_halted,
             )
 
     async def update_limits(
@@ -112,6 +114,7 @@ class RiskManager:
                 max_orders_per_day=cfg.max_orders_per_day,
                 duplicate_debounce_seconds=cfg.duplicate_debounce_seconds,
                 kill_switch_engaged=cfg.kill_switch_engaged,
+                trading_halted=cfg.trading_halted,
             )
 
     async def validate_live_order(
@@ -146,8 +149,8 @@ class RiskManager:
                 await session.commit()
                 raise RiskViolationError(rule, msg)
 
-            if cfg.kill_switch_engaged:
-                await _reject("KILL_SWITCH", "Emergency Kill Switch is engaged.")
+            if cfg.kill_switch_engaged or cfg.trading_halted:
+                await _reject("KILL_SWITCH", "Emergency Kill Switch is engaged (trading halted).")
 
             if order.qty > cfg.max_order_qty:
                 await _reject(
@@ -240,10 +243,16 @@ class RiskManager:
 
         for broker_id, order_id, symbol in open_broker_orders or []:
             broker = brokers_map.get(broker_id)
-            if broker is not None:
-                with contextlib.suppress(Exception):
+            if broker is None:
+                continue
+            for attempt in range(3):
+                try:
                     await broker.cancel_order(order_id, symbol=symbol)
                     cancelled += 1
+                    break
+                except Exception:
+                    if attempt < 2:
+                        await asyncio.sleep(0.05 * (2**attempt))
 
         if flatten_positions and confirm_flatten:
             for _broker_id, broker in brokers_map.items():
@@ -274,6 +283,7 @@ class RiskManager:
         async with self._lock, self.session_factory() as session:
             cfg = await self._ensure_config_locked(session)
             cfg.kill_switch_engaged = True
+            cfg.trading_halted = True
             audit = RiskAuditLog(
                 event_type="POSITIONS_FLATTENED" if flatten_positions else "KILL_SWITCH_ENGAGED",
                 actor="operator",
@@ -300,6 +310,7 @@ class RiskManager:
         async with self._lock, self.session_factory() as session:
             cfg = await self._ensure_config_locked(session)
             cfg.kill_switch_engaged = False
+            cfg.trading_halted = False
             audit = RiskAuditLog(
                 event_type="KILL_SWITCH_RESET",
                 actor=actor,

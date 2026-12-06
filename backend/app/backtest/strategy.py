@@ -21,6 +21,8 @@ class OrderRequest(BaseModel):
     qty: float = Field(gt=0)
     order_type: Literal["MARKET", "LIMIT"] = "MARKET"
     limit_price: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
     submitted_bar_index: int
     submitted_timestamp: int
 
@@ -121,6 +123,8 @@ class StrategyContext:
         qty: float,
         order_type: str = "MARKET",
         limit_price: float | None = None,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
     ) -> OrderRequest:
         parsed_qty = float(qty)
         if parsed_qty <= 0:
@@ -140,6 +144,8 @@ class StrategyContext:
             qty=parsed_qty,
             order_type="LIMIT" if kind == "LIMIT" else "MARKET",
             limit_price=float(limit_price) if limit_price is not None else None,
+            stop_loss=float(stop_loss) if stop_loss is not None else None,
+            take_profit=float(take_profit) if take_profit is not None else None,
             submitted_bar_index=bar_idx,
             submitted_timestamp=bar_ts,
         )
@@ -170,6 +176,8 @@ class Strategy(ABC):
         qty: float,
         order_type: str = "MARKET",
         limit_price: float | None = None,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
     ) -> None:
         if self._context is None:
             raise RuntimeError("Strategy context is not bound")
@@ -179,6 +187,8 @@ class Strategy(ABC):
             qty=qty,
             order_type=order_type,
             limit_price=limit_price,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
         )
 
     def sell(
