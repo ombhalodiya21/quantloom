@@ -140,6 +140,7 @@ class BacktestRunRequest(BaseModel):
 
 
 class BacktestRunResponse(BacktestResult):
+    run_id: str | None = None
     provider: str
     fallback: bool = False
     bars: list[OHLCVBar]

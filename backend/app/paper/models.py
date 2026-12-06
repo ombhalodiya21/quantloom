@@ -192,5 +192,25 @@ async def init_paper_db(engine: AsyncEngine) -> None:
                             "ADD COLUMN trading_halted BOOLEAN DEFAULT FALSE"
                         )
                     )
+            if inspector.has_table("backtest_runs"):
+                run_cols = {c["name"] for c in inspector.get_columns("backtest_runs")}
+                additions = [
+                    ("symbol", "VARCHAR(32)"),
+                    ("timeframe", "VARCHAR(8)"),
+                    ("commission_model", "VARCHAR(32)"),
+                    ("india_segment", "VARCHAR(24)"),
+                    ("params_json", "JSON"),
+                    ("metrics_json", "JSON"),
+                    ("equity_curve_json", "JSON"),
+                    ("drawdown_series_json", "JSON"),
+                    ("trades_json", "JSON"),
+                    ("tax_breakdown_json", "JSON"),
+                    ("logs_json", "JSON"),
+                ]
+                for col_name, col_type in additions:
+                    if col_name not in run_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE backtest_runs ADD COLUMN {col_name} {col_type}")
+                        )
 
         await conn.run_sync(_migrate_columns)

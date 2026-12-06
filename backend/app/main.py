@@ -75,6 +75,9 @@ from .projects import models as _project_models  # noqa: F401  # Register projec
 from .projects.models import BacktestRun, Project
 from .projects.router import require_project_role
 from .projects.router import router as projects_router
+from .quant.optimizer import router as optimizer_router
+from .quant.reports import compute_statutory_tax_breakdown
+from .quant.reports import router as reports_router
 from .risk import (
     BrokerSessionState,
     CredentialSummary,
@@ -179,6 +182,8 @@ app.add_middleware(
 )
 app.include_router(account_router)
 app.include_router(projects_router)
+app.include_router(reports_router)
+app.include_router(optimizer_router)
 
 
 @app.middleware("http")
@@ -358,6 +363,8 @@ async def _ensure_paper_ready() -> None:
             return
         await init_paper_db(paper_db_engine)
         auth_session_store.bind_session_factory(paper_session_factory)
+        app.state.paper_session_factory = paper_session_factory
+        app.state.market_registry = market_registry
         order_intent_manager.session_factory = paper_session_factory
         execution_reconciler.session_factory = paper_session_factory
         execution_reconciler.active_brokers = connected_live_brokers
@@ -882,8 +889,8 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
     if payload.project_id:
         if not user_id:
             raise HTTPException(status_code=401, detail="Sign in to run a project backtest.")
-        await _ensure_paper_ready()
-        async with paper_session_factory() as session:
+        await request.app.state.ensure_paper_ready()
+        async with request.app.state.paper_session_factory() as session:
             await require_project_role(session, payload.project_id, str(user_id), write=True)
     clean_symbol = unquote(payload.symbol).strip().upper()
     start_ts = _parse_iso_date(payload.start_date, end_of_day=False)
@@ -944,28 +951,60 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if user_id:
-        await _ensure_paper_ready()
-        async with paper_session_factory() as session:
-            session.add(
-                BacktestRun(
-                    id=str(uuid.uuid4()),
-                    user_id=str(user_id),
-                    project_id=payload.project_id,
-                    sharpe=float(result.metrics.sharpe_ratio),
-                    max_drawdown=float(result.metrics.max_drawdown_pct),
-                )
+    run_id = str(uuid.uuid4())
+    result_dump = result.model_dump()
+    tax_breakdown = compute_statutory_tax_breakdown(
+        fills=list(result_dump.get("fills") or []),
+        commission_model=payload.commission_model,
+        india_segment=payload.india_segment,
+        slippage_bps=payload.slippage_bps,
+        maker_fee_bps=payload.maker_fee_bps,
+        taker_fee_bps=payload.taker_fee_bps,
+        funding_rate_bps=payload.funding_rate_bps,
+    )
+    await request.app.state.ensure_paper_ready()
+    async with request.app.state.paper_session_factory() as session:
+        session.add(
+            BacktestRun(
+                id=run_id,
+                user_id=str(user_id) if user_id else None,
+                project_id=payload.project_id,
+                symbol=clean_symbol,
+                timeframe=payload.timeframe,
+                commission_model=payload.commission_model,
+                india_segment=payload.india_segment,
+                status="SUCCEEDED",
+                sharpe=float(result.metrics.sharpe_ratio),
+                max_drawdown=float(result.metrics.max_drawdown_pct),
+                params_json={
+                    "symbol": clean_symbol,
+                    "timeframe": payload.timeframe,
+                    "initial_capital": payload.initial_capital,
+                    "slippage_bps": payload.slippage_bps,
+                    "commission_model": payload.commission_model,
+                    "commission_pct": payload.commission_pct,
+                    "tie_breaker": payload.tie_breaker,
+                    "india_segment": payload.india_segment,
+                },
+                metrics_json=result_dump.get("metrics"),
+                equity_curve_json=result_dump.get("equity_curve"),
+                drawdown_series_json=result_dump.get("drawdown_series"),
+                trades_json=result_dump.get("trades"),
+                tax_breakdown_json=tax_breakdown,
+                logs_json=result_dump.get("logs"),
             )
-            if payload.project_id:
-                project = await session.get(Project, payload.project_id)
-                if project is not None:
-                    project.last_sharpe = float(result.metrics.sharpe_ratio)
-                    project.last_max_drawdown = float(result.metrics.max_drawdown_pct)
-                    project.updated_at = datetime.now(UTC)
-            await session.commit()
+        )
+        if payload.project_id and user_id:
+            project = await session.get(Project, payload.project_id)
+            if project is not None:
+                project.last_sharpe = float(result.metrics.sharpe_ratio)
+                project.last_max_drawdown = float(result.metrics.max_drawdown_pct)
+                project.updated_at = datetime.now(UTC)
+        await session.commit()
 
     return BacktestRunResponse(
-        **result.model_dump(),
+        **result_dump,
+        run_id=run_id,
         provider=resolved_provider,
         fallback=used_fallback,
         bars=filtered_bars,

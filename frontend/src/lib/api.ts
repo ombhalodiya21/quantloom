@@ -39,6 +39,14 @@ import type {
   ProjectFileRecord,
   ProjectMarketPreset,
   OrganizationSummary,
+  BacktestRunSummary,
+  BacktestRunDetail,
+  BacktestCompareResponse,
+  ParamRangeSpec,
+  OptimizationMode,
+  OptimizationObjective,
+  OptimizationJobSummary,
+  OptimizationJobDetail,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -608,4 +616,123 @@ export async function streamAiStrategist(
     throw new Error('AI Strategist stream ended without a validation scorecard.')
   }
   return finalResult
+}
+
+export function fetchBacktestHistory(params?: {
+  project_id?: string
+  symbol?: string
+  search?: string
+  sort_by?: 'created_at' | 'sharpe' | 'max_drawdown'
+  order?: 'asc' | 'desc'
+  limit?: number
+}): Promise<BacktestRunSummary[]> {
+  const qs = new URLSearchParams()
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.symbol) qs.set('symbol', params.symbol)
+  if (params?.search) qs.set('search', params.search)
+  if (params?.sort_by) qs.set('sort_by', params.sort_by)
+  if (params?.order) qs.set('order', params.order)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<BacktestRunSummary[]>(`/api/backtests${suffix}`)
+}
+
+export function fetchBacktestRun(runId: string): Promise<BacktestRunDetail> {
+  return requestJson<BacktestRunDetail>(`/api/backtests/${encodeURIComponent(runId)}`)
+}
+
+export function compareBacktestRuns(runIds: string[]): Promise<BacktestCompareResponse> {
+  return requestJson<BacktestCompareResponse>('/api/backtests/compare', {
+    method: 'POST',
+    body: JSON.stringify({ run_ids: runIds }),
+  })
+}
+
+export async function downloadBacktestReport(
+  runId: string,
+  format: 'html' | 'pdf',
+  theme: 'light' | 'dark' | 'print' = 'light',
+): Promise<void> {
+  const sessionToken = getStoredSessionToken()
+  const headers = new Headers()
+  if (sessionToken) {
+    headers.set('Authorization', `Bearer ${sessionToken}`)
+  }
+  const effectiveTheme = format === 'pdf' ? 'print' : theme
+  const url = `${API_BASE_URL}/api/backtests/${encodeURIComponent(runId)}/report?format=${format}&theme=${effectiveTheme}`
+  const response = await fetch(url, {
+    headers,
+    cache: 'no-store',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, `Report export failed (${response.status}).`)
+  }
+  const htmlText = await response.text()
+  const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' })
+  const blobUrl = URL.createObjectURL(blob)
+  if (format === 'pdf') {
+    const popup = window.open(blobUrl, '_blank', 'noopener,noreferrer')
+    if (!popup) {
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = `quantloom-report-${runId.slice(0, 8)}-print.html`
+      a.click()
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000)
+    return
+  }
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = `quantloom-report-${runId.slice(0, 8)}.html`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000)
+}
+
+export function createOptimizationJob(payload: {
+  project_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe
+  provider?: MarketProviderName
+  mode: OptimizationMode
+  objective: OptimizationObjective
+  param_space: ParamRangeSpec[]
+  max_trials: number
+  max_concurrency?: number
+  seed?: number
+  initial_capital: number
+  slippage_bps: number
+  commission_model: BacktestRunRequest['commission_model']
+  commission_pct: number
+  code: string
+  limit?: number
+}): Promise<OptimizationJobSummary> {
+  return requestJson<OptimizationJobSummary>('/api/optimizations', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchOptimizationJobs(projectId?: string): Promise<OptimizationJobSummary[]> {
+  const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
+  return requestJson<OptimizationJobSummary[]>(`/api/optimizations${qs}`)
+}
+
+export function fetchOptimizationJob(jobId: string): Promise<OptimizationJobDetail> {
+  return requestJson<OptimizationJobDetail>(`/api/optimizations/${encodeURIComponent(jobId)}`)
+}
+
+export function cancelOptimizationJob(jobId: string): Promise<OptimizationJobSummary> {
+  return requestJson<OptimizationJobSummary>(`/api/optimizations/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+  })
+}
+
+export function getOptimizationWebSocketUrl(jobId: string): string {
+  const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const token = getStoredSessionToken()
+  const qs = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `${wsBase}/ws/optimizations/${encodeURIComponent(jobId)}${qs}`
 }

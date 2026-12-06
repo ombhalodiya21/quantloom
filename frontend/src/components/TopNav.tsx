@@ -62,8 +62,8 @@ export function TopNav({
         </Link>
 
         {showWorkspaceSections && <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Workspace sections">
-          {WORKSPACE_SECTIONS.map((section) => section.id === 'projects' ? (
-            <Link key={section.id} href="/projects" aria-current={pathname.startsWith('/projects') ? 'page' : undefined} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${pathname.startsWith('/projects') ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
+          {WORKSPACE_SECTIONS.map((section) => section.id === 'projects' || section.id === 'backtests' ? (
+            <Link key={section.id} href={section.id === 'projects' ? '/projects' : '/backtests'} aria-current={pathname.startsWith(section.id === 'projects' ? '/projects' : '/backtests') ? 'page' : undefined} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${pathname.startsWith(section.id === 'projects' ? '/projects' : '/backtests') ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
               {section.label}
             </Link>
           ) : (

@@ -7,7 +7,8 @@ import {
   createChart,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import { BarChart3, TrendingDown, TrendingUp } from 'lucide-react'
+import { BarChart3, Camera, Download, FileText, TrendingDown, TrendingUp } from 'lucide-react'
+import { downloadBacktestReport } from '@/lib/api'
 import type { BacktestRunResponse, CurvePoint } from '@/lib/types'
 import { useTheme } from '../ThemeProvider'
 
@@ -16,6 +17,7 @@ interface TearSheetViewProps {
   loading: boolean
   error: string | null
   compact?: boolean
+  onShareSnapshot?: () => void
 }
 
 function formatEpochUtc(ts: number): string {
@@ -130,7 +132,11 @@ export function TearSheetView({
   loading,
   error,
   compact = false,
+  onShareSnapshot,
 }: TearSheetViewProps) {
+  const { theme } = useTheme()
+  const [exportingFormat, setExportingFormat] = useState<'html' | 'pdf' | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
   const [tableMode, setTableMode] = useState<'fills' | 'trades'>('fills')
 
   if (loading) {
@@ -239,10 +245,71 @@ export function TearSheetView({
             {metrics.net_profit.toFixed(2)})
           </span>
         </div>
-        <span>
-          Model: {result.commission_model} • Slip: {result.slippage_bps} bps • Fills: {metrics.total_fills}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="tabular-nums">
+            Model: {result.commission_model} • Slip: {result.slippage_bps} bps • Fills: {metrics.total_fills}
+          </span>
+          {result.run_id && (
+            <>
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={async () => {
+                  if (!result.run_id) return
+                  setExportError(null)
+                  setExportingFormat('html')
+                  try {
+                    await downloadBacktestReport(result.run_id, 'html', theme === 'dark' ? 'dark' : 'light')
+                  } catch (err) {
+                    setExportError(err instanceof Error ? err.message : 'HTML export failed.')
+                  } finally {
+                    setExportingFormat(null)
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-blue)] disabled:opacity-50"
+              >
+                <Download className="h-3 w-3" />
+                {exportingFormat === 'html' ? 'Exporting…' : 'Export HTML'}
+              </button>
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={async () => {
+                  if (!result.run_id) return
+                  setExportError(null)
+                  setExportingFormat('pdf')
+                  try {
+                    await downloadBacktestReport(result.run_id, 'pdf', 'print')
+                  } catch (err) {
+                    setExportError(err instanceof Error ? err.message : 'PDF export failed.')
+                  } finally {
+                    setExportingFormat(null)
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)] disabled:opacity-50"
+              >
+                <FileText className="h-3 w-3" />
+                {exportingFormat === 'pdf' ? 'Preparing…' : 'Export PDF'}
+              </button>
+            </>
+          )}
+          {onShareSnapshot && (
+            <button
+              type="button"
+              onClick={onShareSnapshot}
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-blue)]"
+            >
+              <Camera className="h-3 w-3" />
+              Share Snapshot
+            </button>
+          )}
+        </div>
       </div>
+      {exportError && (
+        <p className="rounded border border-[var(--accent-amber)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] text-[var(--accent-amber)]">
+          {exportError}
+        </p>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">

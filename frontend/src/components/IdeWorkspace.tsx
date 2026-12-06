@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import {
   Activity,
   BarChart3,
@@ -10,6 +11,7 @@ import {
   Code2,
   History,
   Layers,
+  Sliders,
   Terminal as TerminalIcon,
 } from 'lucide-react'
 import {
@@ -82,6 +84,7 @@ import {
 import { QuickTradeTicket } from './paper/QuickTradeTicket'
 import { LiveOrderTicket } from './trading/LiveOrderTicket'
 import { OrderBookDepthPanel } from './trading/OrderBookDepthPanel'
+import { SnapshotModal } from './trading/SnapshotModal'
 import { TimesAndTradesTape, type TapeTick } from './trading/TimesAndTradesTape'
 import { StepUpConfirmModal } from './StepUpConfirmModal'
 import { TelemetryStatusBar } from './TelemetryStatusBar'
@@ -264,6 +267,7 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
   const [backtestResult, setBacktestResult] = useState<BacktestRunResponse | null>(null)
   const [backtestLoading, setBacktestLoading] = useState(false)
   const [backtestError, setBacktestError] = useState<string | null>(null)
+  const [tearSheetSnapshotOpen, setTearSheetSnapshotOpen] = useState(false)
 
   const [paperAccount, setPaperAccount] = useState<PaperAccountSnapshot | null>(null)
   const [paperOrderBusy, setPaperOrderBusy] = useState(false)
@@ -1281,6 +1285,15 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
             </div>
 
             <div className="flex items-center gap-2">
+              {projectId && (
+                <Link
+                  href={`/projects/${projectId}/optimize`}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                >
+                  <Sliders className="h-3 w-3" />
+                  Optimize
+                </Link>
+              )}
               {killSwitchEngaged && (
                 <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">
                   HALTED
@@ -1435,6 +1448,7 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
                       result={backtestResult}
                       loading={backtestLoading}
                       error={backtestError}
+                      onShareSnapshot={() => setTearSheetSnapshotOpen(true)}
                     />
                   </PanelErrorBoundary>
                 </div>
@@ -1767,6 +1781,14 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
         confirmLabel={liveStepUp?.confirmLabel}
         onClose={() => setLiveStepUp(null)}
         onAuthorized={handleLiveStepUpAuthorized}
+      />
+
+      <SnapshotModal
+        open={tearSheetSnapshotOpen}
+        onClose={() => setTearSheetSnapshotOpen(false)}
+        symbol={backtestResult?.symbol || activeSymbol}
+        bars={backtestResult?.bars?.length ? backtestResult.bars : bars}
+        theme={theme}
       />
     </div>
   )

@@ -204,6 +204,7 @@ export interface OrganizationSummary {
 }
 
 export interface BacktestRunResponse {
+  run_id?: string | null
   symbol: string
   timeframe: MarketTimeframe
   provider: string
@@ -581,4 +582,127 @@ export interface NotificationTestResponse {
   skipped_reason?: string | null
   message: string
   deliveries: Array<{ channel: string; ok: boolean; status?: number; error?: string }>
+}
+
+export interface BacktestRunSummary {
+  id: string
+  project_id?: string | null
+  user_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe | string
+  commission_model: CommissionModel | string
+  india_segment?: string | null
+  status: string
+  sharpe?: number | null
+  max_drawdown?: number | null
+  total_return_pct?: number | null
+  profit_factor?: number | null
+  win_rate_pct?: number | null
+  total_trades: number
+  created_at: string
+}
+
+export interface BacktestRunDetail extends BacktestRunSummary {
+  params: Record<string, unknown>
+  metrics: Partial<BacktestMetrics> & Record<string, unknown>
+  equity_curve: CurvePoint[]
+  drawdown_series: CurvePoint[]
+  trades: BacktestTradeRecord[]
+  tax_breakdown: Record<string, unknown>
+  logs: string[]
+}
+
+export interface BacktestCompareRunSummary {
+  run_id: string
+  symbol: string
+  timeframe: string
+  commission_model: string
+  created_at: string
+  total_return_pct: number
+  sharpe_ratio: number
+  sortino_ratio: number
+  calmar_ratio: number
+  profit_factor: number
+  win_rate_pct: number
+  max_drawdown_pct: number
+  net_profit: number
+  total_trades: number
+}
+
+export interface BacktestCompareDeltaRow {
+  metric: string
+  winner_run_id: string
+  values: Record<string, { value: number; delta: number }>
+}
+
+export interface BacktestCompareResponse {
+  timestamps: number[]
+  runs: BacktestCompareRunSummary[]
+  series: Array<{ run_id: string; label: string; points: CurvePoint[] }>
+  winners: Record<string, string>
+  deltas: BacktestCompareDeltaRow[]
+}
+
+export type OptimizationMode = 'GRID' | 'RANDOM'
+export type OptimizationObjective = 'sharpe' | 'calmar' | 'total_return' | 'profit_factor'
+
+export interface ParamRangeSpec {
+  name: string
+  min_val: number | string
+  max_val: number | string
+  step: number | string
+  param_type: 'int' | 'decimal'
+}
+
+export interface OptimizationJobSummary {
+  id: string
+  project_id?: string | null
+  user_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe | string
+  mode: OptimizationMode
+  objective: OptimizationObjective
+  param_space: ParamRangeSpec[]
+  total_runs: number
+  completed_runs: number
+  failed_runs: number
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELLED' | string
+  best_run_id?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface OptimizationTrial {
+  id: string
+  job_id: string
+  trial_idx: number
+  params: Record<string, number>
+  metrics: Record<string, number>
+  objective_score?: number | null
+  logs: string[]
+  status: 'SUCCEEDED' | 'FAILED' | string
+  error?: string | null
+  created_at: string
+}
+
+export interface OptimizationHeatmapCell {
+  x: number
+  y: number
+  score: number
+  trial_id: string
+  params: Record<string, number>
+}
+
+export interface OptimizationHeatmap {
+  x_param: string
+  y_param: string
+  x_values: number[]
+  y_values: number[]
+  cells: OptimizationHeatmapCell[]
+}
+
+export interface OptimizationJobDetail extends OptimizationJobSummary {
+  code: string
+  trials: OptimizationTrial[]
+  heatmap: OptimizationHeatmap | null
 }

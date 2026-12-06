@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -110,9 +111,70 @@ class BacktestRun(Base):
     project_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    symbol: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    timeframe: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    commission_model: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    india_segment: Mapped[str | None] = mapped_column(String(24), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="SUCCEEDED")
     sharpe: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_drawdown: Mapped[float | None] = mapped_column(Float, nullable=True)
+    params_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    equity_curve_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    drawdown_series_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    trades_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    tax_breakdown_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    logs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, index=True
     )
+
+
+class OptimizationJob(Base):
+    __tablename__ = "optimization_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="GRID")
+    objective: Mapped[str] = mapped_column(String(24), nullable=False, default="sharpe")
+    param_space_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    config_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    total_runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed_runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    best_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class OptimizationTrial(Base):
+    __tablename__ = "optimization_trials"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    job_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("optimization_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    trial_idx: Mapped[int] = mapped_column(Integer, nullable=False)
+    params_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    objective_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    logs_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="SUCCEEDED")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
