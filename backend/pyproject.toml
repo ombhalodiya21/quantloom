@@ -9,6 +9,9 @@ requires-python = ">=3.11"
 Homepage = "https://github.com/ombhalodiya21/quantloom"
 Repository = "https://github.com/ombhalodiya21/quantloom.git"
 Issues = "https://github.com/ombhalodiya21/quantloom/issues"
+
+[project.optional-dependencies]
+test = ["httpx2>=2.0.0,<3.0.0"]
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
@@ -33,6 +36,7 @@ dependencies = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+cache_dir = ".pytest_cache_quantloom"
 
 [tool.ruff]
 target-version = "py311"
