@@ -47,6 +47,14 @@ import type {
   OptimizationObjective,
   OptimizationJobSummary,
   OptimizationJobDetail,
+  NotebookCell,
+  ResearchNotebook,
+  ExecuteCellResponse,
+  ResearchIdea,
+  ResearchStage,
+  PriorityLevel,
+  ScorecardVerdict,
+  SpawnIdeaResponse,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -735,4 +743,131 @@ export function getOptimizationWebSocketUrl(jobId: string): string {
   const token = getStoredSessionToken()
   const qs = token ? `?token=${encodeURIComponent(token)}` : ''
   return `${wsBase}/ws/optimizations/${encodeURIComponent(jobId)}${qs}`
+}
+
+export function fetchProjectNotebooks(projectId: string): Promise<ResearchNotebook[]> {
+  return requestJson<ResearchNotebook[]>(`/api/notebooks?project_id=${encodeURIComponent(projectId)}`)
+}
+
+export function createNotebook(projectId: string, title: string): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>('/api/notebooks', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, title }),
+  })
+}
+
+export function updateNotebook(
+  notebookId: string,
+  payload: { title?: string; cells?: NotebookCell[] },
+): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>(`/api/notebooks/${encodeURIComponent(notebookId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function executeNotebookCell(
+  notebookId: string,
+  payload: {
+    cell_id: string
+    code: string
+    symbol?: string
+    timeframe?: MarketTimeframe
+    source?: MarketProviderName | 'synthetic'
+    limit?: number
+  },
+): Promise<ExecuteCellResponse> {
+  return requestJson<ExecuteCellResponse>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/execute-cell`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function restartNotebookKernel(
+  notebookId: string,
+): Promise<{ restarted: boolean; notebook: ResearchNotebook }> {
+  return requestJson(`/api/notebooks/${encodeURIComponent(notebookId)}/restart`, {
+    method: 'POST',
+  })
+}
+
+export function importNotebookIpynb(
+  notebookId: string,
+  ipynb: Record<string, unknown>,
+  title?: string,
+): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/import-ipynb`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ipynb, title }),
+    },
+  )
+}
+
+export function exportNotebookIpynb(notebookId: string): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/export-ipynb`,
+  )
+}
+
+export function fetchPipelineIdeas(params?: {
+  stage?: ResearchStage
+  asset_class?: ProjectMarketPreset
+  search?: string
+}): Promise<ResearchIdea[]> {
+  const qs = new URLSearchParams()
+  if (params?.stage) qs.set('stage', params.stage)
+  if (params?.asset_class) qs.set('asset_class', params.asset_class)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ResearchIdea[]>(`/api/pipeline/ideas${suffix}`)
+}
+
+export function createPipelineIdea(payload: {
+  title: string
+  hypothesis?: string
+  asset_class?: ProjectMarketPreset
+  stage?: ResearchStage
+  priority?: PriorityLevel
+  scorecard_verdict?: ScorecardVerdict | null
+  notes?: string
+}): Promise<ResearchIdea> {
+  return requestJson<ResearchIdea>('/api/pipeline/ideas', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updatePipelineIdea(
+  ideaId: string,
+  payload: {
+    title?: string
+    hypothesis?: string
+    asset_class?: ProjectMarketPreset
+    stage?: ResearchStage
+    priority?: PriorityLevel
+    scorecard_verdict?: ScorecardVerdict | null
+    notes?: string
+  },
+): Promise<ResearchIdea> {
+  return requestJson<ResearchIdea>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deletePipelineIdea(ideaId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function spawnIdeaWorkspace(ideaId: string): Promise<SpawnIdeaResponse> {
+  return requestJson<SpawnIdeaResponse>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}/spawn`, {
+    method: 'POST',
+  })
 }

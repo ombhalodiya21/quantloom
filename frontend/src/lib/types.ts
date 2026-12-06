@@ -706,3 +706,99 @@ export interface OptimizationJobDetail extends OptimizationJobSummary {
   trials: OptimizationTrial[]
   heatmap: OptimizationHeatmap | null
 }
+
+export interface NotebookDataFrameOutput {
+  output_type: 'dataframe'
+  columns: string[]
+  rows: Array<Array<string | number | null>>
+  shape: [number, number]
+}
+
+export interface NotebookChartOutput {
+  output_type: 'chart_json'
+  chart_type: 'line' | 'candlestick'
+  title: string
+  series?: Array<{ name: string; points: Array<{ time: number; value: number }> }>
+  candles?: Array<{ time: number; open: number; high: number; low: number; close: number }>
+}
+
+export interface NotebookImageOutput {
+  output_type: 'image_png'
+  data: string
+}
+
+export interface NotebookStreamOrTextOutput {
+  output_type: 'stream' | 'text' | 'error'
+  name?: string
+  text: string
+}
+
+export type NotebookOutput =
+  | NotebookDataFrameOutput
+  | NotebookChartOutput
+  | NotebookImageOutput
+  | NotebookStreamOrTextOutput
+
+export interface NotebookCell {
+  id: string
+  cell_type: 'code' | 'markdown'
+  source: string
+  outputs: NotebookOutput[]
+  execution_count?: number | null
+}
+
+export interface ResearchNotebook {
+  id: string
+  project_id: string
+  title: string
+  cells: NotebookCell[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ExecuteCellResponse {
+  cell_id: string
+  execution_count: number
+  duration_ms: number
+  stdout: string
+  stderr: string
+  outputs: NotebookOutput[]
+}
+
+export type ResearchStage =
+  | 'IDEATION'
+  | 'RESEARCH'
+  | 'BACKTESTING'
+  | 'VALIDATION'
+  | 'PAPER'
+  | 'LIVE'
+  | 'ARCHIVED'
+
+export type PriorityLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+export type ScorecardVerdict = 'PAPER-READY' | 'REJECTED'
+
+export interface ResearchIdea {
+  id: string
+  org_id?: string | null
+  owner_id?: string | null
+  project_id?: string | null
+  title: string
+  hypothesis: string
+  asset_class: ProjectMarketPreset
+  stage: ResearchStage
+  priority: PriorityLevel
+  linked_notebook_id?: string | null
+  latest_backtest_id?: string | null
+  scorecard_verdict?: ScorecardVerdict | null
+  latest_sharpe?: number | null
+  latest_max_drawdown?: number | null
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SpawnIdeaResponse {
+  idea: ResearchIdea
+  project_id: string
+  notebook_id: string
+}

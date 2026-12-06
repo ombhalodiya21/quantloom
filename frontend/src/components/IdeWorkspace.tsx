@@ -1286,13 +1286,22 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
 
             <div className="flex items-center gap-2">
               {projectId && (
-                <Link
-                  href={`/projects/${projectId}/optimize`}
-                  className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
-                >
-                  <Sliders className="h-3 w-3" />
-                  Optimize
-                </Link>
+                <>
+                  <Link
+                    href={`/research/${projectId}`}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    Notebook
+                  </Link>
+                  <Link
+                    href={`/projects/${projectId}/optimize`}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                  >
+                    <Sliders className="h-3 w-3" />
+                    Optimize
+                  </Link>
+                </>
               )}
               {killSwitchEngaged && (
                 <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">

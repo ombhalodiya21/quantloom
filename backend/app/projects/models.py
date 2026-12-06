@@ -178,3 +178,50 @@ class OptimizationTrial(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="SUCCEEDED")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class ResearchNotebook(Base):
+    __tablename__ = "research_notebooks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False, default="Research Notebook")
+    cells_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, index=True
+    )
+
+
+class ResearchIdea(Base):
+    __tablename__ = "research_ideas"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    org_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    owner_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    hypothesis: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    asset_class: Mapped[str] = mapped_column(String(32), nullable=False, default="CRYPTO")
+    stage: Mapped[str] = mapped_column(String(24), nullable=False, default="IDEATION", index=True)
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="MEDIUM")
+    linked_notebook_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("research_notebooks.id", ondelete="SET NULL"), nullable=True
+    )
+    latest_backtest_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("backtest_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    scorecard_verdict: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, index=True
+    )

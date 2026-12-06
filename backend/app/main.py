@@ -78,6 +78,7 @@ from .projects.router import router as projects_router
 from .quant.optimizer import router as optimizer_router
 from .quant.reports import compute_statutory_tax_breakdown
 from .quant.reports import router as reports_router
+from .research import notebooks_router, pipeline_router
 from .risk import (
     BrokerSessionState,
     CredentialSummary,
@@ -184,6 +185,8 @@ app.include_router(account_router)
 app.include_router(projects_router)
 app.include_router(reports_router)
 app.include_router(optimizer_router)
+app.include_router(notebooks_router)
+app.include_router(pipeline_router)
 
 
 @app.middleware("http")
