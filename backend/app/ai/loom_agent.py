@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import difflib
 import json
-import re
 import uuid
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -42,10 +41,18 @@ LoomAgentAction = Literal[
     "prepare_live_draft",
 ]
 
-_LIVE_INTENT_RE = re.compile(
-    r"\b(auto[- ]?deploy.*live|place.*live.*order|execute.*real\s*capital|send.*live\s*order)\b",
-    re.IGNORECASE,
-)
+def _has_live_execution_intent(prompt: str) -> bool:
+    """Linear non-backtracking check for prompts requesting live order/capital deployment."""
+    normalized = " ".join(prompt.lower().replace("-", " ").split())
+    if "auto deploy" in normalized and "live" in normalized:
+        return True
+    if (
+        ("place" in normalized or "send" in normalized)
+        and "live" in normalized
+        and "order" in normalized
+    ):
+        return True
+    return "execute" in normalized and "real capital" in normalized
 
 
 class LoomAgentRequest(BaseModel):
@@ -200,7 +207,7 @@ async def run_loom_agent(
                 active_code = primary.content
 
     # HARD LIVE CAPITAL SAFETY INVARIANT
-    if payload.action == "prepare_live_draft" or _LIVE_INTENT_RE.search(payload.prompt):
+    if payload.action == "prepare_live_draft" or _has_live_execution_intent(payload.prompt):
         steps.append(
             {
                 "tool": "prepare_live_draft",
@@ -293,15 +300,27 @@ async def run_loom_agent(
                 f"Sharpe {backtest_metrics.get('sharpe_ratio', 0):.2f}, "
                 f"Max DD {backtest_metrics.get('max_drawdown_pct', 0):.2f}%."
             )
-        except StrategyValidationError as exc:
-            steps.append({"tool": "run_backtest", "status": "FAILED", "detail": str(exc)})
-            reply_parts.append(f"Backtest caught error: {exc}")
+        except StrategyValidationError:
+            steps.append(
+                {
+                    "tool": "run_backtest",
+                    "status": "FAILED",
+                    "detail": "Strategy rejected by QuantLoom AST or execution sandbox.",
+                }
+            )
+            reply_parts.append(
+                "Backtest could not run because the strategy failed "
+                "AST sandbox or validation checks."
+            )
 
     if payload.action == "optimize":
         try:
             validate_strategy_ast(active_code)
-        except StrategyValidationError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except StrategyValidationError:
+            raise HTTPException(
+                status_code=400,
+                detail="Strategy rejected by QuantLoom AST or execution sandbox.",
+            ) from None
         specs = [
             ParamRangeSpec(
                 name="fast_period",

@@ -129,7 +129,7 @@ function MarkdownDocument({ body }: { body: string }) {
         i += 1
       }
       const rows = tableLines
-        .filter((l) => !/^\|[\s:-|]+\|$/.test(l.trim()))
+        .filter((l) => !/^\|[\s:|-]+\|$/.test(l.trim()))
         .map((l) =>
           l
             .split('|')
@@ -341,7 +341,7 @@ export function DocsPortalShell({
             <div className="mt-10 grid gap-3 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-2">
               {prevDoc ? (
                 <Link
-                  href={`/docs/${prevDoc.slug}`}
+                  href={`/docs/${prevDoc.slug.split('/').map((s) => encodeURIComponent(s.replace(/[^a-zA-Z0-9_-]/g, ''))).join('/')}`}
                   className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 hover:border-[var(--accent-blue)]"
                 >
                   <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">
@@ -357,7 +357,7 @@ export function DocsPortalShell({
               )}
               {nextDoc && (
                 <Link
-                  href={`/docs/${nextDoc.slug}`}
+                  href={`/docs/${nextDoc.slug.split('/').map((s) => encodeURIComponent(s.replace(/[^a-zA-Z0-9_-]/g, ''))).join('/')}`}
                   className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-right hover:border-[var(--accent-blue)]"
                 >
                   <span className="inline-flex items-center justify-end gap-1 font-mono text-[10px] uppercase text-[var(--text-muted)]">

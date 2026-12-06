@@ -410,7 +410,6 @@ async def seed_demo(db_path: Path, manifest_path: Path | None = None) -> dict[st
     await engine.dispose()
     manifest = {
         "email": DEMO_EMAIL,
-        "password": DEMO_PASSWORD,
         "project_ids": ["demo-proj-crypto", "demo-proj-india", "demo-proj-us"],
         "backtest_ids": backtest_ids,
         "optimization_id": opt_id,

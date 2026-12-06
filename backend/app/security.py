@@ -49,6 +49,16 @@ def _derive_signing_bytes(material: str) -> bytes:
     )
 
 
+def hash_credential_token(raw: str) -> str:
+    """Derive a computationally strengthened hexadecimal digest for bearer/reset tokens."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        raw.encode("utf-8"),
+        b"quantloom-token-hash-v1",
+        100_000,
+    ).hex()
+
+
 def _get_jwt_signing_key() -> bytes:
     explicit = settings.jwt_secret_key.strip()
     if explicit:
@@ -361,7 +371,7 @@ async def require_api_auth(request: Request) -> None:
                     row is None
                     or row.revoked_at is not None
                     or not hmac.compare_digest(
-                        row.token_hash, hashlib.sha256(provided.encode("utf-8")).hexdigest()
+                        row.token_hash, hash_credential_token(provided)
                     )
                 ):
                     raise HTTPException(status_code=401, detail="Invalid API token.")

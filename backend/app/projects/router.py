@@ -5,7 +5,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
@@ -370,8 +370,10 @@ async def create_organization(payload: OrganizationCreate, user_id: UserId, sess
 
 @router.get("/api/orgs/{org_id}")
 async def get_organization(org_id: str, user_id: UserId, session: DbSession):
-    role = await _require_org_role(session, org_id, user_id, set(OrgRole.__args__))
+    role = await _require_org_role(session, org_id, user_id, set(get_args(OrgRole)))
     org = await session.get(Organization, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Organization not found.")
     return {"id": org.id, "name": org.name, "role": role}
 
 
@@ -381,6 +383,8 @@ async def update_organization(
 ):
     await _require_org_role(session, org_id, user_id, {"OWNER", "ADMIN"})
     org = await session.get(Organization, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Organization not found.")
     org.name = payload.name.strip()
     if not org.name:
         raise HTTPException(status_code=422, detail="Organization name cannot be blank.")
@@ -391,7 +395,7 @@ async def update_organization(
 
 @router.get("/api/orgs/{org_id}/members")
 async def list_members(org_id: str, user_id: UserId, session: DbSession):
-    await _require_org_role(session, org_id, user_id, set(OrgRole.__args__))
+    await _require_org_role(session, org_id, user_id, set(get_args(OrgRole)))
     rows = (
         await session.execute(
             select(User.id, User.email, User.full_name, OrgMember.role, OrgMember.joined_at)

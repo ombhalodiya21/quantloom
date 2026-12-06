@@ -6,10 +6,11 @@ import html
 import re
 
 _DANGEROUS_TAG_RE = re.compile(
-    r"<\s*/?\s*(script|iframe|object|embed|style|link|meta|svg|form|input)[^>]*>",
+    r"<[ \t\r\n]{0,4}/?[ \t\r\n]{0,4}"
+    r"(?:script|iframe|object|embed|style|link|meta|svg|form|input)\b[^<>]*>",
     re.IGNORECASE,
 )
-_INLINE_HTML_RE = re.compile(r"<[^>]+>")
+_INLINE_HTML_RE = re.compile(r"<[^<>]+>")
 _EVENT_HANDLER_RE = re.compile(r"\bon[a-z]+\s*=", re.IGNORECASE)
 _JS_URI_RE = re.compile(r"(javascript|vbscript|data\s*:\s*text/html)\s*:", re.IGNORECASE)
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")

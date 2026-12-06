@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import secrets
 import smtplib
@@ -18,11 +17,16 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
-from ..security import SlidingWindowRateLimiter, auth_session_store, require_api_auth
+from ..security import (
+    SlidingWindowRateLimiter,
+    auth_session_store,
+    hash_credential_token,
+    require_api_auth,
+)
 from .models import ApiToken, EmailVerificationToken, PasswordResetToken, Subscription, User
 
 router = APIRouter(tags=["accounts"])
@@ -97,7 +101,7 @@ async def require_user(request: Request) -> str:
 
 
 def token_hash(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hash_credential_token(raw)
 
 
 def _aware(value: datetime) -> datetime:
@@ -303,7 +307,7 @@ async def reset_password(
     user.password_hash = password_hasher.hash(payload.password)
     user.auth_version += 1
     await session.execute(
-        ApiToken.__table__.update()
+        update(ApiToken)
         .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
@@ -350,7 +354,7 @@ async def change_password(
     user.password_hash = password_hasher.hash(payload.new_password)
     user.auth_version += 1
     await session.execute(
-        ApiToken.__table__.update()
+        update(ApiToken)
         .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
