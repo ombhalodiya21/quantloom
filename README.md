@@ -15,10 +15,11 @@
 </p>
 
 <p align="center">
-  <strong>Clean-room, BYOK quantitative research IDE, zero-lookahead backtester, async paper trading engine, and SEBI/global risk-guarded live execution workstation.</strong>
+  <strong>Self-hostable, clean-room BYOK quantitative research IDE, zero-lookahead <code>Decimal</code> backtester, sandboxed research notebooks, 4-gate optimizer &amp; LoomAgent copilot, and risk-guarded Prop-Desk live execution workstation.</strong>
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Release-v2.0.0-10B981.svg" alt="QuantLoom v2.0.0" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg" alt="MIT License" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-06B6D4.svg" alt="QuantLoom CI" /></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
@@ -30,15 +31,74 @@
 
 ---
 
-## Overview
+## Dual-Theme Visual Tour (Auto Dark & Light Mode)
 
-**QuantLoom** unifies institutional-grade quantitative strategy development, event-driven historical replay, real-time paper brokerage simulation, and risk-gated live execution inside a self-hosted monorepo:
+QuantLoom renders cleanly in both **Obsidian Dark** (`#090B0E`) and **Sunlit Brushed-Aluminum Light** (`#F7F8FA`) via semantic CSS design tokens — GitHub automatically matches your system theme below:
 
-- **Zero Look-Ahead Backtesting:** Chronological `t -> t+1` execution inside an AST-validated subprocess sandbox (`Decimal` ledger math, slippage bps, Binance/Kotak statutory tax models, NumPy/Pandas Tear Sheets, and full tracebacks on syntax/runtime bugs).
-- **AI Strategist & 4-Gate Validation Pipeline:** Dual-mode generator ($0 offline deterministic Local Quantitative Synthesizer + optional BYOK Gemini / OpenRouter / Ollama) gated by 4-window Walk-Forward Optimization (`70/30`), `1.5x` friction stress testing, 1,000-iteration Monte Carlo drawdown resampling, and Statistical Edge Scorecard (`PAPER-READY` vs `REJECTED: OVERFIT / WEAK EDGE`).
-- **Live & Simulated Market Feeds:** Multiplexed WebSocket fan-out supporting Binance public spot streams (zero keys needed), Alpaca IEX, Finnhub (429 backoff + 50-symbol WS tier), and Kotak Neo (Indian NSE/BSE/NFO).
-- **Async Paper Trading Engine:** SQLAlchemy async ledger (`SQLite` or `PostgreSQL`) supporting `MARKET`, `LIMIT`, `STOP_LOSS`, and OCO `BRACKET` orders matched against live ticks, plus managed **Paper-Live** strategy tasks with `WS /ws/logs/{run_id}` streaming.
-- **Institutional Risk Guardrails & Vault:** Fernet-encrypted BYOK credential vault, `SecretScrubberFilter` structured log redaction, mandatory pre-trade `RiskManager` (max qty, max notional, daily loss circuit breaker, orders/sec cap, duplicate debounce), Kotak Neo SEBI static IPv4 pre-flight check + token bucket `< 10 orders/s`, and a top-bar **Emergency Kill Switch** with immutable audit logging.
+### Strategy IDE & Workstation (`/lab/[projectId]`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/screenshots/lab-workstation-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/screenshots/lab-workstation-light.png" />
+    <img alt="QuantLoom Strategy Workstation IDE" src="docs/media/screenshots/lab-workstation-dark.png" width="100%" />
+  </picture>
+</p>
+
+### Prop-Desk Live Execution Suite (`/live/[deploymentId]`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/screenshots/live-propdesk-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/screenshots/live-propdesk-light.png" />
+    <img alt="QuantLoom Prop-Desk Live Results Dashboard" src="docs/media/screenshots/live-propdesk-dark.png" width="100%" />
+  </picture>
+</p>
+
+### Landing Portal (`/`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/screenshots/landing-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/screenshots/landing-light.png" />
+    <img alt="QuantLoom Dual-Theme Landing Portal" src="docs/media/screenshots/landing-dark.png" width="100%" />
+  </picture>
+</p>
+
+### Specialized Quant & Execution Modules
+
+| Visual Bracket / OCO Ladder | 2D Parameter Sensitivity Heatmap |
+|---|---|
+| ![Visual Bracket OCO Modal](docs/media/screenshots/bracket-oco-modal.png) | ![Optimizer 2D Sensitivity Heatmap](docs/media/screenshots/optimizer-heatmap.png) |
+
+| Parallel Research Pipeline (`/pipeline`) | Sandboxed Research Notebook (`/research`) | Data Library & Catalog (`/data`) |
+|---|---|---|
+| ![Research Pipeline Kanban](docs/media/screenshots/pipeline-kanban.png) | ![Sandboxed Research Notebook](docs/media/screenshots/pipeline-notebook.png) | ![Data Library & Datasets Marketplace](docs/media/screenshots/docs-samples-data.png) |
+
+---
+
+## Feature Walkthroughs (Recorded Live Demos)
+
+### 1. Strategy Workstation, Zero-Lookahead Backtest, Tear Sheet & LoomAgent Copilot
+![Workstation Backtest & LoomAgent Demo](docs/media/demos/01-workstation-backtest-agent.gif)
+
+### 2. Parameter Optimizer 2D Heatmap, Pipeline Kanban & Sandboxed Research Notebook
+![Optimizer Pipeline & Notebook Demo](docs/media/demos/02-optimizer-and-notebook.gif)
+
+### 3. Prop-Desk Live Suite, Telemetry Tabs & Visual Bracket OCO Builder
+![Prop-Desk Live Suite & Bracket OCO Demo](docs/media/demos/03-live-propdesk-and-bracket.gif)
+
+---
+
+## Full Platform Capabilities (`v2.0.0`)
+
+| Suite | Highlights |
+|---|---|
+| **Quant Strategy IDE (`/lab`)** | Monaco Python editor with AST sandbox checks, TradingView Lightweight Charts (SMA/EMA/VWAP/Volume, fill markers, snapshot publisher), Level-2 depth ladder, Quick-Trade Ticket, and keyboard-first Command Palette. |
+| **Backtest Engine & Reports (`/backtests`)** | Strict chronological `t -> t+1` replay with `Decimal` cash/price/fee/tax math (Binance Spot/Perp + India April-2026 STT/stamp/SEBI/GST statutory breakdown), persistent run comparison, and self-contained HTML/Print PDF tear sheet export. |
+| **Parameter Optimizer & 4-Gate AI (`/optimize`)** | Grid & Randomized search sweeps (`WebSocket` live trial stream), 2D sensitivity heatmaps, 4-window Walk-Forward Optimization (`70/30`), `1.5x` friction stress test, 1,000-run Monte Carlo drawdown check, and strict `PAPER-READY` vs `REJECTED` gating. |
+| **Research Notebooks & Pipeline (`/research`, `/pipeline`)** | Isolated Python cells with pre-injected `ql_data.ohlcv()` across Binance/Kotak/Alpaca/Synthetic, Pandas/NumPy/Lightweight Charts outputs, valid `nbformat v4` `.ipynb` import/export, and cross-market Hypothesis Kanban tracking. |
+| **Prop-Desk Live Suite & Bracket OCO (`/live`)** | Real-time Live Equity vs Backtest Baseline overlay, 8-KPI Objectives strip, Profit/Loss tick histogram, Risk LED pill (`low`/`medium`/`high`/`critical`), Visual Bracket OCO Risk/Reward ladder, double step-up confirmation, and Emergency Kill Switch. |
+| **LoomAgent Quant Copilot** | In-IDE coding/debugging copilot backed by Gemini / OpenRouter / Ollama / `$0` local synthesizer — can edit diffs, run backtests, tune optimizer ranges, and deploy **only to Paper**; never auto-deploys or trades Live real capital without explicit human step-up confirmation. |
+| **Data, Community & Education (`/data`, `/strategies`, `/docs`, `/learn`, `/samples`)** | Rate-limited CSV/JSON OHLCV explorer, sanitized snapshot & community forum publisher, full markdown reference docs (`Ctrl+K` instant search), progressive quant tracks, and 15 runnable sample algorithms across Crypto, NSE/NFO & US Equities. |
+| **Broker Integrations & Compliance** | BYOK `MultiFernet` credential vault, `SecretScrubberFilter`, Binance Spot/Testnet + 2026 WS API (`userDataStream.subscribe.signature`), Kotak Neo SEBI 2026 guardrails (static IPv4 check, `< 10 orders/s` bucket, `algo_id`, MPP, freeze-qty slicing, IST hours), Alpaca IEX/Paper, Finnhub, and extensible `BaseBroker` SDK. |
 
 ---
 
@@ -50,13 +110,13 @@ flowchart LR
   CADDY -->|/api & /ws| API["FastAPI Core Engine"]
   CADDY -->|/| UI
   API --> HUB["MarketDataRegistry (Multiplexed WS Hub)"]
-  HUB --> BIN["Binance Public / Live / Testnet"]
+  HUB --> BIN["Binance Public / Live / Testnet (2026 WS API)"]
   HUB --> ALP["Alpaca IEX / Paper"]
   HUB --> FIN["Finnhub REST & WS"]
-  HUB --> KN["Kotak Neo (SFeed + Static IP + Rate Limiter)"]
-  API --> BT["Sandboxed Event Backtester (AST + Subprocess)"]
-  API --> PAPER["Async Paper Matching Engine (Decimal + SQLAlchemy)"]
-  API --> RISK["Pre-Trade RiskManager + Fernet Vault + Audit Log"]
+  HUB --> KN["Kotak Neo (SFeed + Static IPv4 + Rate Limiter)"]
+  API --> BT["Sandboxed Event Backtester & Notebooks (AST + Subprocess)"]
+  API --> PAPER["Async Paper & Live Reconciler (Decimal + SQLAlchemy)"]
+  API --> RISK["Pre-Trade RiskManager + MultiFernet Vault + Audit Log"]
   RISK --> BIN
   RISK --> KN
 ```
@@ -65,7 +125,7 @@ flowchart LR
 
 ## Execution Modes Comparison
 
-| Capability | Backtest | AI Strategist | Paper | Live |
+| Capability | Backtest | AI Strategist & 4-Gate | Paper | Live |
 |---|---|---|---|---|
 | **Market Data Source** | Historical UTC OHLCV bars | Extended OHLCV history (`600-1000` bars) | Live WebSocket ticks (`MarketDataRegistry`) | Live broker feeds & `SFeed` |
 | **Execution / Validation** | Strict `t` signal -> `t+1` open/limit fill | 4-Window WFO (`70/30`), `1.5x` Stress, 1,000x Monte Carlo, Scorecard | Immediate `MARKET` + live tick-matched `LIMIT` / `STOP_LOSS` / `BRACKET` | Live venue matching via `BaseBroker` |
@@ -78,11 +138,11 @@ flowchart LR
 
 ## 60-Second Zero-Key Quickstart (Binance Public `BTCUSDT`)
 
-Try QuantLoom immediately without creating an account or entering any exchange API keys — market data streams directly from Binance public spot endpoints (`provider: auto`):
+Try QuantLoom immediately without creating an exchange account or entering any API keys — market data streams directly from Binance public spot endpoints (`provider: auto`):
 
 1. Start the stack (`docker compose up --build` or the local dev commands below) and open `http://localhost:3000`.
-2. Keep the default **`BTCUSDT`** (`1h`) chart and **`EMA Crossover`** template (`EmaCrossoverStrategy`, 9/21 EMA) loaded in the Monaco Editor.
-3. Click **Run Backtest** to execute chronological `t -> t+1` replay inside the AST sandbox and inspect the **Tear Sheet** KPIs, equity curve, and chart markers — or open **AI Strategist** and click **Generate & Validate Strategy** (`Mode B` offline Local Quantitative Synthesizer) for 4-window Walk-Forward + 1,000-run Monte Carlo validation with `$0` LLM cost.
+2. Sign up (or open **Samples** / **Docs**), launch `/lab`, and keep **`BTCUSDT`** (`1h`) + **`EMA Crossover`** loaded in Monaco.
+3. Click **Run Backtest** to execute chronological `t -> t+1` replay inside the AST sandbox and inspect the **Tear Sheet** KPIs, equity curve, and chart markers — or open **LoomAgent** / **4-Gate AI** for Walk-Forward + 1,000-run Monte Carlo validation.
 
 Or trigger a zero-key sandbox backtest directly via the FastAPI endpoint:
 
@@ -98,16 +158,6 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/backtest/run \
     "code": "from app.backtest.strategy import BarEvent, Strategy, StrategyContext\n\nclass QuickstartEma(Strategy):\n    def on_bar(self, context: StrategyContext, bar: BarEvent) -> None:\n        if len(context.history) < 21:\n            return\n        closes = [b.close for b in context.history]\n        fast = sum(closes[-9:]) / 9.0\n        slow = sum(closes[-21:]) / 21.0\n        qty = context.positions.get(context.symbol, 0.0)\n        if fast > slow and qty <= 0:\n            self.buy(context.symbol, round((context.cash * 0.5) / bar.close, 4))\n        elif fast < slow and qty > 0:\n            self.sell(context.symbol, qty)\n"
   }' | python3 -m json.tool | head -n 30
 ```
-
----
-
-## Workstation Preview (Capture Slots)
-
-> Reserved capture slots in [`docs/screenshots/`](docs/screenshots/README.md) — ready to be swapped for live `1920x1080` PNG captures:
-
-| IDE Workspace & Live Chart | Quantitative Tear Sheet | Paper & Emergency Kill Switch |
-|---|---|---|
-| ![QuantLoom IDE Workspace](docs/screenshots/ide-workspace.svg) | ![QuantLoom Tear Sheet](docs/screenshots/tear-sheet.svg) | ![QuantLoom Emergency Kill Switch](docs/screenshots/kill-switch.svg) |
 
 ---
 
@@ -129,9 +179,9 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/backtest/run \
    docker compose up --build
    ```
 4. **Open the IDE:**
-   - Workspace IDE: `http://localhost:3000`
+   - Landing & Workspace IDE: `http://localhost:3000`
    - Broker BYOK Vault: `http://localhost:3000/settings/brokers`
-   - FastAPI Health / Docs: `http://localhost:8000/health` & `http://localhost:8000/docs`
+   - FastAPI Health / OpenAPI Docs: `http://localhost:8000/health` & `http://localhost:8000/docs`
 
 ### Local Development (Without Docker)
 
@@ -170,8 +220,8 @@ npm run dev
 Indian brokers (including Kotak Neo under SEBI 2026 retail algo guidelines) require API orders to originate from a **whitelisted static IPv4 address** alongside daily TOTP + MPIN authentication. You can run QuantLoom 24/7 for **$0/month** on an **Oracle Cloud Infrastructure (OCI) Always Free ARM64 VM**:
 
 1. **Provision an Always Free ARM64 VM (`VM.Standard.A1.Flex`):**
-   - Create an OCI Compute instance using the **Always Free** **`VM.Standard.A1.Flex`** (`ARM64`, Ubuntu 24.04 LTS — recommended **2–4 OCPUs, 12–24 GB RAM**).
-   - Do **not** deploy the full Docker stack (FastAPI + Next.js + Caddy + SQLite/Postgres) onto 1 GB RAM micro instances; full-stack builds and runtime headroom require A1.Flex memory.
+   - Create an OCI Compute instance using **Always Free** **`VM.Standard.A1.Flex`** (`ARM64`, Ubuntu 24.04 LTS — recommended **2–4 OCPUs, 12–24 GB RAM**).
+   - Do **not** deploy the full Docker stack onto 1 GB RAM micro instances; full-stack builds and runtime headroom require A1.Flex memory.
 2. **Configure a 4 GB Swapfile (Recommended Headroom):**
    ```bash
    sudo fallocate -l 4G /swapfile
@@ -199,7 +249,7 @@ Indian brokers (including Kotak Neo under SEBI 2026 retail algo guidelines) requ
    docker compose -f docker-compose.prod.yml up -d --build
    python3 scripts/preflight_check.py
    ```
-   Caddy uses the root `./Caddyfile` to automatically terminate Let's Encrypt HTTPS for `QUANTLOOM_DOMAIN` with HSTS/frame security headers, proxy `/api/*` and WebSockets (`/ws/*`) to FastAPI, and serve Next.js standalone on `/`. Schedule `./scripts/backup_db.sh` via cron for automated 7-day rolling snapshots.
+   Caddy uses the root [`Caddyfile`](Caddyfile) to automatically terminate Let's Encrypt HTTPS for `QUANTLOOM_DOMAIN` with HSTS/frame security headers, proxy `/api/*` and WebSockets (`/ws/*`) to FastAPI, and serve Next.js standalone on `/`. Schedule `./scripts/backup_db.sh` via cron for automated 7-day rolling snapshots.
 
 ### Deploy via Pre-Built GHCR Images ($0 Setup)
 
@@ -207,7 +257,7 @@ Pulls `ghcr.io/ombhalodiya21/quantloom-backend` and `ghcr.io/ombhalodiya21/quant
 
 ```bash
 export GITHUB_OWNER=ombhalodiya21
-export IMAGE_TAG=v1.0.0   # or latest
+export IMAGE_TAG=v2.0.0   # or latest
 make prod-pull
 ```
 
@@ -265,8 +315,8 @@ broker_plugin_registry.register(
 
 ## Security & Sandbox Architecture
 
-- **Strategy Code Isolation:** User strategy scripts are validated via strict AST allow-lists and executed inside isolated subprocesses with clean environments, restricted builtins, and CPU/memory/timeout limits.
-- **Credential Encryption:** Broker API secrets, TOTP keys, and MPINs are encrypted at rest with `cryptography.fernet` (`MASTER_ENCRYPTION_KEY`) and never returned in API responses.
+- **Strategy & Notebook Isolation:** User strategies and notebook cells are validated via strict AST allow-lists and executed inside isolated subprocesses with scrubbed environments, restricted builtins, and CPU/memory/timeout limits.
+- **Credential Encryption & Rotation:** Broker API secrets, TOTP keys, and MPINs are encrypted at rest with `MultiFernet` (`MASTER_ENCRYPTION_KEY`) and scrubbed from all structured logs via `SecretScrubberFilter`.
 - **Vulnerability Reporting:** See [SECURITY.md](SECURITY.md) or open a [private GitHub Security Advisory](https://github.com/ombhalodiya21/quantloom/security/advisories/new) for sensitive disclosures. Do not commit `.env`, `.db`, or `.sqlite` artifacts.
 
 ---
@@ -274,7 +324,7 @@ broker_plugin_registry.register(
 ## Contributing & Changelog
 
 - **Contributing Guide:** See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, backend/frontend quality checks, and the Broker Plugin PR checklist.
-- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0` baseline notes and `[Unreleased] / v1.1.0` changes.
+- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0`, `v1.1.0`, and `v2.0.0` release notes.
 
 ---
 

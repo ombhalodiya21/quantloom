@@ -371,7 +371,7 @@ export default function ProjectNotebookPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => void persistCells(cells, title)}
-                className="rounded border border-transparent bg-transparent px-1 py-0.5 text-lg font-semibold focus:border-[var(--border-subtle)] focus:bg-[var(--bg-canvas)] focus:outline-none"
+                className="min-w-[280px] rounded border border-transparent bg-transparent px-1 py-0.5 text-lg font-semibold focus:border-[var(--border-subtle)] focus:bg-[var(--bg-canvas)] focus:outline-none sm:min-w-[420px]"
               />
             </div>
           </div>
