@@ -201,10 +201,10 @@ def test_jwt_session_expiry_revocation_and_step_up_enforcement(
         bad_sess = client.post("/api/auth/session", json={"api_token": "wrong-secret"})
         assert bad_sess.status_code == 401
 
-        # 2. Short-lived (1s) JWT expires and is rejected cleanly
+        # 2. Short-lived (2s) JWT expires and is rejected cleanly
         short_sess = client.post(
             "/api/auth/session",
-            json={"api_token": "bootstrap-admin-secret", "ttl_seconds": 1},
+            json={"api_token": "bootstrap-admin-secret", "ttl_seconds": 2},
         )
         assert short_sess.status_code == 200
         short_jwt = short_sess.json()["access_token"]
@@ -215,7 +215,7 @@ def test_jwt_session_expiry_revocation_and_step_up_enforcement(
             ).status_code
             == 200
         )
-        time.sleep(1.5)
+        time.sleep(2.3)
         expired_res = client.get(
             "/api/v1/brokers/plugins",
             headers={"Authorization": f"Bearer {short_jwt}"},
