@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AlertOctagon, Github, KeyRound, RotateCcw, Search } from 'lucide-react'
 import type { EnvironmentMode } from '@/lib/types'
-import { QuantLoomLockup } from './brand/QuantLoomLockup'
+import { QuantLoomLockupPro } from './brand/QuantLoomLockupPro'
 import { ThemeToggle } from './ui/ThemeToggle'
 
 type WorkspaceSection = 'lab' | 'projects' | 'backtests' | 'pipeline' | 'live' | 'data'
@@ -58,7 +58,7 @@ export function TopNav({
     <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
       <div className="flex items-center gap-5">
         <Link href="/" className="focus:outline-none">
-          <QuantLoomLockup size={28} badge="PRO" />
+          <QuantLoomLockupPro size={28} />
         </Link>
 
         {showWorkspaceSections && <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Workspace sections">
