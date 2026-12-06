@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .accounts import models as _account_models  # noqa: F401  # Register user account tables
 from .accounts.router import router as account_router
+from .ai import loom_agent_router
 from .ai_strategist import (
     LLMGenerationError,
     StrategyCandidate,
@@ -58,6 +59,7 @@ from .execution import (
     OrderIntentError,
     OrderIntentManager,
 )
+from .live_suite import live_suite_router
 from .logging_security import install_secret_scrubber
 from .market_data import MarketDataRegistry, ProviderStatus
 from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
@@ -194,6 +196,8 @@ app.include_router(learn_router)
 app.include_router(datasets_router)
 app.include_router(explorer_router)
 app.include_router(forum_router)
+app.include_router(live_suite_router)
+app.include_router(loom_agent_router)
 
 
 @app.middleware("http")
@@ -400,6 +404,12 @@ async def _ensure_paper_ready() -> None:
         _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = halted
         _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = halted
         await paper_engine.start()
+        app.state.paper_session_factory = paper_session_factory
+        app.state.paper_engine = paper_engine
+        app.state.paper_strategy_manager = paper_strategy_manager
+        app.state.risk_manager = risk_manager
+        app.state.execution_reconciler = execution_reconciler
+        app.state.connected_live_brokers = connected_live_brokers
         _paper_db_initialized = True
 
 
@@ -408,6 +418,11 @@ app.state.ensure_paper_ready = _ensure_paper_ready
 app.state.paper_db_engine = paper_db_engine
 app.state.market_registry = market_registry
 app.state.live_strategy_runs = live_strategy_runs
+app.state.paper_engine = paper_engine
+app.state.paper_strategy_manager = paper_strategy_manager
+app.state.risk_manager = risk_manager
+app.state.execution_reconciler = execution_reconciler
+app.state.connected_live_brokers = connected_live_brokers
 
 
 @asynccontextmanager

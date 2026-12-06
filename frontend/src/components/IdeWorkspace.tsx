@@ -6,6 +6,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  Bot,
   BrainCircuit,
   Clock,
   Code2,
@@ -69,6 +70,7 @@ import type {
   ProjectFileRecord,
 } from '@/lib/types'
 import { AiStrategistPanel } from './ai-strategist/AiStrategistPanel'
+import { LoomAgentDrawer } from './ai-strategist/LoomAgentDrawer'
 import { QuantLoomChart } from './chart/QuantLoomChart'
 import { CommandPalette } from './CommandPalette'
 import { BacktestControls } from './ide/BacktestControls'
@@ -268,6 +270,7 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
   const [backtestLoading, setBacktestLoading] = useState(false)
   const [backtestError, setBacktestError] = useState<string | null>(null)
   const [tearSheetSnapshotOpen, setTearSheetSnapshotOpen] = useState(false)
+  const [loomAgentOpen, setLoomAgentOpen] = useState(false)
 
   const [paperAccount, setPaperAccount] = useState<PaperAccountSnapshot | null>(null)
   const [paperOrderBusy, setPaperOrderBusy] = useState(false)
@@ -1285,6 +1288,18 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLoomAgentOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium transition ${
+                  loomAgentOpen
+                    ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white'
+                    : 'border-[var(--ql-border)] bg-[var(--ql-bg)] text-[var(--ql-text)] hover:border-[var(--accent-blue)]'
+                }`}
+              >
+                <Bot className="h-3 w-3" />
+                LoomAgent
+              </button>
               {projectId && (
                 <>
                   <Link
@@ -1742,6 +1757,20 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
             </div>
           </section>
         </div>
+
+        <LoomAgentDrawer
+          open={loomAgentOpen}
+          onClose={() => setLoomAgentOpen(false)}
+          projectId={projectId}
+          symbol={activeSymbol}
+          timeframe={timeframe}
+          code={code}
+          theme={theme}
+          lastTraceback={backtestError}
+          onApplyCode={(nextCode) => setCode(nextCode)}
+          onOpen4Gate={() => setSplitMode('ai')}
+          onPaperDeployed={() => void refreshPaperState()}
+        />
       </div>
 
       <QuickDock

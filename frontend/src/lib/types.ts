@@ -933,3 +933,135 @@ export interface ResearchPostItem {
   comments: ResearchCommentItem[]
   created_at: string
 }
+
+export interface LiveDeploymentSummary {
+  deployment_id: string
+  mode: 'LIVE' | 'PAPER' | string
+  broker_id: string
+  symbol: string
+  timeframe: string
+  status: string
+  created_at: string
+  risk_level: 'low' | 'medium' | 'high'
+}
+
+export interface LiveDeploymentSummaryDetail {
+  deployment: LiveDeploymentSummary
+  account: {
+    currency: string
+    initial_capital: number
+    balance: number
+    equity: number
+    unrealized_pnl: number
+    realized_pnl: number
+    margin_used: number
+    margin_available: number
+  }
+  equity_comparison: Array<{
+    timestamp: number
+    live_equity: number
+    backtest_baseline: number
+  }>
+  pnl_distribution: Array<{ bucket: string; profit: number; loss: number }>
+  objectives_kpis: Array<{
+    id: string
+    label: string
+    value: string | number
+    delta: string
+    positive: boolean
+    points: number[]
+  }>
+}
+
+export interface LiveDeploymentOrderRow {
+  order_id: string
+  client_order_id: string
+  symbol: string
+  side: 'BUY' | 'SELL' | string
+  order_type: string
+  qty: number
+  filled_qty: number
+  fill_price?: number | null
+  slippage_bps: number
+  status: string
+  created_at: string
+}
+
+export interface LiveDeploymentPortfolioResponse {
+  deployment_id: string
+  currency: string
+  cash: number
+  equity: number
+  unrealized_pnl: number
+  realized_pnl: number
+  margin_utilization_pct: number
+  holdings: Array<{
+    symbol: string
+    side: string
+    qty: number
+    avg_entry_price: number
+    mark_price: number
+    unrealized_pnl: number
+    product: string
+  }>
+}
+
+export interface LiveDeploymentRiskNewsResponse {
+  deployment_id: string
+  guardrails: {
+    daily_loss_pct: number
+    daily_loss_limit_pct: number
+    daily_loss_used_ratio: number
+    max_order_notional_pct: number
+    notional_used_pct: number
+    orders_per_sec: number
+    ops_limit: number
+    feed_stale: boolean
+    reconciler_state: string
+    reconciler_drifted: boolean
+    kill_switch_halted: boolean
+    kotak_session_state: string
+    kotak_algo_id: string
+    kotak_static_ip?: string | null
+    kotak_reauth_due: boolean
+    binance_ws_connected: boolean
+  }
+  news: Array<{
+    id: string
+    symbol: string
+    headline: string
+    source: string
+    severity: 'LOW' | 'MEDIUM' | 'HIGH' | string
+    published_at: string
+    url: string
+  }>
+}
+
+export type LoomAgentAction =
+  | 'chat'
+  | 'fix_traceback'
+  | 'propose_diff'
+  | 'run_backtest'
+  | 'optimize'
+  | 'create_notebook_cell'
+  | 'deploy_paper'
+  | 'prepare_live_draft'
+
+export interface LoomAgentResponse {
+  reply: string
+  steps: Array<{ tool: string; status: string; detail: string }>
+  live_blocked: boolean
+  live_draft: {
+    symbol: string
+    timeframe: string
+    requires_human_step_up: boolean
+    auto_executed: boolean
+  } | null
+  original_code?: string | null
+  proposed_code?: string | null
+  proposed_diff?: string | null
+  backtest_metrics?: Partial<BacktestMetrics> | null
+  optimization_job_id?: string | null
+  notebook_id?: string | null
+  paper_run_id?: string | null
+}

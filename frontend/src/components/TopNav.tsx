@@ -67,6 +67,7 @@ export function TopNav({
               projects: '/projects',
               backtests: '/backtests',
               pipeline: '/pipeline',
+              live: '/live',
               data: '/data',
             }
             const routeHref = routeMap[section.id]

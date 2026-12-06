@@ -64,6 +64,13 @@ import type {
   ForumReplyItem,
   ResearchPostItem,
   ResearchCommentItem,
+  LiveDeploymentSummary,
+  LiveDeploymentSummaryDetail,
+  LiveDeploymentOrderRow,
+  LiveDeploymentPortfolioResponse,
+  LiveDeploymentRiskNewsResponse,
+  LoomAgentAction,
+  LoomAgentResponse,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -1099,5 +1106,82 @@ export function addResearchComment(postId: string, body: string): Promise<Resear
 export function upvoteResearchPost(postId: string): Promise<{ id: string; upvotes: number }> {
   return requestJson(`/api/community/research/${encodeURIComponent(postId)}/upvote`, {
     method: 'POST',
+  })
+}
+
+export function fetchLiveDeployments(): Promise<LiveDeploymentSummary[]> {
+  return requestJson<LiveDeploymentSummary[]>('/api/live/deployments')
+}
+
+export function fetchLiveDeploymentSummary(
+  deploymentId: string,
+): Promise<LiveDeploymentSummaryDetail> {
+  return requestJson<LiveDeploymentSummaryDetail>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/summary`,
+  )
+}
+
+export function fetchLiveDeploymentOrders(
+  deploymentId: string,
+): Promise<LiveDeploymentOrderRow[]> {
+  return requestJson<LiveDeploymentOrderRow[]>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/orders`,
+  )
+}
+
+export function cancelLiveDeploymentOrder(
+  deploymentId: string,
+  orderId: string,
+  symbol?: string,
+  stepUpToken?: string,
+): Promise<{ cancelled: boolean; order_id: string; status: string }> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) headers[STEP_UP_HEADER] = stepUpToken
+  return requestJson(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/orders/${encodeURIComponent(orderId)}/cancel`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol }),
+    },
+  )
+}
+
+export function fetchLiveDeploymentPortfolio(
+  deploymentId: string,
+): Promise<LiveDeploymentPortfolioResponse> {
+  return requestJson<LiveDeploymentPortfolioResponse>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/portfolio`,
+  )
+}
+
+export function fetchLiveDeploymentRiskNews(
+  deploymentId: string,
+): Promise<LiveDeploymentRiskNewsResponse> {
+  return requestJson<LiveDeploymentRiskNewsResponse>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/risk-news`,
+  )
+}
+
+export function stopLiveStrategyRun(runId: string): Promise<LiveStrategyRun> {
+  return requestJson<LiveStrategyRun>(
+    `/api/v1/live/strategies/${encodeURIComponent(runId)}/stop`,
+    { method: 'POST' },
+  )
+}
+
+export function runLoomAgent(payload: {
+  project_id?: string | null
+  action: LoomAgentAction
+  prompt?: string
+  code?: string
+  symbol?: string
+  timeframe?: MarketTimeframe
+  traceback_text?: string
+  provider?: 'offline' | 'gemini' | 'openrouter' | 'ollama'
+}): Promise<LoomAgentResponse> {
+  return requestJson<LoomAgentResponse>('/api/ai/loom-agent/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 }

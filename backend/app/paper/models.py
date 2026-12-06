@@ -161,7 +161,9 @@ def create_paper_engine(database_url: str) -> AsyncEngine:
     """Build an async SQLAlchemy engine supporting SQLite (aiosqlite) and PostgreSQL (asyncpg)."""
     normalized = normalize_async_database_url(database_url)
     is_sqlite = normalized.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    connect_args: dict[str, object] = (
+        {"check_same_thread": False, "timeout": 30.0} if is_sqlite else {}
+    )
     return create_async_engine(
         normalized,
         echo=False,
@@ -179,6 +181,9 @@ def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[Asyn
 async def init_paper_db(engine: AsyncEngine) -> None:
     """Create paper trading database tables idempotently and migrate v1.1.0 columns."""
     async with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            await conn.execute(text("PRAGMA journal_mode=WAL"))
+            await conn.execute(text("PRAGMA busy_timeout=15000"))
         await conn.run_sync(Base.metadata.create_all)
 
         def _migrate_columns(sync_conn: object) -> None:
