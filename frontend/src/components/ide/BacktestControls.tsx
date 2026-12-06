@@ -68,7 +68,7 @@ export function BacktestControls({
           list="ql-backtest-symbols"
           value={symbol}
           onChange={(e) => onSymbolChange(e.target.value.toUpperCase())}
-          className="w-28 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="w-28 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         />
         <datalist id="ql-backtest-symbols">
           {symbols.map((sym) => (
@@ -85,7 +85,7 @@ export function BacktestControls({
           id="bt-tf"
           value={timeframe}
           onChange={(e) => onTimeframeChange(e.target.value as MarketTimeframe)}
-          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         >
           {TIMEFRAMES.map((tf) => (
             <option key={tf} value={tf}>
@@ -104,7 +104,7 @@ export function BacktestControls({
           type="date"
           value={startDate}
           onChange={(e) => onStartDateChange(e.target.value)}
-          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         />
       </div>
 
@@ -117,7 +117,7 @@ export function BacktestControls({
           type="date"
           value={endDate}
           onChange={(e) => onEndDateChange(e.target.value)}
-          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         />
       </div>
 
@@ -132,7 +132,7 @@ export function BacktestControls({
           step={1000}
           value={initialCapital}
           onChange={(e) => onInitialCapitalChange(Math.max(100, Number(e.target.value) || 100000))}
-          className="w-24 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="w-24 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         />
       </div>
 
@@ -148,7 +148,7 @@ export function BacktestControls({
           step={1}
           value={slippageBps}
           onChange={(e) => onSlippageBpsChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-16 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="w-16 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         />
       </div>
 
@@ -160,7 +160,7 @@ export function BacktestControls({
           id="bt-comm"
           value={commissionModel}
           onChange={(e) => onCommissionModelChange(e.target.value as CommissionModel)}
-          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+          className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2 py-1 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
         >
           {COMMISSION_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -177,7 +177,7 @@ export function BacktestControls({
             step={0.01}
             value={commissionPct}
             onChange={(e) => onCommissionPctChange(Math.max(0, Number(e.target.value) || 0))}
-            className="w-16 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+            className="w-16 rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-1.5 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
           />
         )}
       </div>
@@ -186,7 +186,7 @@ export function BacktestControls({
         type="button"
         disabled={running || disabled}
         onClick={onRunBacktest}
-        className="ml-auto inline-flex items-center gap-1.5 rounded bg-[#2563EB] px-3 py-1 font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+        className="ml-auto inline-flex items-center gap-1.5 rounded bg-[var(--accent-blue)] px-3 py-1 font-semibold text-[var(--text-on-accent)] transition hover:bg-[var(--accent-blue)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
         <span>{running ? 'Running Backtest...' : 'Run Backtest'}</span>

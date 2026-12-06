@@ -53,6 +53,19 @@ const PROVIDERS: { value: MarketProviderName; label: string }[] = [
   { value: 'kotak_neo', label: 'Kotak Neo' },
 ]
 
+function themeColor(token: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(token).trim()
+}
+
+function colorWithAlpha(token: string, alpha: number): string {
+  const color = themeColor(token)
+  const match = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i)
+  if (!match) return color
+  const digits = match[1].length === 3 ? [...match[1]].map((part) => part + part).join('') : match[1]
+  const channels = [0, 2, 4].map((offset) => parseInt(digits.slice(offset, offset + 2), 16))
+  return `rgba(${channels.join(', ')}, ${alpha})`
+}
+
 export function QuantLoomChart({
   symbol,
   bars,
@@ -94,11 +107,14 @@ export function QuantLoomChart({
     const container = containerRef.current
     if (!container || sortedBars.length === 0) return undefined
 
-    const isDark = theme === 'dark'
-    const bg = isDark ? '#0D1117' : '#F8FAFC'
-    const grid = isDark ? '#161B22' : '#E2E8F0'
-    const textColor = isDark ? '#94A3B8' : '#334155'
-    const borderColor = isDark ? '#30363D' : '#CBD5E1'
+    const bg = themeColor('--bg-canvas')
+    const grid = themeColor('--border-subtle')
+    const textColor = themeColor('--text-muted')
+    const borderColor = themeColor('--border-subtle')
+    const blue = themeColor('--accent-blue')
+    const elevated = themeColor('--bg-elevated')
+    const emerald = themeColor('--accent-emerald')
+    const crimson = themeColor('--accent-crimson')
 
     const chart = createChart(container, {
       autoSize: false,
@@ -123,20 +139,20 @@ export function QuantLoomChart({
         secondsVisible: false,
       },
       crosshair: {
-        vertLine: { color: '#2563EB', labelBackgroundColor: '#161B22' },
-        horzLine: { color: '#2563EB', labelBackgroundColor: '#161B22' },
+        vertLine: { color: blue, labelBackgroundColor: elevated },
+        horzLine: { color: blue, labelBackgroundColor: elevated },
       },
     })
 
     const candleSeries = chart.addSeries(
       CandlestickSeries,
       {
-        upColor: '#10B981',
-        downColor: '#F43F5E',
-        borderUpColor: '#10B981',
-        borderDownColor: '#F43F5E',
-        wickUpColor: '#10B981',
-        wickDownColor: '#F43F5E',
+        upColor: emerald,
+        downColor: crimson,
+        borderUpColor: emerald,
+        borderDownColor: crimson,
+        wickUpColor: emerald,
+        wickDownColor: crimson,
       },
       0,
     )
@@ -159,7 +175,7 @@ export function QuantLoomChart({
           .addSeries(
             LineSeries,
             {
-              color: '#D97706',
+              color: themeColor('--accent-amber'),
               lineWidth: 2,
               priceLineVisible: false,
             },
@@ -176,7 +192,7 @@ export function QuantLoomChart({
           .addSeries(
             LineSeries,
             {
-              color: '#2563EB',
+              color: blue,
               lineWidth: 2,
               priceLineVisible: false,
             },
@@ -193,7 +209,7 @@ export function QuantLoomChart({
           .addSeries(
             LineSeries,
             {
-              color: '#06B6D4',
+              color: themeColor('--accent-cyan'),
               lineWidth: 2,
               lineStyle: 2,
               priceLineVisible: false,
@@ -223,8 +239,8 @@ export function QuantLoomChart({
           value: bar.volume,
           color:
             bar.close >= bar.open
-              ? 'rgba(16, 185, 129, 0.48)'
-              : 'rgba(244, 63, 94, 0.48)',
+              ? colorWithAlpha('--accent-emerald', 0.48)
+              : colorWithAlpha('--accent-crimson', 0.48),
         })),
       )
       volumeSeriesRef.current = volumeSeries
@@ -267,7 +283,7 @@ export function QuantLoomChart({
       .map((m) => ({
         time: m.time as Time,
         position: m.side === 'buy' ? 'belowBar' : 'aboveBar',
-        color: m.side === 'buy' ? '#06B6D4' : '#D97706',
+        color: themeColor(m.side === 'buy' ? '--accent-emerald' : '--accent-crimson'),
         shape: m.side === 'buy' ? 'arrowUp' : 'arrowDown',
         text: m.text ?? m.side.toUpperCase(),
       }))
@@ -316,8 +332,8 @@ export function QuantLoomChart({
         value: nextBar.volume,
         color:
           nextBar.close >= nextBar.open
-            ? 'rgba(16, 185, 129, 0.48)'
-            : 'rgba(244, 63, 94, 0.48)',
+            ? colorWithAlpha('--accent-emerald', 0.48)
+            : colorWithAlpha('--accent-crimson', 0.48),
       })
     }
   }, [latestTick, timeframe])
@@ -331,7 +347,7 @@ export function QuantLoomChart({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="font-display font-semibold text-[var(--ql-text)]">{symbol}</span>
-          <span className="font-mono font-semibold text-[#06B6D4]">
+          <span className="font-mono font-semibold text-[var(--accent-cyan)]">
             {displayPrice !== undefined ? displayPrice.toFixed(decimals) : '--'}
           </span>
 
@@ -348,7 +364,7 @@ export function QuantLoomChart({
                 onClick={() => onTimeframeChange(tf)}
                 className={`rounded px-1.5 py-0.5 transition ${
                   timeframe === tf
-                    ? 'bg-[#2563EB] text-white'
+                    ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                     : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                 }`}
               >
@@ -361,10 +377,10 @@ export function QuantLoomChart({
           <div className="hidden sm:flex items-center gap-1 font-mono text-[11px]">
             {(
               [
-                { key: 'sma', label: 'SMA', dot: '#D97706' },
-                { key: 'ema', label: 'EMA', dot: '#2563EB' },
-                { key: 'vwap', label: 'VWAP', dot: '#06B6D4' },
-                { key: 'volume', label: 'VOL', dot: '#10B981' },
+                { key: 'sma', label: 'SMA', dot: 'var(--accent-amber)' },
+                { key: 'ema', label: 'EMA', dot: 'var(--accent-blue)' },
+                { key: 'vwap', label: 'VWAP', dot: 'var(--accent-cyan)' },
+                { key: 'volume', label: 'VOL', dot: 'var(--accent-emerald)' },
               ] as const
             ).map((item) => {
               const active = overlays[item.key]
@@ -395,7 +411,7 @@ export function QuantLoomChart({
         {/* Provider Switcher + Badge */}
         <div className="flex items-center gap-2">
           {providerStatus?.badge && (
-            <span className="rounded border border-[#D97706]/50 bg-[#D97706]/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#D97706]">
+            <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
               {providerStatus.badge}
             </span>
           )}
@@ -403,7 +419,7 @@ export function QuantLoomChart({
             aria-label="Market data provider"
             value={provider}
             onChange={(e) => onProviderChange(e.target.value as MarketProviderName)}
-            className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[#2563EB]"
+            className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
           >
             {PROVIDERS.map((p) => (
               <option key={p.value} value={p.value}>

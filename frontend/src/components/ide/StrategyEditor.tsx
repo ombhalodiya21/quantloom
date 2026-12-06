@@ -13,32 +13,36 @@ interface StrategyEditorProps {
 }
 
 const registerQuantLoomTheme: BeforeMount = (monaco) => {
-  monaco.editor.defineTheme('quantloom-obsidian', {
-    base: 'vs-dark',
+  const color = (token: string) => getComputedStyle(document.documentElement).getPropertyValue(token).trim().replace(/^#/, '')
+  const alpha = (token: string, suffix: string) => `${color(token)}${suffix}`
+  const palette = (light: boolean) => ({
+    base: light ? 'vs' as const : 'vs-dark' as const,
     inherit: true,
     rules: [
-      { token: '', foreground: 'E2E8F0', background: '0D1117' },
-      { token: 'comment', foreground: '64748B', fontStyle: 'italic' },
-      { token: 'keyword', foreground: '06B6D4', fontStyle: 'bold' },
-      { token: 'string', foreground: 'D97706' },
-      { token: 'number', foreground: '38BDF8' },
-      { token: 'type.identifier', foreground: '93C5FD' },
-      { token: 'identifier', foreground: 'E2E8F0' },
+      { token: '', foreground: color('--text-primary'), background: color('--bg-canvas') },
+      { token: 'comment', foreground: color('--text-muted'), fontStyle: 'italic' },
+      { token: 'keyword', foreground: color('--accent-cyan'), fontStyle: 'bold' },
+      { token: 'string', foreground: color('--accent-amber') },
+      { token: 'number', foreground: color('--accent-blue') },
+      { token: 'type.identifier', foreground: color('--accent-blue') },
+      { token: 'identifier', foreground: color('--text-primary') },
     ],
     colors: {
-      'editor.background': '#0D1117',
-      'editor.foreground': '#E2E8F0',
-      'editor.selectionBackground': '#2563EB55',
-      'editor.inactiveSelectionBackground': '#2563EB33',
-      'editor.lineHighlightBackground': '#161B22',
-      'editorGutter.background': '#0D1117',
-      'editorLineNumber.foreground': '#475569',
-      'editorLineNumber.activeForeground': '#06B6D4',
-      'editorCursor.foreground': '#06B6D4',
-      'editorIndentGuide.background': '#30363D',
-      'editorIndentGuide.activeBackground': '#2563EB',
+      'editor.background': `#${color('--bg-canvas')}`,
+      'editor.foreground': `#${color('--text-primary')}`,
+      'editor.selectionBackground': `#${alpha('--accent-blue', '55')}`,
+      'editor.inactiveSelectionBackground': `#${alpha('--accent-blue', '33')}`,
+      'editor.lineHighlightBackground': `#${color('--bg-elevated')}`,
+      'editorGutter.background': `#${color('--bg-canvas')}`,
+      'editorLineNumber.foreground': `#${color('--text-muted')}`,
+      'editorLineNumber.activeForeground': `#${color('--accent-cyan')}`,
+      'editorCursor.foreground': `#${color('--accent-cyan')}`,
+      'editorIndentGuide.background': `#${color('--border-subtle')}`,
+      'editorIndentGuide.activeBackground': `#${color('--accent-blue')}`,
     },
   })
+  monaco.editor.defineTheme('quantloom-dark', palette(false))
+  monaco.editor.defineTheme('quantloom-light', palette(true))
 }
 
 export function StrategyEditor({
@@ -55,7 +59,7 @@ export function StrategyEditor({
     <div className="flex h-full min-h-0 flex-col bg-[var(--ql-bg)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
         <div className="flex items-center gap-2">
-          <Code2 className="h-3.5 w-3.5 text-[#06B6D4]" />
+          <Code2 className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
           <span className="font-mono text-[var(--ql-text)]">{activeTemplate.filename}</span>
           <span className="hidden font-mono text-[11px] text-[var(--ql-muted)] xl:inline">
             Python 3.11+ • AST Sandboxed
@@ -73,7 +77,7 @@ export function StrategyEditor({
                 onClick={() => onSelectTemplate(tpl.id)}
                 className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
                   active
-                    ? 'bg-[#2563EB] text-white'
+                    ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                     : 'border border-[var(--ql-border)] bg-[var(--ql-bg)] text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                 }`}
               >
@@ -89,7 +93,7 @@ export function StrategyEditor({
           height="100%"
           defaultLanguage="python"
           beforeMount={registerQuantLoomTheme}
-          theme={theme === 'dark' ? 'quantloom-obsidian' : 'light'}
+          theme={theme === 'dark' ? 'quantloom-dark' : 'quantloom-light'}
           value={code}
           onChange={(val) => onChangeCode(val ?? '')}
           options={{

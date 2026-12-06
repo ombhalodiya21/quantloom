@@ -2,12 +2,18 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { AlertOctagon, Github, KeyRound, Moon, RotateCcw, Search, Sun, Terminal } from 'lucide-react'
+import { AlertOctagon, Github, KeyRound, RotateCcw, Search } from 'lucide-react'
 import type { EnvironmentMode } from '@/lib/types'
-import { QuantLoomLogo } from './QuantLoomLogo'
-import { useTheme } from './ThemeProvider'
+import { QuantLoomLockup } from './brand/QuantLoomLockup'
+import { ThemeToggle } from './ui/ThemeToggle'
+
+type WorkspaceSection = 'lab' | 'projects' | 'backtests' | 'pipeline' | 'live' | 'data'
 
 interface TopNavProps {
+  activeWorkspaceSection?: WorkspaceSection
+  onWorkspaceSectionChange?: (section: WorkspaceSection) => void
+  showWorkspaceSections?: boolean
+  accountBalance?: string
   environment: EnvironmentMode
   onEnvironmentChange?: (env: EnvironmentMode) => void
   killSwitchEngaged?: boolean
@@ -19,12 +25,25 @@ interface TopNavProps {
 }
 
 const ENVIRONMENTS: { id: EnvironmentMode; label: string; dotClass: string }[] = [
-  { id: 'backtest', label: 'Backtest', dotClass: 'bg-[#2563EB]' },
-  { id: 'paper', label: 'Paper', dotClass: 'bg-[#06B6D4]' },
-  { id: 'live', label: 'Live', dotClass: 'bg-[#D97706]' },
+  { id: 'backtest', label: 'Backtest', dotClass: 'bg-[var(--accent-blue)]' },
+  { id: 'paper', label: 'Paper', dotClass: 'bg-[var(--accent-cyan)]' },
+  { id: 'live', label: 'Live', dotClass: 'bg-[var(--accent-amber)]' },
+]
+
+const WORKSPACE_SECTIONS: { id: WorkspaceSection; label: string }[] = [
+  { id: 'lab', label: 'Lab' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'backtests', label: 'Backtests' },
+  { id: 'pipeline', label: 'Pipeline' },
+  { id: 'live', label: 'Live' },
+  { id: 'data', label: 'Data' },
 ]
 
 export function TopNav({
+  activeWorkspaceSection = 'lab',
+  onWorkspaceSectionChange,
+  showWorkspaceSections = true,
+  accountBalance,
   environment,
   onEnvironmentChange,
   killSwitchEngaged = false,
@@ -35,64 +54,50 @@ export function TopNav({
   onOpenCommandPalette,
 }: TopNavProps) {
   const pathname = usePathname()
-  const { theme, toggleTheme } = useTheme()
-
   return (
-    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-4 py-2.5">
+    <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
       <div className="flex items-center gap-5">
         <Link href="/" className="focus:outline-none">
-          <QuantLoomLogo variant="lockup" size={30} />
+          <QuantLoomLockup size={28} badge="PRO" />
         </Link>
 
+        {showWorkspaceSections && <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Workspace sections">
+          {WORKSPACE_SECTIONS.map((section) => (
+            <button key={section.id} type="button" aria-pressed={activeWorkspaceSection === section.id} onClick={() => onWorkspaceSectionChange?.(section.id)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition ${activeWorkspaceSection === section.id ? 'bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)] text-[var(--accent-blue)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'}`}>
+              {section.label}
+            </button>
+          ))}
+        </nav>}
+
         <nav className="flex items-center gap-1" aria-label="Primary sections">
-          <Link
-            href="/"
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-              pathname === '/'
-                ? 'bg-[#2563EB]/15 text-[#2563EB] ring-1 ring-[#2563EB]/40'
-                : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
-            }`}
-          >
-            <Terminal className="h-3.5 w-3.5" />
-            <span>IDE Workspace</span>
-          </Link>
           <Link
             href="/settings/brokers"
             className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
               pathname.startsWith('/settings/brokers')
-                ? 'bg-[#2563EB]/15 text-[#2563EB] ring-1 ring-[#2563EB]/40'
+                ? 'bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] text-[var(--accent-blue)] ring-1 ring-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]'
                 : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            <span>Brokers (BYOK)</span>
+            <span>Brokers</span>
           </Link>
         </nav>
       </div>
 
+      {onOpenCommandPalette && <button type="button" onClick={onOpenCommandPalette} className="hidden min-w-[150px] max-w-[210px] flex-1 items-center justify-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-muted)] transition hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)] 2xl:inline-flex"><Search className="h-3 w-3" /><span>Command</span><kbd className="rounded border border-[var(--ql-border)] px-1 text-[10px]">Ctrl K</kbd></button>}
+
       <div className="flex flex-wrap items-center gap-2.5">
+        {accountBalance && <span title="Paper account equity" className="hidden items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[10px] sm:inline-flex"><span className="text-[var(--text-muted)]">SIM EQUITY</span><strong data-financial className="tabular-nums text-[var(--text-primary)]">{accountBalance}</strong></span>}
         <a
           href="https://github.com/ombhalodiya21/quantloom"
           target="_blank"
           rel="noreferrer"
           aria-label="QuantLoom on GitHub (opens in a new tab)"
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 text-xs text-[var(--ql-muted)] transition hover:border-[#2563EB] hover:text-[var(--ql-text)]"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 text-xs text-[var(--ql-muted)] transition hover:border-[var(--accent-blue)] hover:text-[var(--ql-text)]"
         >
           <Github className="h-4 w-4" aria-hidden="true" />
           <span className="hidden lg:inline">GitHub</span>
         </a>
-        {onOpenCommandPalette && (
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="hidden md:inline-flex items-center gap-2 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 font-mono text-[11px] text-[var(--ql-muted)] transition hover:border-[#2563EB] hover:text-[var(--ql-text)]"
-          >
-            <Search className="h-3 w-3" />
-            <span>Command</span>
-            <kbd className="rounded border border-[var(--ql-border)] px-1 text-[10px]">⌘K</kbd>
-          </button>
-        )}
-
         {/* Environment Switcher */}
         <div
           role="group"
@@ -108,7 +113,7 @@ export function TopNav({
                 onClick={() => onEnvironmentChange?.(item.id)}
                 className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
                   active
-                    ? 'bg-[var(--ql-surface)] text-[var(--ql-text)] ring-1 ring-[#2563EB]/50'
+                    ? 'bg-[var(--ql-surface)] text-[var(--ql-text)] ring-1 ring-[color-mix(in_srgb,var(--accent-blue)_50%,transparent)]'
                     : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                 }`}
               >
@@ -127,9 +132,9 @@ export function TopNav({
           <span
             className={`h-2 w-2 rounded-full ${
               wsStatus === 'connected' || engineOnline === true
-                ? 'bg-[#06B6D4]'
+                ? 'bg-[var(--accent-cyan)]'
                 : wsStatus === 'reconnecting' || engineOnline === false
-                  ? 'bg-[#D97706] animate-pulse'
+                  ? 'bg-[var(--accent-amber)] animate-pulse'
                   : 'bg-[var(--ql-muted)] animate-pulse'
             }`}
           />
@@ -154,8 +159,8 @@ export function TopNav({
             onClick={onKillSwitchToggle}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
               killSwitchEngaged
-                ? 'border border-[#06B6D4]/50 bg-[#06B6D4]/15 text-[#06B6D4] hover:bg-[#06B6D4]/25'
-                : 'border border-[#D97706]/60 bg-[#D97706] text-[#0D1117] hover:brightness-110'
+                ? 'border border-[color-mix(in_srgb,var(--accent-cyan)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)] hover:bg-[color-mix(in_srgb,var(--accent-cyan)_25%,transparent)]'
+                : 'border border-[color-mix(in_srgb,var(--accent-amber)_60%,transparent)] bg-[var(--accent-amber)] text-[var(--bg-canvas)] hover:brightness-110'
             }`}
           >
             {killSwitchEngaged ? (
@@ -172,19 +177,7 @@ export function TopNav({
           </button>
         )}
 
-        {/* Light / Dark Theme Toggle */}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="inline-flex items-center justify-center rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] p-1.5 text-[var(--ql-text)] transition hover:border-[#2563EB]"
-        >
-          {theme === 'dark' ? (
-            <Sun className="h-4 w-4 text-[#D97706]" />
-          ) : (
-            <Moon className="h-4 w-4 text-[#2563EB]" />
-          )}
-        </button>
+        <ThemeToggle compact />
       </div>
     </header>
   )

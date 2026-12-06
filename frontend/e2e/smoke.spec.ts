@@ -17,16 +17,16 @@ test.describe('QuantLoom Critical E2E Smoke Suite', () => {
     })
 
     await page.goto('/')
-    await expect(page.getByText('IDE Workspace')).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'Lab' })).toBeVisible()
 
-    // 1. Verify Dark (#0D1117) then Light (#E2E8F0) rendering with zero console/hydration errors
+    // 1. Verify Obsidian Dark then Sunlit Light rendering with zero console/hydration errors
     const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(darkBg).toBe('rgb(13, 17, 23)')
+    expect(darkBg).toBe('rgb(9, 11, 14)')
 
     const lightToggle = page.getByRole('button', { name: 'Switch to light mode' })
     await lightToggle.click()
     const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(lightBg).toBe('rgb(226, 232, 240)')
+    expect(lightBg).toBe('rgb(247, 248, 250)')
 
     // Restore dark theme
     await page.getByRole('button', { name: 'Switch to dark mode' }).click()

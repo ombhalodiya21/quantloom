@@ -110,7 +110,7 @@ export function QuickTradeTicket({
       {/* Broker Mode & Virtual Balance Header */}
       <div className="space-y-2 border-b border-[var(--ql-border)] pb-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#06B6D4]">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-cyan)]">
             Paper Execution Console
           </span>
           <div className="flex items-center gap-1">
@@ -146,7 +146,7 @@ export function QuickTradeTicket({
             id="paper-broker-mode"
             value={brokerMode}
             onChange={(e) => onSwitchBrokerMode(e.target.value as PaperBrokerMode)}
-            className="w-full rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#06B6D4]"
+            className="w-full rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-cyan)]"
           >
             <option value="quantloom_local">QuantLoom Local Paper Ledger</option>
             <option value="binance_testnet">Binance Spot Testnet</option>
@@ -175,7 +175,7 @@ export function QuickTradeTicket({
             <div className="text-[10px] uppercase text-[var(--ql-muted)]">Unrealized PnL</div>
             <div
               className={`text-xs font-semibold ${
-                liveUnrealized >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                liveUnrealized >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
               }`}
             >
               {liveUnrealized >= 0 ? '+' : ''}
@@ -187,7 +187,7 @@ export function QuickTradeTicket({
             <div className="text-[10px] uppercase text-[var(--ql-muted)]">Realized PnL</div>
             <div
               className={`text-xs font-semibold ${
-                (account?.realized_pnl ?? 0) >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                (account?.realized_pnl ?? 0) >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
               }`}
             >
               {(account?.realized_pnl ?? 0) >= 0 ? '+' : ''}
@@ -204,7 +204,7 @@ export function QuickTradeTicket({
           <span className="font-semibold text-[var(--ql-text)]">Quick-Trade Ticket • {symbol}</span>
           {latestTick && (
             <span className="text-[var(--ql-muted)]">
-              Mark <strong className="text-[#06B6D4]">{latestTick.price.toFixed(2)}</strong>
+              Mark <strong className="text-[var(--accent-cyan)]">{latestTick.price.toFixed(2)}</strong>
             </span>
           )}
         </div>
@@ -215,7 +215,7 @@ export function QuickTradeTicket({
             onClick={() => setSide('BUY')}
             className={`rounded py-1 font-semibold transition ${
               side === 'BUY'
-                ? 'bg-[#06B6D4] text-[#0D1117]'
+                ? 'bg-[var(--accent-cyan)] text-[var(--bg-canvas)]'
                 : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
             }`}
           >
@@ -226,7 +226,7 @@ export function QuickTradeTicket({
             onClick={() => setSide('SELL')}
             className={`rounded py-1 font-semibold transition ${
               side === 'SELL'
-                ? 'bg-[#D97706] text-[#0D1117]'
+                ? 'bg-[var(--accent-amber)] text-[var(--bg-canvas)]'
                 : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
             }`}
           >
@@ -370,8 +370,8 @@ export function QuickTradeTicket({
           disabled={disabled || orderBusy}
           className={`w-full rounded py-1.5 font-mono text-xs font-semibold transition disabled:opacity-50 ${
             side === 'BUY'
-              ? 'bg-[#06B6D4] text-[#0D1117] hover:brightness-110'
-              : 'bg-[#D97706] text-[#0D1117] hover:brightness-110'
+              ? 'bg-[var(--accent-cyan)] text-[var(--bg-canvas)] hover:brightness-110'
+              : 'bg-[var(--accent-amber)] text-[var(--bg-canvas)] hover:brightness-110'
           }`}
         >
           {orderBusy ? 'Submitting...' : `Submit ${side} ${orderType}`}
@@ -381,8 +381,8 @@ export function QuickTradeTicket({
           <div
             className={`rounded border px-2 py-1 font-mono text-[11px] ${
               feedback.kind === 'ok'
-                ? 'border-[#06B6D4]/40 bg-[#06B6D4]/10 text-[#06B6D4]'
-                : 'border-[#D97706]/50 bg-[#D97706]/10 text-[#D97706]'
+                ? 'border-[color-mix(in_srgb,var(--accent-cyan)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_10%,transparent)] text-[var(--accent-cyan)]'
+                : 'border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] text-[var(--accent-amber)]'
             }`}
           >
             {feedback.text}
@@ -398,9 +398,9 @@ export function QuickTradeTicket({
             <span
               className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                 activeStrategyRun.status === 'RUNNING'
-                  ? 'bg-[#06B6D4]/15 text-[#06B6D4]'
+                  ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
                   : activeStrategyRun.status === 'PAUSED'
-                    ? 'bg-[#D97706]/15 text-[#D97706]'
+                    ? 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
                     : 'bg-[var(--ql-bg)] text-[var(--ql-muted)]'
               }`}
             >
@@ -413,7 +413,7 @@ export function QuickTradeTicket({
           type="button"
           disabled={disabled || strategyBusy}
           onClick={onDeployStrategy}
-          className="flex w-full items-center justify-center gap-1.5 rounded bg-[#2563EB] py-1.5 font-mono text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-1.5 rounded bg-[var(--accent-blue)] py-1.5 font-mono text-xs font-semibold text-[var(--text-on-accent)] transition hover:bg-[var(--accent-blue)] disabled:opacity-50"
         >
           <Rocket className="h-3.5 w-3.5" />
           <span>{strategyBusy ? 'Deploying...' : 'Deploy IDE Script to Paper Live'}</span>
@@ -425,7 +425,7 @@ export function QuickTradeTicket({
               <button
                 type="button"
                 onClick={() => onPauseStrategy(activeStrategyRun.run_id)}
-                className="inline-flex items-center justify-center gap-1 rounded border border-[#D97706]/50 bg-[#D97706]/10 py-1 text-[#D97706] hover:bg-[#D97706]/20"
+                className="inline-flex items-center justify-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] py-1 text-[var(--accent-amber)] hover:bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)]"
               >
                 <Pause className="h-3 w-3" />
                 <span>Pause</span>
@@ -434,7 +434,7 @@ export function QuickTradeTicket({
               <button
                 type="button"
                 onClick={() => onResumeStrategy(activeStrategyRun.run_id)}
-                className="inline-flex items-center justify-center gap-1 rounded border border-[#06B6D4]/50 bg-[#06B6D4]/10 py-1 text-[#06B6D4] hover:bg-[#06B6D4]/20"
+                className="inline-flex items-center justify-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent-cyan)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_10%,transparent)] py-1 text-[var(--accent-cyan)] hover:bg-[color-mix(in_srgb,var(--accent-cyan)_20%,transparent)]"
               >
                 <Play className="h-3 w-3" />
                 <span>Resume</span>

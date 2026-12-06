@@ -77,6 +77,7 @@ import {
 import { QuickTradeTicket } from './paper/QuickTradeTicket'
 import { StepUpConfirmModal } from './StepUpConfirmModal'
 import { TelemetryStatusBar } from './TelemetryStatusBar'
+import { QuickDock } from './ui/QuickDock'
 import { useTheme } from './ThemeProvider'
 import { TopNav } from './TopNav'
 import { ALL_WATCHLIST_SYMBOLS, WatchlistSidebar } from './WatchlistSidebar'
@@ -1116,6 +1117,27 @@ export function IdeWorkspace() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--ql-bg)] text-[var(--ql-text)]">
       <TopNav
+        accountBalance={
+          paperAccount
+            ? new Intl.NumberFormat(paperAccount.currency === 'INR' ? 'en-IN' : 'en-US', {
+                style: 'currency',
+                currency: paperAccount.currency,
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              }).format(paperAccount.equity)
+            : undefined
+        }
+        activeWorkspaceSection={
+          environment === 'live' ? 'live' : splitMode === 'chart' ? 'data' : splitMode === 'tearsheet' ? 'backtests' : splitMode === 'ai' ? 'pipeline' : splitMode === 'code' ? 'projects' : 'lab'
+        }
+        onWorkspaceSectionChange={(section) => {
+          if (section === 'lab') setSplitMode('split')
+          else if (section === 'projects') setSplitMode('code')
+          else if (section === 'backtests') { setBottomTab('tearsheet'); setSplitMode('tearsheet') }
+          else if (section === 'pipeline') setSplitMode('ai')
+          else if (section === 'live') handleEnvironmentSwitch('live')
+          else setSplitMode('chart')
+        }}
         environment={environment}
         onEnvironmentChange={handleEnvironmentSwitch}
         killSwitchEngaged={killSwitchEngaged}
@@ -1137,6 +1159,8 @@ export function IdeWorkspace() {
           ticks={ticks}
           flashMap={flashMap}
           providers={providers}
+          provider={provider}
+          onProviderChange={setProvider}
         />
 
         <div ref={workspaceMainRef} className="flex min-w-0 flex-1 flex-col">
@@ -1158,7 +1182,7 @@ export function IdeWorkspace() {
                   onClick={() => setSplitMode(id)}
                   className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
                     splitMode === id
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                       : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                   }`}
                 >
@@ -1170,22 +1194,22 @@ export function IdeWorkspace() {
 
             <div className="flex items-center gap-2">
               {killSwitchEngaged && (
-                <span className="rounded border border-[#D97706]/50 bg-[#D97706]/15 px-2 py-1 font-mono text-[11px] font-semibold text-[#D97706]">
+                <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">
                   HALTED
                 </span>
               )}
               {backtestResult && (
                 <span className="hidden font-mono text-[11px] text-[var(--ql-muted)] md:inline">
                   Sharpe{' '}
-                  <strong className="text-[#06B6D4]">
+                  <strong className="text-[var(--accent-cyan)]">
                     {backtestResult.metrics.sharpe_ratio.toFixed(2)}
                   </strong>{' '}
                   • Return{' '}
                   <strong
                     className={
                       backtestResult.metrics.total_return_pct >= 0
-                        ? 'text-[#06B6D4]'
-                        : 'text-[#D97706]'
+                        ? 'text-[var(--accent-cyan)]'
+                        : 'text-[var(--accent-amber)]'
                     }
                   >
                     {backtestResult.metrics.total_return_pct >= 0 ? '+' : ''}
@@ -1220,9 +1244,9 @@ export function IdeWorkspace() {
           />
 
           {environment === 'live' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D97706]/35 bg-[#D97706]/10 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--accent-amber)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-[#D97706]/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#D97706]">
+                <span className="rounded bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">
                   LIVE STEP-UP GUARD
                 </span>
                 <select
@@ -1247,7 +1271,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Arm Live Strategy',
                     })
                   }
-                  className="rounded border border-[#2563EB]/60 bg-[#2563EB]/15 px-2.5 py-1 font-medium text-[var(--ql-text)] hover:bg-[#2563EB]/25 disabled:opacity-50"
+                  className="rounded border border-[color-mix(in_srgb,var(--accent-blue)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] px-2.5 py-1 font-medium text-[var(--ql-text)] hover:bg-[color-mix(in_srgb,var(--accent-blue)_25%,transparent)] disabled:opacity-50"
                 >
                   Start Live Strategy
                 </button>
@@ -1262,7 +1286,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Place Live Order',
                     })
                   }
-                  className="rounded border border-[#06B6D4]/60 bg-[#06B6D4]/15 px-2.5 py-1 font-medium text-[#06B6D4] hover:bg-[#06B6D4]/25 disabled:opacity-50"
+                  className="rounded border border-[color-mix(in_srgb,var(--accent-cyan)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] px-2.5 py-1 font-medium text-[var(--accent-cyan)] hover:bg-[color-mix(in_srgb,var(--accent-cyan)_25%,transparent)] disabled:opacity-50"
                 >
                   Place Live Order
                 </button>
@@ -1277,7 +1301,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Flatten All & Halt',
                     })
                   }
-                  className="rounded border border-[#D97706] bg-[#D97706] px-2.5 py-1 font-semibold text-[#0D1117] hover:brightness-110"
+                  className="rounded border border-[var(--accent-amber)] bg-[var(--accent-amber)] px-2.5 py-1 font-semibold text-[var(--bg-canvas)] hover:brightness-110"
                 >
                   Flatten All Positions
                 </button>
@@ -1364,7 +1388,7 @@ export function IdeWorkspace() {
                       aria-label="Resize chart and editor panes"
                       onMouseDown={startVerticalResize}
                       title="Drag to resize Chart & Monaco Editor"
-                      className="hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[var(--ql-border)]/70 transition hover:bg-[#2563EB] lg:flex"
+                      className="hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[var(--ql-border)]/70 transition hover:bg-[var(--accent-blue)] lg:flex"
                     >
                       <span className="h-8 w-0.5 rounded-full bg-[var(--ql-muted)]/60" />
                     </div>
@@ -1420,7 +1444,7 @@ export function IdeWorkspace() {
             aria-label="Resize bottom dock height"
             onMouseDown={startDockResize}
             title="Drag to resize bottom workspace dock"
-            className="flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-t border-[var(--ql-border)] bg-[var(--ql-surface)] transition hover:bg-[#2563EB]/40"
+            className="flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-t border-[var(--ql-border)] bg-[var(--ql-surface)] transition hover:bg-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]"
           >
             <span className="h-0.5 w-10 rounded-full bg-[var(--ql-border)]" />
           </div>
@@ -1464,7 +1488,7 @@ export function IdeWorkspace() {
                     onClick={() => setBottomTab(id)}
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
                       bottomTab === id
-                        ? 'bg-[var(--ql-bg)] text-[#06B6D4] ring-1 ring-[var(--ql-border)]'
+                        ? 'bg-[var(--ql-bg)] text-[var(--accent-cyan)] ring-1 ring-[var(--ql-border)]'
                         : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                     }`}
                   >
@@ -1503,7 +1527,7 @@ export function IdeWorkspace() {
                     <button
                       type="button"
                       onClick={handleRunBacktest}
-                      className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)] transition hover:border-[#06B6D4]/50"
+                      className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)] transition hover:border-[color-mix(in_srgb,var(--accent-cyan)_50%,transparent)]"
                     >
                       Run Backtest to Generate Logs
                     </button>
@@ -1518,10 +1542,10 @@ export function IdeWorkspace() {
                         <span
                           className={
                             entry.level === 'WARN'
-                              ? 'font-semibold text-[#D97706]'
+                              ? 'font-semibold text-[var(--accent-amber)]'
                               : entry.level === 'SIGNAL'
-                                ? 'font-semibold text-[#06B6D4]'
-                                : 'text-[#2563EB]'
+                                ? 'font-semibold text-[var(--accent-cyan)]'
+                                : 'text-[var(--accent-blue)]'
                           }
                         >
                           [{entry.level}]
@@ -1537,7 +1561,7 @@ export function IdeWorkspace() {
                   {orderBook ? (
                     <div className="grid gap-4 md:grid-cols-2">
                       <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[#06B6D4]">
+                        <div className="mb-1 flex justify-between text-[11px] text-[var(--accent-cyan)]">
                           <span>BID SIZE</span>
                           <span>BID PRICE</span>
                         </div>
@@ -1545,10 +1569,10 @@ export function IdeWorkspace() {
                           {orderBook.bids.map((lvl) => (
                             <div
                               key={`bid-${lvl.price}`}
-                              className="flex justify-between rounded bg-[#06B6D4]/10 px-2 py-0.5"
+                              className="flex justify-between rounded bg-[color-mix(in_srgb,var(--accent-cyan)_10%,transparent)] px-2 py-0.5"
                             >
                               <span>{lvl.size.toFixed(2)}</span>
-                              <span className="font-semibold text-[#06B6D4]">
+                              <span className="font-semibold text-[var(--accent-cyan)]">
                                 {lvl.price.toFixed(2)}
                               </span>
                             </div>
@@ -1556,7 +1580,7 @@ export function IdeWorkspace() {
                         </div>
                       </div>
                       <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[#D97706]">
+                        <div className="mb-1 flex justify-between text-[11px] text-[var(--accent-amber)]">
                           <span>ASK PRICE</span>
                           <span>ASK SIZE</span>
                         </div>
@@ -1564,9 +1588,9 @@ export function IdeWorkspace() {
                           {orderBook.asks.map((lvl) => (
                             <div
                               key={`ask-${lvl.price}`}
-                              className="flex justify-between rounded bg-[#D97706]/10 px-2 py-0.5"
+                              className="flex justify-between rounded bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] px-2 py-0.5"
                             >
-                              <span className="font-semibold text-[#D97706]">
+                              <span className="font-semibold text-[var(--accent-amber)]">
                                 {lvl.price.toFixed(2)}
                               </span>
                               <span>{lvl.size.toFixed(2)}</span>
@@ -1628,13 +1652,13 @@ export function IdeWorkspace() {
                       {positions.map((pos) => (
                         <tr key={pos.symbol}>
                           <td className="py-1.5 font-semibold">{pos.symbol}</td>
-                          <td className="py-1.5 text-[#06B6D4]">{pos.side}</td>
+                          <td className="py-1.5 text-[var(--accent-cyan)]">{pos.side}</td>
                           <td className="py-1.5 text-right">{pos.quantity}</td>
                           <td className="py-1.5 text-right">{pos.avg_entry.toFixed(2)}</td>
                           <td className="py-1.5 text-right">{pos.mark_price.toFixed(2)}</td>
                           <td
                             className={`py-1.5 text-right font-semibold ${
-                              pos.unrealized_pnl >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                              pos.unrealized_pnl >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                             }`}
                           >
                             {pos.unrealized_pnl >= 0 ? '+' : ''}
@@ -1650,7 +1674,25 @@ export function IdeWorkspace() {
         </div>
       </div>
 
+      <QuickDock
+        active={environment === 'live' ? 'live' : splitMode === 'chart' ? 'chart' : splitMode === 'tearsheet' ? 'backtests' : splitMode === 'code' ? 'notebook' : 'lab'}
+        onSelect={(action) => {
+          if (action === 'lab') setSplitMode('split')
+          else if (action === 'chart') setSplitMode('chart')
+          else if (action === 'backtests') setSplitMode('tearsheet')
+          else if (action === 'live') handleEnvironmentSwitch('live')
+          else if (action === 'notebook') setSplitMode('code')
+          else if (action === 'docs') window.open('https://github.com/ombhalodiya21/quantloom#readme', '_blank', 'noopener,noreferrer')
+          else setCommandPaletteOpen(true)
+        }}
+      />
+
       <TelemetryStatusBar
+        indexTicks={[
+          { label: 'NIFTY', price: ticks['^NSEI']?.price ?? null, changePct: ticks['^NSEI']?.change_pct ?? null },
+          { label: 'SPX', price: ticks.SPY?.price ?? null, changePct: ticks.SPY?.change_pct ?? null },
+          { label: 'BTC', price: ticks.BTCUSDT?.price ?? null, changePct: ticks.BTCUSDT?.change_pct ?? null },
+        ]}
         wsStatus={wsStatus}
         wsLatencyMs={wsLatencyMs}
         providerStatus={providerStatus}

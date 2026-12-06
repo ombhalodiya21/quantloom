@@ -121,7 +121,7 @@ export function AiStrategistPanel({
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] pb-3">
         <div className="flex items-center gap-2">
-          <BrainCircuit className="h-5 w-5 text-[#2563EB]" />
+          <BrainCircuit className="h-5 w-5 text-[var(--accent-blue)]" />
           <div>
             <h2 className="text-sm font-semibold text-[var(--ql-text)]">
               QuantLoom AI Strategist &amp; 4-Gate Anti-Overfitting Validator
@@ -266,7 +266,7 @@ export function AiStrategistPanel({
               type="button"
               disabled={running}
               onClick={() => runPipeline(false)}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[var(--accent-blue)] px-3 py-2 text-xs font-semibold text-[var(--text-on-accent)] transition hover:bg-[var(--accent-blue)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>{running ? 'Validating 4 Gates...' : 'Generate & Validate Strategy'}</span>
@@ -298,14 +298,14 @@ export function AiStrategistPanel({
 
       {/* Live Gate Progress Bar */}
       {running && progress && (
-        <div className="mb-4 rounded-lg border border-[#2563EB]/40 bg-[#2563EB]/10 p-3">
+        <div className="mb-4 rounded-lg border border-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_10%,transparent)] p-3">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-semibold text-[var(--ql-text)]">{progress.detail}</span>
-            <span className="font-mono text-[#06B6D4]">{progress.pct}%</span>
+            <span className="font-mono text-[var(--accent-cyan)]">{progress.pct}%</span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--ql-bg)]">
             <div
-              className="h-full bg-[#2563EB] transition-all duration-300"
+              className="h-full bg-[var(--accent-blue)] transition-all duration-300"
               style={{ width: `${Math.max(5, Math.min(100, progress.pct))}%` }}
             />
           </div>
@@ -313,7 +313,7 @@ export function AiStrategistPanel({
       )}
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-[#D97706]/50 bg-[#D97706]/10 p-3 text-xs text-[var(--ql-warn-text)]">
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] p-3 text-xs text-[var(--ql-warn-text)]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <p className="font-semibold">Validation Error</p>
@@ -328,17 +328,17 @@ export function AiStrategistPanel({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] p-3">
             <div className="flex items-center gap-2.5">
               {report.verdict === 'PAPER-READY' ? (
-                <CheckCircle2 className="h-5 w-5 text-[#06B6D4]" />
+                <CheckCircle2 className="h-5 w-5 text-[var(--accent-cyan)]" />
               ) : (
-                <ShieldAlert className="h-5 w-5 text-[#D97706]" />
+                <ShieldAlert className="h-5 w-5 text-[var(--accent-amber)]" />
               )}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`rounded px-2 py-0.5 font-mono text-xs font-bold ${
                       report.verdict === 'PAPER-READY'
-                        ? 'bg-[#06B6D4]/20 text-[var(--ql-accent-text)]'
-                        : 'bg-[#D97706]/20 text-[var(--ql-warn-text)]'
+                        ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_20%,transparent)] text-[var(--ql-accent-text)]'
+                        : 'bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)] text-[var(--ql-warn-text)]'
                     }`}
                   >
                     {report.verdict}
@@ -357,7 +357,7 @@ export function AiStrategistPanel({
               <button
                 type="button"
                 onClick={() => onLoadIntoIde(report.code)}
-                className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--ql-text)] hover:border-[#2563EB]"
+                className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--ql-text)] hover:border-[var(--accent-blue)]"
               >
                 <Code2 className="h-3.5 w-3.5" />
                 <span>Load Code into IDE</span>
@@ -366,7 +366,7 @@ export function AiStrategistPanel({
                 type="button"
                 disabled={killSwitchEngaged}
                 onClick={() => onRunFullBacktest(report.code)}
-                className="inline-flex items-center gap-1 rounded bg-[#2563EB] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-blue)] disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" />
                 <span>Run Full Backtest</span>
@@ -376,7 +376,7 @@ export function AiStrategistPanel({
                 disabled={killSwitchEngaged}
                 onClick={() => onDeployPaper(report.code)}
                 title="Deploys strictly to Paper Trading Sandbox (never auto-deploys Live funds)"
-                className="inline-flex items-center gap-1 rounded border border-[#06B6D4]/60 bg-[#06B6D4]/15 px-2.5 py-1.5 text-xs font-semibold text-[var(--ql-accent-text)] hover:bg-[#06B6D4]/25 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent-cyan)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ql-accent-text)] hover:bg-[color-mix(in_srgb,var(--accent-cyan)_25%,transparent)] disabled:opacity-50"
               >
                 <Rocket className="h-3.5 w-3.5" />
                 <span>Deploy to Paper Trading</span>
@@ -428,9 +428,9 @@ export function AiStrategistPanel({
                 >
                   <div className="flex items-start gap-2">
                     {gate.status === 'PASS' ? (
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#06B6D4]" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />
                     ) : (
-                      <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+                      <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" />
                     )}
                     <div>
                       <div className="font-medium text-[var(--ql-text)]">{gate.label}</div>
@@ -454,7 +454,7 @@ export function AiStrategistPanel({
             </div>
 
             {report.suggestions.length > 0 && (
-              <div className="mt-3 rounded border border-[#D97706]/40 bg-[#D97706]/10 p-2.5 text-xs">
+              <div className="mt-3 rounded border border-[color-mix(in_srgb,var(--accent-amber)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] p-2.5 text-xs">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-[var(--ql-warn-text)]">
                     Diagnostic Notes &amp; Parameter Tuning
@@ -463,7 +463,7 @@ export function AiStrategistPanel({
                     type="button"
                     disabled={running}
                     onClick={() => runPipeline(true)}
-                    className="rounded border border-[#D97706]/60 bg-[var(--ql-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ql-warn-text)] hover:bg-[#D97706]/20"
+                    className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_60%,transparent)] bg-[var(--ql-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ql-warn-text)] hover:bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)]"
                   >
                     Re-Run with Relaxed Entry Thresholds
                   </button>

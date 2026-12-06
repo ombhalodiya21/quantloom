@@ -37,7 +37,7 @@ export class PanelErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-2 bg-[var(--ql-surface)] p-4 text-center font-mono text-xs">
-          <AlertTriangle className="h-5 w-5 text-[#D97706]" />
+          <AlertTriangle className="h-5 w-5 text-[var(--accent-amber)]" />
           <div className="font-semibold text-[var(--ql-text)]">
             {this.props.panelName} encountered a rendering error
           </div>
@@ -45,7 +45,7 @@ export class PanelErrorBoundary extends React.Component<
           <button
             type="button"
             onClick={this.handleReset}
-            className="mt-1 inline-flex items-center gap-1.5 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-1 text-[11px] font-medium text-[var(--ql-text)] hover:border-[#2563EB]"
+            className="mt-1 inline-flex items-center gap-1.5 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-1 text-[11px] font-medium text-[var(--ql-text)] hover:border-[var(--accent-blue)]"
           >
             <RotateCcw className="h-3 w-3" />
             <span>Reload Panel</span>

@@ -274,7 +274,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-20 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--bg-overlay)] px-4 pt-20 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -334,29 +334,29 @@ export function CommandPalette({
                   onClick={item.onSelect}
                   className={`flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs transition ${
                     selected
-                      ? 'bg-[#2563EB]/20 text-[var(--ql-text)] ring-1 ring-[#2563EB]/40'
+                      ? 'bg-[color-mix(in_srgb,var(--accent-blue)_20%,transparent)] text-[var(--ql-text)] ring-1 ring-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]'
                       : 'text-[var(--ql-text)] hover:bg-[var(--ql-bg)]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
                     {item.category === 'Risk' ? (
-                      <AlertOctagon className="h-3.5 w-3.5 text-[#D97706]" />
+                      <AlertOctagon className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
                     ) : item.id === 'act-open-ai' ? (
-                      <BrainCircuit className="h-3.5 w-3.5 text-[#06B6D4]" />
+                      <BrainCircuit className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
                     ) : item.id === 'act-run-backtest' ? (
-                      <Play className="h-3.5 w-3.5 text-[#2563EB]" />
+                      <Play className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
                     ) : item.category === 'Environment' ? (
-                      <Layers className="h-3.5 w-3.5 text-[#06B6D4]" />
+                      <Layers className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
                     ) : item.id === 'act-brokers' ? (
                       <KeyRound className="h-3.5 w-3.5 text-[var(--ql-muted)]" />
                     ) : item.id === 'act-theme' ? (
                       theme === 'dark' ? (
-                        <Sun className="h-3.5 w-3.5 text-[#D97706]" />
+                        <Sun className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
                       ) : (
-                        <Moon className="h-3.5 w-3.5 text-[#2563EB]" />
+                        <Moon className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
                       )
                     ) : (
-                      <TrendingUp className="h-3.5 w-3.5 text-[#06B6D4]" />
+                      <TrendingUp className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
                     )}
                     <span className="font-mono text-xs">{item.label}</span>
                   </div>

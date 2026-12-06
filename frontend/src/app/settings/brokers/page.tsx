@@ -287,12 +287,12 @@ export default function BrokerSettingsPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ql-bg)] text-[var(--ql-text)]">
-      <TopNav environment={environment} onEnvironmentChange={setEnvironment} />
+      <TopNav environment={environment} onEnvironmentChange={setEnvironment} showWorkspaceSections={false} />
 
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--ql-border)] pb-5">
           <div>
-            <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[#06B6D4]">
+            <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[var(--accent-cyan)]">
               <KeyRound className="h-3.5 w-3.5" />
               <span>MultiFernet BYOK Credential Vault</span>
             </div>
@@ -306,8 +306,8 @@ export default function BrokerSettingsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-md border border-[#2563EB]/40 bg-[#2563EB]/10 px-3 py-2 text-xs text-[var(--ql-text)]">
-              <ShieldCheck className="h-4 w-4 text-[#06B6D4]" />
+            <div className="inline-flex items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_10%,transparent)] px-3 py-2 text-xs text-[var(--ql-text)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--accent-cyan)]" />
               <span>
                 {dbDialect.toUpperCase()} • {vaultKeyCount} Key{vaultKeyCount === 1 ? '' : 's'}
               </span>
@@ -315,9 +315,9 @@ export default function BrokerSettingsPage() {
             <button
               type="button"
               onClick={handleOpenVaultExport}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-2 text-xs font-medium text-[var(--ql-text)] transition hover:border-[#06B6D4]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-2 text-xs font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-cyan)]"
             >
-              <Download className="h-3.5 w-3.5 text-[#06B6D4]" />
+              <Download className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
               <span>Export Encrypted Vault</span>
             </button>
             <button
@@ -333,9 +333,9 @@ export default function BrokerSettingsPage() {
         {statusMessage && (
           <div
             role="status"
-            className="flex items-center gap-2 rounded-md border border-[#06B6D4]/40 bg-[#06B6D4]/10 px-4 py-2.5 text-xs font-medium text-[var(--ql-text)]"
+            className="flex items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--accent-cyan)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_10%,transparent)] px-4 py-2.5 text-xs font-medium text-[var(--ql-text)]"
           >
-            <CheckCircle2 className="h-4 w-4 text-[#06B6D4]" />
+            <CheckCircle2 className="h-4 w-4 text-[var(--accent-cyan)]" />
             <span>{statusMessage}</span>
           </div>
         )}
@@ -358,7 +358,7 @@ export default function BrokerSettingsPage() {
                     <span
                       className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                         configured
-                          ? 'bg-[#06B6D4]/15 text-[#06B6D4]'
+                          ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
                           : 'bg-[var(--ql-bg)] text-[var(--ql-muted)]'
                       }`}
                     >
@@ -377,7 +377,7 @@ export default function BrokerSettingsPage() {
                         onChange={(e) => updateBrokerField(broker.id, 'apiKey', e.target.value)}
                         placeholder="Enter local API key"
                         autoComplete="off"
-                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#2563EB]"
+                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
                       />
                     </div>
 
@@ -391,7 +391,7 @@ export default function BrokerSettingsPage() {
                         onChange={(e) => updateBrokerField(broker.id, 'apiSecret', e.target.value)}
                         placeholder="Enter local API secret"
                         autoComplete="off"
-                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#2563EB]"
+                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
                       />
                     </div>
 
@@ -403,7 +403,7 @@ export default function BrokerSettingsPage() {
                         type="url"
                         value={broker.endpoint}
                         onChange={(e) => updateBrokerField(broker.id, 'endpoint', e.target.value)}
-                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[#2563EB]"
+                        className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
                       />
                     </div>
                   </div>
@@ -425,7 +425,7 @@ export default function BrokerSettingsPage() {
                     <button
                       type="button"
                       onClick={() => handleClearBroker(broker.id, broker.name)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#D97706]/50 px-2.5 py-1.5 text-xs font-medium text-[#D97706] hover:bg-[#D97706]/10"
+                      className="inline-flex items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-amber)] hover:bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Clear</span>
@@ -434,7 +434,7 @@ export default function BrokerSettingsPage() {
                     <button
                       type="button"
                       onClick={() => handleSaveBroker(broker)}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-blue)] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
                     >
                       <Save className="h-3.5 w-3.5" />
                       <span>Save &amp; Encrypt</span>
@@ -459,8 +459,8 @@ export default function BrokerSettingsPage() {
               <span
                 className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
                   execHealth?.kotak_session_state === 'ACTIVE'
-                    ? 'bg-[#06B6D4]/15 text-[#06B6D4]'
-                    : 'bg-[#D97706]/15 text-[#D97706]'
+                    ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
+                    : 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
                 }`}
               >
                 {execHealth?.kotak_session_state ?? 'UNAUTHENTICATED'}
@@ -550,7 +550,7 @@ export default function BrokerSettingsPage() {
                     confirmLabel: 'Activate Session',
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-blue)] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Re-Authenticate Kotak Live</span>
@@ -566,7 +566,7 @@ export default function BrokerSettingsPage() {
                   Encrypted Telegram Bot &amp; Webhook alerts for Kill Switch, PAUSED_DRIFT, FEED_STALE
                 </p>
               </div>
-              <Bell className="h-4 w-4 text-[#06B6D4]" />
+              <Bell className="h-4 w-4 text-[var(--accent-cyan)]" />
             </div>
 
             <div className="space-y-3">
@@ -629,9 +629,9 @@ export default function BrokerSettingsPage() {
                     .catch(() => setStatusMessage('Failed to dispatch test alert.'))
                     .finally(() => setTestingAlert(false))
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ql-text)] hover:border-[#06B6D4]"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ql-text)] hover:border-[var(--accent-cyan)]"
               >
-                <Send className="h-3.5 w-3.5 text-[#06B6D4]" />
+                <Send className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
                 <span>Send Test Alert</span>
               </button>
 
@@ -646,7 +646,7 @@ export default function BrokerSettingsPage() {
                     confirmLabel: 'Encrypt Alert Config',
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-blue)] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>Save Alert Config</span>

@@ -49,20 +49,20 @@ function CurvePanel({
     const isDark = theme === 'dark'
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: isDark ? '#0D1117' : '#F8FAFC' },
-        textColor: isDark ? '#94A3B8' : '#475569',
+        background: { type: ColorType.Solid, color: isDark ? 'var(--bg-canvas)' : 'var(--bg-canvas)' },
+        textColor: isDark ? 'var(--text-muted)' : 'var(--text-muted)',
         fontFamily: 'JetBrains Mono, ui-monospace, monospace',
         attributionLogo: true,
       },
       grid: {
-        vertLines: { color: isDark ? '#1E293B' : '#E2E8F0' },
-        horzLines: { color: isDark ? '#1E293B' : '#E2E8F0' },
+        vertLines: { color: isDark ? 'var(--bg-elevated)' : 'var(--text-primary)' },
+        horzLines: { color: isDark ? 'var(--bg-elevated)' : 'var(--text-primary)' },
       },
       rightPriceScale: {
-        borderColor: isDark ? '#30363D' : '#CBD5E1',
+        borderColor: isDark ? 'var(--border-subtle)' : 'var(--border-subtle)',
       },
       timeScale: {
-        borderColor: isDark ? '#30363D' : '#CBD5E1',
+        borderColor: isDark ? 'var(--border-subtle)' : 'var(--border-subtle)',
         timeVisible: true,
       },
       autoSize: true,
@@ -157,7 +157,7 @@ export function TearSheetView({
 
   if (error) {
     return (
-      <div className="rounded-md border border-[#D97706]/50 bg-[#D97706]/10 p-3 font-mono text-xs text-[#D97706]">
+      <div className="rounded-md border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] p-3 font-mono text-xs text-[var(--accent-amber)]">
         <div className="font-semibold uppercase">Backtest Rejected</div>
         <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-[var(--ql-text)]">
           {error}
@@ -169,7 +169,7 @@ export function TearSheetView({
   if (!result) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center font-mono text-xs text-[var(--ql-muted)]">
-        <BarChart3 className="h-5 w-5 text-[#06B6D4]" />
+        <BarChart3 className="h-5 w-5 text-[var(--accent-cyan)]" />
         <p>Configure symbol/parameters above and click Run Backtest to generate an institutional Tear Sheet.</p>
       </div>
     )
@@ -182,37 +182,37 @@ export function TearSheetView({
     {
       label: 'Total Return',
       value: `${metrics.total_return_pct >= 0 ? '+' : ''}${metrics.total_return_pct.toFixed(2)}%`,
-      accent: returnPositive ? 'text-[#06B6D4]' : 'text-[#D97706]',
+      accent: returnPositive ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]',
     },
     {
       label: 'CAGR',
       value: `${metrics.cagr_pct >= 0 ? '+' : ''}${metrics.cagr_pct.toFixed(2)}%`,
-      accent: metrics.cagr_pct >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]',
+      accent: metrics.cagr_pct >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]',
     },
     {
       label: 'Sharpe (Ann.)',
       value: metrics.sharpe_ratio.toFixed(2),
-      accent: metrics.sharpe_ratio >= 1 ? 'text-[#06B6D4]' : 'text-[var(--ql-text)]',
+      accent: metrics.sharpe_ratio >= 1 ? 'text-[var(--accent-cyan)]' : 'text-[var(--ql-text)]',
     },
     {
       label: 'Sortino',
       value: metrics.sortino_ratio.toFixed(2),
-      accent: metrics.sortino_ratio >= 1 ? 'text-[#06B6D4]' : 'text-[var(--ql-text)]',
+      accent: metrics.sortino_ratio >= 1 ? 'text-[var(--accent-cyan)]' : 'text-[var(--ql-text)]',
     },
     {
       label: 'Max Drawdown',
       value: `-${metrics.max_drawdown_pct.toFixed(2)}%`,
-      accent: 'text-[#D97706]',
+      accent: 'text-[var(--accent-amber)]',
     },
     {
       label: 'Win Rate',
       value: `${metrics.win_rate_pct.toFixed(1)}%`,
-      accent: metrics.win_rate_pct >= 50 ? 'text-[#06B6D4]' : 'text-[var(--ql-text)]',
+      accent: metrics.win_rate_pct >= 50 ? 'text-[var(--accent-cyan)]' : 'text-[var(--ql-text)]',
     },
     {
       label: 'Profit Factor',
       value: metrics.profit_factor.toFixed(2),
-      accent: metrics.profit_factor >= 1.2 ? 'text-[#06B6D4]' : 'text-[var(--ql-text)]',
+      accent: metrics.profit_factor >= 1.2 ? 'text-[var(--accent-cyan)]' : 'text-[var(--ql-text)]',
     },
     {
       label: 'Trades / Fees',
@@ -226,9 +226,9 @@ export function TearSheetView({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--ql-muted)]">
         <div className="flex items-center gap-2">
           {returnPositive ? (
-            <TrendingUp className="h-3.5 w-3.5 text-[#06B6D4]" />
+            <TrendingUp className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
           ) : (
-            <TrendingDown className="h-3.5 w-3.5 text-[#D97706]" />
+            <TrendingDown className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
           )}
           <span className="font-semibold text-[var(--ql-text)]">
             {result.symbol} ({result.timeframe})
@@ -266,17 +266,17 @@ export function TearSheetView({
         <CurvePanel
           title="Equity Curve"
           points={result.equity_curve}
-          lineColor="#06B6D4"
-          topFillColor="rgba(6, 182, 212, 0.28)"
-          bottomFillColor="rgba(6, 182, 212, 0.02)"
+          lineColor="var(--accent-cyan)"
+          topFillColor="color-mix(in srgb, var(--accent-cyan) 28%, transparent)"
+          bottomFillColor="color-mix(in srgb, var(--accent-cyan) 2%, transparent)"
           heightClass={compact ? 'h-40' : 'h-56'}
         />
         <CurvePanel
           title="Drawdown (%)"
           points={result.drawdown_series}
-          lineColor="#D97706"
-          topFillColor="rgba(217, 119, 6, 0.28)"
-          bottomFillColor="rgba(217, 119, 6, 0.02)"
+          lineColor="var(--accent-amber)"
+          topFillColor="color-mix(in srgb, var(--accent-amber) 28%, transparent)"
+          bottomFillColor="color-mix(in srgb, var(--accent-amber) 2%, transparent)"
           suffix="%"
           heightClass={compact ? 'h-40' : 'h-56'}
         />
@@ -291,7 +291,7 @@ export function TearSheetView({
               onClick={() => setTableMode('fills')}
               className={`rounded px-2 py-0.5 font-mono text-[11px] ${
                 tableMode === 'fills'
-                  ? 'bg-[#2563EB] text-white'
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                   : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
               }`}
             >
@@ -302,7 +302,7 @@ export function TearSheetView({
               onClick={() => setTableMode('trades')}
               className={`rounded px-2 py-0.5 font-mono text-[11px] ${
                 tableMode === 'trades'
-                  ? 'bg-[#2563EB] text-white'
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                   : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
               }`}
             >
@@ -339,7 +339,7 @@ export function TearSheetView({
                       </td>
                       <td
                         className={`py-1 pr-2 font-semibold ${
-                          fill.side === 'BUY' ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                          fill.side === 'BUY' ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                         }`}
                       >
                         {fill.side}
@@ -385,7 +385,7 @@ export function TearSheetView({
                     <td className="py-1 pr-2 text-right">{tr.exit_price.toFixed(2)}</td>
                     <td
                       className={`py-1 pr-2 text-right font-semibold ${
-                        tr.net_pnl >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                        tr.net_pnl >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                       }`}
                     >
                       {tr.net_pnl >= 0 ? '+' : ''}
@@ -393,7 +393,7 @@ export function TearSheetView({
                     </td>
                     <td
                       className={`py-1 text-right font-semibold ${
-                        tr.return_pct >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                        tr.return_pct >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                       }`}
                     >
                       {tr.return_pct >= 0 ? '+' : ''}

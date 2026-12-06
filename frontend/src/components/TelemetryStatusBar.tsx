@@ -10,6 +10,7 @@ import type {
 } from '@/lib/types'
 
 interface TelemetryStatusBarProps {
+  indexTicks: { label: string; price: number | null; changePct: number | null }[]
   wsStatus: 'connecting' | 'connected' | 'reconnecting'
   wsLatencyMs: number | null
   providerStatus: ProviderStatus | null
@@ -30,6 +31,7 @@ function formatZoneClock(now: Date, timeZone: string): string {
 }
 
 export function TelemetryStatusBar({
+  indexTicks,
   wsStatus,
   wsLatencyMs,
   providerStatus,
@@ -77,9 +79,9 @@ export function TelemetryStatusBar({
           <Wifi
             className={`h-3 w-3 ${
               wsStatus === 'connected'
-                ? 'text-[#06B6D4]'
+                ? 'text-[var(--accent-cyan)]'
                 : wsStatus === 'reconnecting'
-                  ? 'text-[#D97706]'
+                  ? 'text-[var(--accent-amber)]'
                   : 'text-[var(--ql-muted)]'
             }`}
           />
@@ -111,9 +113,9 @@ export function TelemetryStatusBar({
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   b.connected
-                    ? 'bg-[#06B6D4]'
+                    ? 'bg-[var(--accent-cyan)]'
                     : b.configured
-                      ? 'bg-[#2563EB]'
+                      ? 'bg-[var(--accent-blue)]'
                       : 'bg-[var(--ql-border)]'
                 }`}
               />
@@ -122,13 +124,17 @@ export function TelemetryStatusBar({
           ))}
         </span>
 
+        <span className="hidden xl:inline-flex items-center gap-3 border-l border-[var(--ql-border)] pl-3" aria-label="Market index strip">
+          {indexTicks.map((item) => <span key={item.label} className="inline-flex items-center gap-1.5"><span>{item.label}</span><strong data-financial className="font-mono tabular-nums text-[var(--text-primary)]">{item.price === null ? '—' : item.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><span className={`font-mono tabular-nums ${item.changePct === null ? 'text-[var(--text-muted)]' : item.changePct >= 0 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-crimson)]'}`}>{item.changePct === null ? '—' : `${item.changePct >= 0 ? '+' : ''}${item.changePct.toFixed(2)}%`}</span></span>)}
+        </span>
+
         {/* Live Execution Health Strip */}
         <span className="hidden lg:inline-flex items-center gap-2 border-l border-[var(--ql-border)] pl-3">
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] ${
               execHealth?.binance_environment === 'BINANCE_LIVE'
-                ? 'bg-[#D97706]/15 text-[#D97706]'
-                : 'bg-[#06B6D4]/15 text-[#06B6D4]'
+                ? 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
+                : 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
             }`}
           >
             BN:{execHealth?.binance_ws_connected ? 'WS-OK' : execHealth?.binance_environment === 'BINANCE_LIVE' ? 'LIVE' : 'TESTNET'}
@@ -136,9 +142,9 @@ export function TelemetryStatusBar({
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] ${
               execHealth?.kotak_session_state === 'ACTIVE'
-                ? 'bg-[#06B6D4]/15 text-[#06B6D4]'
+                ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
                 : execHealth?.kotak_reauth_due
-                  ? 'bg-[#D97706]/15 text-[#D97706]'
+                  ? 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
                   : 'bg-[var(--ql-surface)] text-[var(--ql-muted)]'
             }`}
           >
@@ -147,8 +153,8 @@ export function TelemetryStatusBar({
           <span
             className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
               execHealth?.reconciler_drifted
-                ? 'bg-[#D97706]/20 text-[#D97706]'
-                : 'bg-[#2563EB]/15 text-[#2563EB]'
+                ? 'bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)] text-[var(--accent-amber)]'
+                : 'bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] text-[var(--accent-blue)]'
             }`}
           >
             REC:{execHealth?.reconciler_state ?? 'SYNCED'}
@@ -163,7 +169,7 @@ export function TelemetryStatusBar({
             )}
           </span>
           {execHealth?.kill_switch_halted && (
-            <span className="rounded bg-[#D97706] px-1.5 py-0.5 text-[10px] font-bold text-[#0D1117]">
+            <span className="rounded bg-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--bg-canvas)]">
               HALTED
             </span>
           )}
@@ -173,7 +179,7 @@ export function TelemetryStatusBar({
       <div className="flex flex-wrap items-center gap-3">
         {/* Outbound Static IPv4 Check for Kotak Neo / SEBI 2026 */}
         <div className="inline-flex items-center gap-1.5">
-          <ShieldCheck className="h-3 w-3 text-[#2563EB]" />
+          <ShieldCheck className="h-3 w-3 text-[var(--accent-blue)]" />
           <span>Static IP:</span>
           <span className="text-[var(--ql-text)]">
             {telemetry?.outbound_ip ?? 'Checking...'}
@@ -190,7 +196,7 @@ export function TelemetryStatusBar({
 
         {/* Hydration-safe UTC / IST / EST Market Session Clocks */}
         <div className="inline-flex items-center gap-2 border-l border-[var(--ql-border)] pl-3">
-          <Globe className="h-3 w-3 text-[#06B6D4]" />
+          <Globe className="h-3 w-3 text-[var(--accent-cyan)]" />
           {mounted && now ? (
             <>
               <span>
