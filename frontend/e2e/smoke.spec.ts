@@ -16,7 +16,7 @@ test.describe('QuantLoom Critical E2E Smoke Suite', () => {
       pageErrors.push(String(err))
     })
 
-    await page.goto('/')
+    await page.goto('/lab')
     await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'Lab' })).toBeVisible()
 
     // 1. Verify Obsidian Dark then Sunlit Light rendering with zero console/hydration errors

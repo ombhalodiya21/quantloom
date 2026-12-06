@@ -9,9 +9,11 @@ import {
   LineSeries,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
+  type IPriceLine,
   type SeriesMarker,
   type Time,
 } from 'lightweight-charts'
+import { Camera } from 'lucide-react'
 import type {
   ExecutionMarker,
   LiveTick,
@@ -22,6 +24,15 @@ import type {
 } from '@/lib/types'
 import { useTheme } from '../ThemeProvider'
 import { computeEMA, computeSMA, computeVWAP } from './indicators'
+import { SnapshotModal } from '../trading/SnapshotModal'
+
+export type ChartTimeframe = MarketTimeframe | '4h'
+export interface ChartPriceLine {
+  id: string
+  label: string
+  price: number
+  colorToken: string
+}
 
 interface QuantLoomChartProps {
   symbol: string
@@ -34,14 +45,18 @@ interface QuantLoomChartProps {
   latestTick: LiveTick | null
   markers?: ExecutionMarker[]
   loading?: boolean
+  chartTimeframe?: ChartTimeframe
+  onChartTimeframeChange?: (timeframe: ChartTimeframe) => void
+  priceLines?: ChartPriceLine[]
 }
 
-const TIMEFRAMES: MarketTimeframe[] = ['1m', '5m', '15m', '1h', '1d']
-const TIMEFRAME_SECONDS: Record<MarketTimeframe, number> = {
+const TIMEFRAMES: ChartTimeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
+const TIMEFRAME_SECONDS: Record<ChartTimeframe, number> = {
   '1m': 60,
   '5m': 300,
   '15m': 900,
   '1h': 3600,
+  '4h': 14400,
   '1d': 86400,
 }
 
@@ -77,12 +92,17 @@ export function QuantLoomChart({
   latestTick,
   markers = [],
   loading = false,
+  chartTimeframe,
+  onChartTimeframeChange,
+  priceLines = [],
 }: QuantLoomChartProps) {
   const { theme } = useTheme()
+  const displayTimeframe: ChartTimeframe = chartTimeframe ?? timeframe
   const containerRef = useRef<HTMLDivElement | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null)
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram', Time> | null>(null)
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
+  const priceLinesRef = useRef<IPriceLine[]>([])
   const lastBarRef = useRef<OHLCVBar | null>(null)
 
   const [overlays, setOverlays] = useState({
@@ -91,17 +111,32 @@ export function QuantLoomChart({
     vwap: false,
     volume: true,
   })
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
 
   const sortedBars = useMemo(() => {
     const seen = new Set<number>()
-    return [...bars]
+    const unique = [...bars]
       .sort((a, b) => a.timestamp - b.timestamp)
       .filter((bar) => {
         if (seen.has(bar.timestamp)) return false
         seen.add(bar.timestamp)
         return true
       })
-  }, [bars])
+    if (displayTimeframe !== '4h') return unique
+    const groups = new Map<number, OHLCVBar[]>()
+    for (const bar of unique) {
+      const bucket = Math.floor(bar.timestamp / TIMEFRAME_SECONDS['4h']) * TIMEFRAME_SECONDS['4h']
+      groups.set(bucket, [...(groups.get(bucket) ?? []), bar])
+    }
+    return [...groups.entries()].map(([timestamp, group]) => ({
+      timestamp,
+      open: group[0].open,
+      high: Math.max(...group.map((bar) => bar.high)),
+      low: Math.min(...group.map((bar) => bar.low)),
+      close: group[group.length - 1].close,
+      volume: group.reduce((total, bar) => total + bar.volume, 0),
+    }))
+  }, [bars, displayTimeframe])
 
   useEffect(() => {
     const container = containerRef.current
@@ -135,7 +170,7 @@ export function QuantLoomChart({
       },
       timeScale: {
         borderColor,
-        timeVisible: timeframe !== '1d',
+        timeVisible: displayTimeframe !== '1d',
         secondsVisible: false,
       },
       crosshair: {
@@ -272,7 +307,26 @@ export function QuantLoomChart({
       markersPluginRef.current = null
       chart.remove()
     }
-  }, [sortedBars, timeframe, theme, overlays])
+  }, [sortedBars, timeframe, displayTimeframe, theme, overlays])
+
+  useEffect(() => {
+    const series = candleSeriesRef.current
+    if (!series) return
+    priceLinesRef.current.forEach((line) => series.removePriceLine(line))
+    priceLinesRef.current = priceLines.filter((line) => Number.isFinite(line.price) && line.price > 0).map((line) => series.createPriceLine({
+      price: line.price,
+      title: line.label,
+      color: themeColor(line.colorToken),
+      lineWidth: 1,
+      lineStyle: 2,
+      axisLabelVisible: true,
+      axisLabelColor: themeColor(line.colorToken),
+    }))
+    return () => {
+      priceLinesRef.current.forEach((line) => series.removePriceLine(line))
+      priceLinesRef.current = []
+    }
+  }, [priceLines, sortedBars, theme])
 
   // Apply Buy/Sell execution markers via v5 markers plugin
   useEffect(() => {
@@ -294,7 +348,7 @@ export function QuantLoomChart({
   useEffect(() => {
     if (!latestTick || !candleSeriesRef.current || !lastBarRef.current) return
     const prevBar = lastBarRef.current
-    const step = TIMEFRAME_SECONDS[timeframe]
+    const step = TIMEFRAME_SECONDS[displayTimeframe]
     const tickBucket = Math.floor(latestTick.timestamp / step) * step
     const barTime = Math.max(prevBar.timestamp, tickBucket)
 
@@ -336,13 +390,13 @@ export function QuantLoomChart({
             : colorWithAlpha('--accent-crimson', 0.48),
       })
     }
-  }, [latestTick, timeframe])
+  }, [latestTick, timeframe, displayTimeframe])
 
   const displayPrice = latestTick?.price ?? sortedBars.at(-1)?.close
   const decimals = displayPrice !== undefined && displayPrice < 10 ? 4 : 2
 
   return (
-    <div className="flex h-full flex-col bg-[var(--ql-bg)]">
+    <div data-chart-theme={theme} className="flex h-full flex-col bg-[var(--ql-bg)]">
       {/* Chart Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -361,14 +415,18 @@ export function QuantLoomChart({
               <button
                 key={tf}
                 type="button"
-                onClick={() => onTimeframeChange(tf)}
+                onClick={() => {
+                  if (onChartTimeframeChange) onChartTimeframeChange(tf)
+                  else if (tf !== '4h') onTimeframeChange(tf)
+                }}
+                disabled={!onChartTimeframeChange && tf === '4h'}
                 className={`rounded px-1.5 py-0.5 transition ${
-                  timeframe === tf
+                  displayTimeframe === tf
                     ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
-                    : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
+                    : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)] disabled:cursor-not-allowed disabled:opacity-40'
                 }`}
               >
-                {tf}
+                {tf === '1h' ? '1H' : tf === '4h' ? '4H' : tf === '1d' ? '1D' : tf}
               </button>
             ))}
           </div>
@@ -427,6 +485,7 @@ export function QuantLoomChart({
               </option>
             ))}
           </select>
+          <button type="button" onClick={() => setSnapshotOpen(true)} title="Capture chart snapshot" aria-label="Capture chart snapshot" className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"><Camera className="h-3.5 w-3.5" /><span className="hidden sm:inline">Snapshot</span></button>
         </div>
       </div>
 
@@ -451,6 +510,7 @@ export function QuantLoomChart({
         )}
         <div ref={containerRef} className="h-full w-full" />
       </div>
+      <SnapshotModal open={snapshotOpen} onClose={() => setSnapshotOpen(false)} symbol={symbol} bars={sortedBars} theme={theme} />
     </div>
   )
 }

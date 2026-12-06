@@ -1,3 +1,9 @@
+:root {
+  --print-bg: #FFFFFF;
+  --print-text: #0F172A;
+  --print-muted: #475569;
+}
+
 :root,
 html[data-theme='dark'] {
   color-scheme: dark;

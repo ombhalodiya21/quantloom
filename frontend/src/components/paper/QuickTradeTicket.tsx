@@ -11,6 +11,7 @@ import type {
   PaperOrderType,
   PaperStrategyRun,
 } from '@/lib/types'
+import { BracketOrderModal } from '../trading/BracketOrderModal'
 
 interface QuickTradeTicketProps {
   symbol: string
@@ -29,6 +30,7 @@ interface QuickTradeTicketProps {
   onPauseStrategy: (runId: string) => Promise<void>
   onResumeStrategy: (runId: string) => Promise<void>
   onStopStrategy: (runId: string) => Promise<void>
+  onBracketPreview?: (entry: string | null, takeProfit: string | null, stopLoss: string | null) => void
 }
 
 function currencySymbol(curr: string | undefined): string {
@@ -52,7 +54,9 @@ export function QuickTradeTicket({
   onPauseStrategy,
   onResumeStrategy,
   onStopStrategy,
+  onBracketPreview,
 }: QuickTradeTicketProps) {
+  const [bracketOpen, setBracketOpen] = useState(false)
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY')
   const [orderType, setOrderType] = useState<PaperOrderType>('MARKET')
   const [qty, setQty] = useState<string>('1')
@@ -286,6 +290,8 @@ export function QuickTradeTicket({
           ))}
         </div>
 
+        <button type="button" onClick={() => setBracketOpen(true)} className="w-full rounded border border-[color-mix(in_srgb,var(--accent-blue)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_8%,transparent)] py-1.5 font-mono text-[10px] font-semibold text-[var(--accent-blue)] hover:bg-[color-mix(in_srgb,var(--accent-blue)_14%,transparent)]">Open Visual Bracket / OCO Builder</button>
+
         {(orderType === 'LIMIT' || orderType === 'BRACKET') && (
           <div>
             <label
@@ -451,6 +457,18 @@ export function QuickTradeTicket({
           </div>
         )}
       </div>
+
+      <BracketOrderModal
+        open={bracketOpen}
+        symbol={symbol}
+        lastPrice={latestTick?.price ?? null}
+        account={account}
+        defaultSide={side}
+        disabled={disabled || orderBusy}
+        onClose={() => setBracketOpen(false)}
+        onSubmit={onSubmitOrder}
+        onPreview={onBracketPreview}
+      />
     </aside>
   )
 }

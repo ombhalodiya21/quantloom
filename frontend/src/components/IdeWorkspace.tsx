@@ -56,6 +56,7 @@ import type {
   PaperPosition,
   PaperStrategyLogItem,
   PaperStrategyRun,
+  LiveOrderCreateRequest,
   PositionItem,
   ProviderStatus,
   StepUpAction,
@@ -75,6 +76,9 @@ import {
   PaperPositionsTable,
 } from './paper/PaperLedgerTabs'
 import { QuickTradeTicket } from './paper/QuickTradeTicket'
+import { LiveOrderTicket } from './trading/LiveOrderTicket'
+import { OrderBookDepthPanel } from './trading/OrderBookDepthPanel'
+import { TimesAndTradesTape, type TapeTick } from './trading/TimesAndTradesTape'
 import { StepUpConfirmModal } from './StepUpConfirmModal'
 import { TelemetryStatusBar } from './TelemetryStatusBar'
 import { QuickDock } from './ui/QuickDock'
@@ -129,7 +133,7 @@ function buildOfflineBars(symbol: string, timeframe: MarketTimeframe): OHLCVBar[
 }
 
 type SplitViewMode = 'split' | 'chart' | 'code' | 'tearsheet' | 'ai'
-type BottomDockTab = 'tearsheet' | 'positions' | 'open_orders' | 'fills' | 'logs' | 'orderbook'
+type BottomDockTab = 'positions' | 'open_orders' | 'fills' | 'logs' | 'tracebacks'
 
 function readByokCredentials(brokerMode: PaperBrokerMode): { apiKey: string; apiSecret: string } {
   if (typeof window === 'undefined') return { apiKey: '', apiSecret: '' }
@@ -156,7 +160,10 @@ export function IdeWorkspace() {
   const [environment, setEnvironment] = useState<EnvironmentMode>('backtest')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [splitMode, setSplitMode] = useState<SplitViewMode>('split')
-  const [bottomTab, setBottomTab] = useState<BottomDockTab>('tearsheet')
+  const [bottomTab, setBottomTab] = useState<BottomDockTab>('positions')
+  const [chartInterval, setChartInterval] = useState<MarketTimeframe | '4h'>('1h')
+  const [tickTape, setTickTape] = useState<TapeTick[]>([])
+  const [bracketPreview, setBracketPreview] = useState<{ entry: string | null; takeProfit: string | null; stopLoss: string | null }>({ entry: null, takeProfit: null, stopLoss: null })
 
   const [screenerQuery, setScreenerQuery] = useState('')
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT')
@@ -208,6 +215,7 @@ export function IdeWorkspace() {
     title: string
     description: string
     confirmLabel: string
+    order?: LiveOrderCreateRequest
   } | null>(null)
   const [wsLatencyMs, setWsLatencyMs] = useState<number | null>(null)
   const [telemetry, setTelemetry] = useState<SystemTelemetryResponse | null>(null)
@@ -626,6 +634,7 @@ export function IdeWorkspace() {
           prevPricesRef.current[tick.symbol] = tick.price
           if (prev !== undefined && tick.price !== prev) {
             const direction: 'up' | 'down' = tick.price > prev ? 'up' : 'down'
+            setTickTape((current) => [{ tick, direction }, ...current].slice(0, 80))
             setFlashMap((current) => ({ ...current, [tick.symbol]: direction }))
             if (flashTimers[tick.symbol]) {
               window.clearTimeout(flashTimers[tick.symbol])
@@ -755,7 +764,7 @@ export function IdeWorkspace() {
     if (nextEnv === 'paper') {
       setBottomTab('positions')
     } else if (nextEnv === 'backtest') {
-      setBottomTab('tearsheet')
+      setBottomTab('positions')
     }
   }
 
@@ -948,7 +957,7 @@ export function IdeWorkspace() {
       if (killSwitchEngaged) {
         const msg = `Execution blocked: Emergency Kill Switch engaged (${environment.toUpperCase()}).`
         setBacktestError(msg)
-        setBottomTab('tearsheet')
+        setBottomTab('positions')
         setLogs((prev) => [
           {
             id: `bt-blocked-${Date.now()}`,
@@ -964,7 +973,7 @@ export function IdeWorkspace() {
 
       setBacktestLoading(true)
       setBacktestError(null)
-      setBottomTab('tearsheet')
+      setBottomTab('positions')
 
       try {
         const result = await runBacktest({
@@ -1052,6 +1061,10 @@ export function IdeWorkspace() {
     void runBacktestWithCode(code)
   }, [code, runBacktestWithCode])
 
+  const handleBracketPreview = useCallback((entry: string | null, takeProfit: string | null, stopLoss: string | null) => {
+    setBracketPreview({ entry, takeProfit, stopLoss })
+  }, [])
+
   const handleLiveStepUpAuthorized = useCallback(
     async (stepUpToken: string) => {
       if (!liveStepUp) return
@@ -1075,7 +1088,7 @@ export function IdeWorkspace() {
         const refPx = ticks[activeSymbol]?.price ?? bars[bars.length - 1]?.close ?? 100
         const res = await placeLiveOrder(
           liveBrokerId,
-          {
+          liveStepUp.order ?? {
             symbol: activeSymbol,
             side: 'BUY',
             order_type: 'LIMIT',
@@ -1133,7 +1146,7 @@ export function IdeWorkspace() {
         onWorkspaceSectionChange={(section) => {
           if (section === 'lab') setSplitMode('split')
           else if (section === 'projects') setSplitMode('code')
-          else if (section === 'backtests') { setBottomTab('tearsheet'); setSplitMode('tearsheet') }
+          else if (section === 'backtests') { setBottomTab('positions'); setSplitMode('tearsheet') }
           else if (section === 'pipeline') setSplitMode('ai')
           else if (section === 'live') handleEnvironmentSwitch('live')
           else setSplitMode('chart')
@@ -1149,6 +1162,7 @@ export function IdeWorkspace() {
       />
 
       <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 w-72 shrink-0 flex-col">
         <WatchlistSidebar
           open={sidebarOpen}
           onToggleOpen={() => setSidebarOpen((prev) => !prev)}
@@ -1162,6 +1176,8 @@ export function IdeWorkspace() {
           provider={provider}
           onProviderChange={setProvider}
         />
+        {sidebarOpen && <div className="min-h-0 flex-1 border-r border-[var(--border-subtle)]"><TimesAndTradesTape items={tickTape.filter((item) => item.tick.symbol === activeSymbol)} /></div>}
+        </div>
 
         <div ref={workspaceMainRef} className="flex min-w-0 flex-1 flex-col">
           {/* Split Pane Toolbar */}
@@ -1204,7 +1220,7 @@ export function IdeWorkspace() {
                   <strong className="text-[var(--accent-cyan)]">
                     {backtestResult.metrics.sharpe_ratio.toFixed(2)}
                   </strong>{' '}
-                  • Return{' '}
+                  ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Return{' '}
                   <strong
                     className={
                       backtestResult.metrics.total_return_pct >= 0
@@ -1376,6 +1392,13 @@ export function IdeWorkspace() {
                           latestTick={ticks[activeSymbol] ?? null}
                           markers={markers}
                           loading={chartLoading}
+                          chartTimeframe={chartInterval}
+                          onChartTimeframeChange={(next) => { setChartInterval(next); setTimeframe(next === '4h' ? '1h' : next) }}
+                          priceLines={[
+                            ...(bracketPreview.entry ? [{ id: 'entry', label: 'ENTRY', price: Number(bracketPreview.entry), colorToken: '--accent-blue' }] : []),
+                            ...(bracketPreview.takeProfit ? [{ id: 'tp', label: 'TAKE PROFIT', price: Number(bracketPreview.takeProfit), colorToken: '--accent-emerald' }] : []),
+                            ...(bracketPreview.stopLoss ? [{ id: 'sl', label: 'STOP LOSS', price: Number(bracketPreview.stopLoss), colorToken: '--accent-crimson' }] : []),
+                          ]}
                         />
                       </PanelErrorBoundary>
                     </section>
@@ -1395,7 +1418,7 @@ export function IdeWorkspace() {
                   )}
 
                   {splitMode !== 'chart' && (
-                    <section className="flex min-h-[260px] min-w-0 flex-1 flex-col bg-[var(--ql-bg)]">
+                    <section data-editor-theme={theme} className="flex min-h-[260px] min-w-0 flex-1 flex-col bg-[var(--ql-bg)]">
                       <PanelErrorBoundary panelName="Monaco Strategy IDE">
                         <StrategyEditor
                           code={code}
@@ -1411,9 +1434,9 @@ export function IdeWorkspace() {
               )}
             </div>
 
-            {environment === 'paper' && (
-              <div className="w-80 shrink-0 border-l border-[var(--ql-border)]">
-                <PanelErrorBoundary panelName="Paper Quick-Trade Ticket">
+            <div className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-[var(--border-subtle)]">
+              <OrderBookDepthPanel orderBook={orderBook} symbol={activeSymbol} />
+              {environment === 'live' ? <LiveOrderTicket symbol={activeSymbol} referencePrice={ticks[activeSymbol]?.price ?? bars.at(-1)?.close ?? null} disabled={killSwitchEngaged} onRequestOrder={(order) => setLiveStepUp({ action: 'live_order', title: `Review Live ${order.side} ${order.symbol}`, description: `Confirm ${order.order_type} order for ${order.qty} ${order.symbol} via ${liveBrokerId}. No order is sent until you complete step-up confirmation.`, confirmLabel: 'Place Live Order', order })} /> : <PanelErrorBoundary panelName="Paper Quick-Trade Ticket">
                   <QuickTradeTicket
                     symbol={activeSymbol}
                     latestTick={ticks[activeSymbol] ?? null}
@@ -1431,10 +1454,10 @@ export function IdeWorkspace() {
                     onPauseStrategy={handlePauseStrategy}
                     onResumeStrategy={handleResumeStrategy}
                     onStopStrategy={handleStopStrategy}
+                    onBracketPreview={handleBracketPreview}
                   />
-                </PanelErrorBoundary>
-              </div>
-            )}
+                </PanelErrorBoundary>}
+            </div>
           </div>
 
           {/* Drag handle for resizing Bottom Dock */}
@@ -1474,12 +1497,11 @@ export function IdeWorkspace() {
                     },
                     {
                       id: 'fills',
-                      label: `Trade History (${paperAccount?.fills.length ?? 0})`,
+                      label: `Order History (${paperAccount?.fills.length ?? 0})`,
                       icon: History,
                     },
-                    { id: 'tearsheet', label: 'Tear Sheet', icon: BarChart3 },
-                    { id: 'logs', label: 'Execution Logs', icon: TerminalIcon },
-                    { id: 'orderbook', label: 'Order Book', icon: BookOpen },
+                    { id: 'tracebacks', label: 'Backtest Tracebacks', icon: BookOpen },
+                    { id: 'logs', label: 'Live Logs (/ws/logs)', icon: TerminalIcon },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => (
                   <button
@@ -1510,14 +1532,6 @@ export function IdeWorkspace() {
                 />
               )}
               {bottomTab === 'fills' && <PaperFillHistoryTable account={paperAccount} />}
-              {bottomTab === 'tearsheet' && (
-                <TearSheetView
-                  result={backtestResult}
-                  loading={backtestLoading}
-                  error={backtestError}
-                  compact
-                />
-              )}
               {bottomTab === 'logs' &&
                 (logs.length === 0 ? (
                   <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-[var(--ql-border)] bg-[var(--ql-bg)] p-4">
@@ -1556,66 +1570,7 @@ export function IdeWorkspace() {
                   </div>
                 ))}
 
-              {bottomTab === 'orderbook' && (
-                <PanelErrorBoundary panelName="Order Book">
-                  {orderBook ? (
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[var(--accent-cyan)]">
-                          <span>BID SIZE</span>
-                          <span>BID PRICE</span>
-                        </div>
-                        <div className="space-y-1">
-                          {orderBook.bids.map((lvl) => (
-                            <div
-                              key={`bid-${lvl.price}`}
-                              className="flex justify-between rounded bg-[color-mix(in_srgb,var(--accent-cyan)_10%,transparent)] px-2 py-0.5"
-                            >
-                              <span>{lvl.size.toFixed(2)}</span>
-                              <span className="font-semibold text-[var(--accent-cyan)]">
-                                {lvl.price.toFixed(2)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[var(--accent-amber)]">
-                          <span>ASK PRICE</span>
-                          <span>ASK SIZE</span>
-                        </div>
-                        <div className="space-y-1">
-                          {orderBook.asks.map((lvl) => (
-                            <div
-                              key={`ask-${lvl.price}`}
-                              className="flex justify-between rounded bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] px-2 py-0.5"
-                            >
-                              <span className="font-semibold text-[var(--accent-amber)]">
-                                {lvl.price.toFixed(2)}
-                              </span>
-                              <span>{lvl.size.toFixed(2)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-[var(--ql-border)] bg-[var(--ql-bg)] p-4">
-                      <p className="font-sans text-xs text-[var(--ql-muted)]">
-                        Order book snapshot unavailable for {activeSymbol}. Verify backend telemetry or switch symbols.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleRefreshTelemetry(true)}
-                        className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)]"
-                      >
-                        Retry Backend Connection
-                      </button>
-                    </div>
-                  )}
-                </PanelErrorBoundary>
-              )}
-
+              {bottomTab === 'tracebacks' && (backtestResult?.logs?.length ? <div className="space-y-1">{backtestResult.logs.map((line, index) => <pre key={`${index}-${line}`} className="whitespace-pre-wrap text-[var(--text-muted)]">{line}</pre>)}</div> : <p className="text-xs text-[var(--text-muted)]">No backtest tracebacks or diagnostics are available.</p>)}
               {bottomTab === 'positions' &&
                 (environment === 'paper' ? (
                   <PaperPositionsTable
