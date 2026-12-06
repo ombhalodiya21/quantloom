@@ -11,12 +11,15 @@ import type {
   HealthResponse,
   KillSwitchResponse,
   LiveBrokerOrderResult,
+  LiveExecutionHealthResponse,
   LiveOrderCreateRequest,
   LiveStrategyRun,
   LiveStrategyStartRequest,
   MarketCandlesResponse,
   MarketProviderName,
   MarketTimeframe,
+  NotificationConfigStatusResponse,
+  NotificationTestResponse,
   PaperAccountSnapshot,
   PaperBrokerMode,
   PaperCurrency,
@@ -25,6 +28,7 @@ import type {
   PaperResetRequest,
   PaperStrategyRun,
   ProviderStatus,
+  ReconciliationStatusResponse,
   RiskKillSwitchResponse,
   StepUpAction,
   StepUpResponse,
@@ -401,6 +405,61 @@ export function startLiveStrategy(
 export function fetchSystemTelemetry(refresh = false): Promise<SystemTelemetryResponse> {
   const qs = refresh ? '?refresh=true' : ''
   return requestJson<SystemTelemetryResponse>(`/api/v1/system/telemetry${qs}`)
+}
+
+export function fetchLiveExecutionHealth(): Promise<LiveExecutionHealthResponse> {
+  return requestJson<LiveExecutionHealthResponse>('/api/execution/health')
+}
+
+export function fetchReconciliationStatus(): Promise<ReconciliationStatusResponse> {
+  return requestJson<ReconciliationStatusResponse>('/api/execution/reconciliation/status')
+}
+
+export function syncExecutionReconciliation(
+  stepUpToken: string,
+): Promise<ReconciliationStatusResponse> {
+  return requestJson<ReconciliationStatusResponse>('/api/execution/reconciliation/sync', {
+    method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+  })
+}
+
+export function reauthKotakNeo(
+  payload: { totp_code?: string; mpin?: string },
+  stepUpToken: string,
+): Promise<{ connected: boolean; message: string; public_ip?: string | null }> {
+  return requestJson('/api/v1/brokers/kotak_neo/reauth', {
+    method: 'POST',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchNotificationConfig(): Promise<NotificationConfigStatusResponse> {
+  return requestJson<NotificationConfigStatusResponse>('/api/notifications/config')
+}
+
+export function saveNotificationConfig(
+  payload: {
+    telegram_enabled: boolean
+    webhook_enabled: boolean
+    telegram_bot_token?: string
+    telegram_chat_id?: string
+    webhook_url?: string
+  },
+  stepUpToken: string,
+): Promise<NotificationConfigStatusResponse> {
+  return requestJson<NotificationConfigStatusResponse>('/api/notifications/config', {
+    method: 'PUT',
+    headers: { [STEP_UP_HEADER]: stepUpToken },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function sendTestNotification(): Promise<NotificationTestResponse> {
+  return requestJson<NotificationTestResponse>('/api/notifications/test', {
+    method: 'POST',
+  })
 }
 
 export async function streamAiStrategist(

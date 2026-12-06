@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -526,3 +527,40 @@ class ReconciliationStatusResponse(BaseModel):
     last_checked_at: str | None = None
     discrepancies: list[ReconciliationDiscrepancySchema] = Field(default_factory=list)
     paused_runs: list[str] = Field(default_factory=list)
+
+
+class NotificationConfigSaveRequest(BaseModel):
+    telegram_enabled: bool = False
+    webhook_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    webhook_url: str = ""
+
+
+class NotificationConfigStatusResponse(BaseModel):
+    telegram_enabled: bool
+    webhook_enabled: bool
+    telegram_configured: bool
+    webhook_configured: bool
+    telegram_chat_id_masked: str | None = None
+    webhook_url_masked: str | None = None
+
+
+class NotificationTestResponse(BaseModel):
+    sent: bool
+    skipped_reason: str | None = None
+    message: str = ""
+    deliveries: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LiveExecutionHealthResponse(BaseModel):
+    binance_ws_connected: bool
+    binance_environment: str
+    kotak_session_state: str
+    kotak_trading_day_ist: str | None = None
+    kotak_algo_id: str
+    kotak_verified_ip: str | None = None
+    kotak_reauth_due: bool
+    reconciler_state: str
+    reconciler_drifted: bool
+    kill_switch_halted: bool

@@ -4,7 +4,14 @@ All notable changes to **QuantLoom** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] / v1.1.0
+## [1.1.0] - 2026-12-06
+
+### Added
+- **Hardened Sandbox & Quantitative Realism (`P3`):** Expanded AST validator blocking Python introspection/gadget escapes (`__subclasses__`, `__globals__`, `mro`, `getattr`, etc.), added Docker `--network none --read-only --cap-drop ALL --user 10001:10001` strategy runner config (`docker-compose.yml` & `docker-compose.prod.yml`), reported `sandbox_mode` on `GET /health`, enforced pure `Decimal` backtest accounting with `worst_case` intrabar SL/TP tie-breaker and bar-volume participation cap, Binance maker/taker + 8h funding-rate costs, and April 2026 India statutory charges module (`backend/app/quant/india_charges.py`).
+- **Live Core Execution Resilience (`P4`):** Added write-ahead `OrderIntent` ledger with deterministic `QL_<run6>_<seq>_<hash4>` IDs and timeout resolution, `ExecutionReconciler` (`GET /api/execution/reconciliation/status`, step-up `POST /api/execution/reconciliation/sync`) with startup + 60s drift auto-pause (`PAUSED_DRIFT`), feed staleness watchdog (5s Binance / 10s Kotak IST market hours) gating signals, and persistent DB `trading_halted` Kill Switch recovery across restarts.
+- **Binance Hardening & 2026 WS API v3 (`P5`):** Replaced legacy REST `listenKey` pattern with Binance WS API v3 signed `userDataStream.subscribe.signature` (`wss://ws-api.binance.com:443/ws-api/v3` live / `wss://ws-api.testnet.binance.vision/ws-api/v3` testnet), pure `Decimal` `exchangeInfo` `LOT_SIZE`/`MARKET_LOT_SIZE`/`PRICE_FILTER`/`MIN_NOTIONAL` quantization before risk validation, `X-MBX-USED-WEIGHT-1M` rate header tracking, and strict `BINANCE_TESTNET` vs `BINANCE_LIVE` isolation.
+- **Kotak Neo & SEBI April 2026 Compliance (`P6`):** Implemented daily IST session lifecycle (`UNAUTHENTICATED`, `ACTIVE`, `EXPIRED_NEEDS_TOTP`) + live `POST /api/v1/brokers/kotak_neo/reauth`, daily Scrip Master lookup (`NSE_CM`, `BSE_CM`, `NSE_FO`, `BSE_FO`) with exact lot multiples and F&O `freeze_qty` order slicer, `algo_id` audit tagging, Market Price Protection (`MPP %`) limit collar, and 2026 NSE holiday + `09:15–15:25 IST` / `15:10 MIS` cutoff guards (`backend/app/config/nse_holidays_2026.json`).
+- **Alerts, Live-Ops UI & Tooling (`P7`):** Added MultiFernet-encrypted async rate-limited/deduped Telegram & Webhook notification dispatcher (`GET/PUT /api/notifications/config`, `POST /api/notifications/test`), Live Execution Health Strip in telemetry bar, Kotak SEBI + alerts UI on `/settings/brokers`, upgraded `scripts/preflight_check.py`, and added `scripts/e2e_binance_testnet.py`.
 
 ### Changed
 - **Repository & Casing Standardization:** Standardized mixed-case `QuantLoom` references across `README.md`, `frontend/`, `backend/pyproject.toml`, `.github/ISSUE_TEMPLATE/`, and `docs/` to lowercase `ombhalodiya21/quantloom` and `ghcr.io/ombhalodiya21/quantloom-*`.

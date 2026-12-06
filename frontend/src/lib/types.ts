@@ -424,6 +424,8 @@ export type StepUpAction =
   | 'flatten_all'
   | 'vault_update'
   | 'vault_export'
+  | 'reconcile_sync'
+  | 'kotak_reauth'
 
 export interface AuthStatusResponse {
   auth_required: boolean
@@ -507,4 +509,48 @@ export interface VaultExportResponse {
   exported_at: string
   warning: string
   credentials: VaultExportCredentialItem[]
+}
+
+export interface ReconciliationDiscrepancy {
+  broker_id: string
+  kind: string
+  symbol: string
+  detail: string
+}
+
+export interface ReconciliationStatusResponse {
+  state: 'SYNCED' | 'DRIFT' | string
+  drifted: boolean
+  last_checked_at?: string | null
+  discrepancies: ReconciliationDiscrepancy[]
+  paused_runs: string[]
+}
+
+export interface LiveExecutionHealthResponse {
+  binance_ws_connected: boolean
+  binance_environment: string
+  kotak_session_state: string
+  kotak_trading_day_ist?: string | null
+  kotak_algo_id: string
+  kotak_verified_ip?: string | null
+  kotak_reauth_due: boolean
+  reconciler_state: string
+  reconciler_drifted: boolean
+  kill_switch_halted: boolean
+}
+
+export interface NotificationConfigStatusResponse {
+  telegram_enabled: boolean
+  webhook_enabled: boolean
+  telegram_configured: boolean
+  webhook_configured: boolean
+  telegram_chat_id_masked?: string | null
+  webhook_url_masked?: string | null
+}
+
+export interface NotificationTestResponse {
+  sent: boolean
+  skipped_reason?: string | null
+  message: string
+  deliveries: Array<{ channel: string; ok: boolean; status?: number; error?: string }>
 }

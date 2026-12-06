@@ -51,6 +51,7 @@ from .execution import (
 )
 from .logging_security import install_secret_scrubber, scrub_secrets
 from .market_data import MarketDataRegistry, ProviderStatus
+from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
 from .paper import (
     AlpacaPaperBroker,
     BinanceTestnetBroker,
@@ -92,10 +93,14 @@ from .schemas import (
     HealthResponse,
     KillSwitchRequest,
     KillSwitchResponse,
+    LiveExecutionHealthResponse,
     LiveOrderCreateRequest,
     LiveStrategyRunSchema,
     LiveStrategyStartRequest,
     MarketCandlesResponse,
+    NotificationConfigSaveRequest,
+    NotificationConfigStatusResponse,
+    NotificationTestResponse,
     OrderBookLevel,
     OrderBookSnapshot,
     PaperAccountSnapshot,
@@ -189,6 +194,10 @@ order_intent_manager = OrderIntentManager(session_factory=paper_session_factory)
 execution_reconciler = ExecutionReconciler(
     session_factory=paper_session_factory,
     active_brokers=connected_live_brokers,
+)
+notification_dispatcher = NotificationDispatcher(
+    session_factory=paper_session_factory,
+    vault=credential_vault,
 )
 
 _SCREENER_CATALOG: list[ScreenerInstrument] = [
@@ -302,6 +311,10 @@ async def _reconciler_loop() -> None:
             _logger.warning("Background reconciler iteration failed: %s", scrub_secrets(repr(exc)))
 
 
+async def _reconciler_alert(event_type: str, msg: str) -> None:
+    notification_dispatcher.emit_background(event_type=event_type, message=msg, severity="CRITICAL")
+
+
 async def _ensure_paper_ready() -> None:
     global _paper_db_initialized
     if _paper_db_initialized:
@@ -314,6 +327,8 @@ async def _ensure_paper_ready() -> None:
         order_intent_manager.session_factory = paper_session_factory
         execution_reconciler.session_factory = paper_session_factory
         execution_reconciler.active_brokers = connected_live_brokers
+        notification_dispatcher.session_factory = paper_session_factory
+        notification_dispatcher.vault = credential_vault
         paper_engine._lock = asyncio.Lock()
         risk_manager._lock = asyncio.Lock()
         market_registry._lock = asyncio.Lock()
@@ -325,6 +340,7 @@ async def _ensure_paper_ready() -> None:
         execution_reconciler.expected_positions_by_broker.clear()
         execution_reconciler.expected_cash_by_broker.clear()
         execution_reconciler.register_pause_callback(_pause_live_and_paper_for_drift)
+        execution_reconciler.register_alert_callback(_reconciler_alert)
         limits = await risk_manager.get_limits()
         halted = bool(limits.kill_switch_engaged or limits.trading_halted)
         _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = halted
@@ -1642,6 +1658,11 @@ async def risk_emergency_kill_switch(
             extra_cancelled_count=cancelled_paper,
         )
         live_open_orders.clear()
+        notification_dispatcher.emit_background(
+            event_type="KILL_SWITCH_ENGAGED",
+            message=f"{payload.reason} (cancelled={res['cancelled_orders']}, flattened={res['flattened_positions']})",
+            severity="CRITICAL",
+        )
     except RiskViolationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1721,6 +1742,112 @@ async def sync_execution_reconciliation() -> ReconciliationStatusResponse:
     await _ensure_paper_ready()
     snap = await execution_reconciler.sync_from_venue()
     return ReconciliationStatusResponse.model_validate(snap)
+
+
+@app.get(
+    "/api/execution/health",
+    response_model=LiveExecutionHealthResponse,
+    tags=["brokers"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_live_execution_health() -> LiveExecutionHealthResponse:
+    await _ensure_paper_ready()
+    binance = connected_live_brokers.get("binance")
+    binance_ws_connected = bool(
+        binance is not None
+        and getattr(binance, "user_stream", None) is not None
+        and getattr(binance.user_stream, "connected", False)  # type: ignore[attr-defined]
+    )
+    binance_env = (
+        binance.environment_label()  # type: ignore[attr-defined]
+        if binance is not None and hasattr(binance, "environment_label")
+        else ("BINANCE_LIVE" if settings.binance_api_key else "BINANCE_TESTNET")
+    )
+
+    kotak = connected_live_brokers.get("kotak_neo")
+    kotak_state = getattr(kotak, "session_state", None)
+    kotak_day = getattr(kotak, "session_ist_date", None)
+    kotak_algo = getattr(kotak, "algo_id", settings.kotak_algo_id)
+    kotak_ip = getattr(kotak, "_verified_public_ip", None)
+    if kotak_state is None:
+        async with paper_session_factory() as session:
+            row = await session.get(BrokerSessionState, "kotak_neo")
+            if row is not None:
+                kotak_state = row.session_state
+                kotak_day = row.trading_day_ist
+                kotak_algo = row.algo_id or kotak_algo
+                kotak_ip = row.verified_ip
+    final_kotak_state = str(kotak_state or "UNAUTHENTICATED")
+
+    return LiveExecutionHealthResponse(
+        binance_ws_connected=binance_ws_connected,
+        binance_environment=binance_env,
+        kotak_session_state=final_kotak_state,
+        kotak_trading_day_ist=kotak_day,
+        kotak_algo_id=str(kotak_algo),
+        kotak_verified_ip=kotak_ip,
+        kotak_reauth_due=check_ist_morning_reauth_due(
+            session_state=final_kotak_state,
+            session_ist_date=kotak_day,
+        ),
+        reconciler_state=execution_reconciler.state,
+        reconciler_drifted=execution_reconciler.drifted,
+        kill_switch_halted=bool(_KILL_SWITCH_STATE[EnvironmentMode.LIVE]),
+    )
+
+
+@app.get(
+    "/api/notifications/config",
+    response_model=NotificationConfigStatusResponse,
+    tags=["risk"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_notifications_config() -> NotificationConfigStatusResponse:
+    await _ensure_paper_ready()
+    return NotificationConfigStatusResponse.model_validate(
+        await notification_dispatcher.get_public_status()
+    )
+
+
+@app.put(
+    "/api/notifications/config",
+    response_model=NotificationConfigStatusResponse,
+    tags=["risk"],
+    dependencies=[
+        Depends(require_api_auth),
+        Depends(enforce_broker_rate_limit),
+        Depends(require_step_up("vault_update")),
+    ],
+)
+async def update_notifications_config(
+    payload: NotificationConfigSaveRequest,
+) -> NotificationConfigStatusResponse:
+    await _ensure_paper_ready()
+    res = await notification_dispatcher.save_config(
+        telegram_enabled=payload.telegram_enabled,
+        webhook_enabled=payload.webhook_enabled,
+        telegram_bot_token=payload.telegram_bot_token,
+        telegram_chat_id=payload.telegram_chat_id,
+        webhook_url=payload.webhook_url,
+    )
+    return NotificationConfigStatusResponse.model_validate(res)
+
+
+@app.post(
+    "/api/notifications/test",
+    response_model=NotificationTestResponse,
+    tags=["risk"],
+    dependencies=[Depends(require_api_auth), Depends(enforce_broker_rate_limit)],
+)
+async def send_test_notification() -> NotificationTestResponse:
+    await _ensure_paper_ready()
+    res = await notification_dispatcher.dispatch_alert(
+        event_type="TEST_ALERT",
+        message="QuantLoom v1.1.0 outbound notification smoke check.",
+        severity="INFO",
+        bypass_limits=True,
+    )
+    return NotificationTestResponse.model_validate(res)
 
 
 async def _execute_ai_strategist(
