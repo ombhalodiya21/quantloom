@@ -16,9 +16,9 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.config import normalize_async_database_url, settings  # noqa: E402
-from app.paper.models import create_paper_engine, create_paper_session_factory  # noqa: E402
-from app.risk.vault import FernetCredentialVault  # noqa: E402
+from app.config import normalize_async_database_url, settings
+from app.paper.models import create_paper_engine, create_paper_session_factory
+from app.risk.vault import FernetCredentialVault
 
 
 async def rotate_database_credentials(database_url: str, key_ring: str) -> int:

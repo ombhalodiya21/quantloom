@@ -209,9 +209,7 @@ def test_binance_signing_time_sync_lot_rounding_and_timeout_reconciliation(
         assert res.order_id == "777123"
         assert res.qty == pytest.approx(0.123)
         assert any(
-            "origClientOrderId=ql-fixed-client-id" in url
-            for m, url in requests_seen
-            if m == "GET"
+            "origClientOrderId=ql-fixed-client-id" in url for m, url in requests_seen if m == "GET"
         )
 
     asyncio.run(scenario())
@@ -777,9 +775,7 @@ def test_kotak_neo_totp_balances_positions_small_limit_and_kill_switch_cancel(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    db_engine = create_paper_engine(
-        f"sqlite+aiosqlite:///{(tmp_path / 'kotak_e2e.db').as_posix()}"
-    )
+    db_engine = create_paper_engine(f"sqlite+aiosqlite:///{(tmp_path / 'kotak_e2e.db').as_posix()}")
     session_factory = create_paper_session_factory(db_engine)
     vault = FernetCredentialVault(
         session_factory=session_factory,
@@ -940,4 +936,3 @@ def test_kotak_neo_totp_balances_positions_small_limit_and_kill_switch_cancel(
             "place_order",
             "cancel_order",
         ]
-

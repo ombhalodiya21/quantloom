@@ -351,11 +351,7 @@ class MarketDataRegistry:
         self.mark_tick_received(tick.symbol)
 
         async with self._lock:
-            targets = [
-                ws
-                for ws, subs in self._clients.items()
-                if not subs or tick.symbol in subs
-            ]
+            targets = [ws for ws, subs in self._clients.items() if not subs or tick.symbol in subs]
             listeners = list(self._tick_listeners)
 
         for listener in listeners:

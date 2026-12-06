@@ -11,7 +11,6 @@ BACKEND_SOURCE = Path(__file__).resolve().parents[1] / "backend_api_python"
 if str(BACKEND_SOURCE) not in sys.path:
     sys.path.insert(0, str(BACKEND_SOURCE))
 
-from env_sync_core import entries as _entries
 from env_sync_core import sync_env
 
 

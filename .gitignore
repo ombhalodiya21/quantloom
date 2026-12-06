@@ -19,6 +19,7 @@ node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
 backend/.ruff_cache/
+backend/.pytest_cache_quantloom/
 .ruff_cache/
 backend/logs/
 logs/

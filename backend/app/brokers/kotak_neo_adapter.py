@@ -533,9 +533,7 @@ class KotakNeoBroker(BaseBroker):
             )
             raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired.")
         data = raw.get("data", raw) if isinstance(raw, dict) else {}
-        net_cash = float(
-            data.get("Net", data.get("cash", data.get("AvailableMargin", 0.0))) or 0.0
-        )
+        net_cash = float(data.get("Net", data.get("cash", data.get("AvailableMargin", 0.0))) or 0.0)
         utilized = float(data.get("MarginUsed", data.get("collateral", 0.0)) or 0.0)
         return [
             BrokerBalance(
@@ -744,9 +742,7 @@ class KotakNeoBroker(BaseBroker):
             order_type=kotak_type,
             status="OPEN",
             qty=float(qty_dec),
-            message=(
-                f"Kotak Neo order accepted ({len(slices)} slice(s), algo={algo_tag})."
-            ),
+            message=(f"Kotak Neo order accepted ({len(slices)} slice(s), algo={algo_tag})."),
             raw=raw_payload,
         )
 

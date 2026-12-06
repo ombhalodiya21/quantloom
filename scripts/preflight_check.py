@@ -8,7 +8,6 @@ import base64
 import json
 import os
 import sqlite3
-import sys
 import tempfile
 import time
 import urllib.error
@@ -42,9 +41,9 @@ def _validate_multifernet_keys(raw: str) -> tuple[bool, int]:
             try:
                 if len(base64.urlsafe_b64decode(key.encode("utf-8"))) != 32:
                     return False, len(keys)
-            except Exception:
+            except (ValueError, TypeError):
                 return False, len(keys)
-        except Exception:
+        except (ValueError, TypeError):
             return False, len(keys)
     return True, len(keys)
 
@@ -129,7 +128,7 @@ def main() -> int:
                 print(f"[PASS] Outbound static IPv4 verified: {outbound_ip}")
             else:
                 print(f"[WARN] Detected outbound IPv4 {outbound_ip}; set EXPECTED_STATIC_IPV4 to enforce SEBI check.")
-        except Exception as exc:
+        except (urllib.error.URLError, json.JSONDecodeError, OSError, RuntimeError, ValueError) as exc:
             msg = f"Public IP lookup failed: {exc}"
             if args.dry_run:
                 print(f"[WARN] {msg} [dry-run]")
@@ -150,7 +149,7 @@ def main() -> int:
         con.execute("SELECT 1").fetchone()
         con.close()
         print(f"[PASS] Database config & workspace check passed ({db_url.split(':', 1)[0]}).")
-    except Exception as exc:
+    except (OSError, sqlite3.Error) as exc:
         msg = f"Database / filesystem write check failed: {exc}"
         print(f"[FAIL] {msg}")
         failures.append(msg)
@@ -165,7 +164,7 @@ def main() -> int:
             )
         else:
             raise RuntimeError(f"Unexpected health payload: {health_payload}")
-    except Exception as exc:
+    except (urllib.error.URLError, json.JSONDecodeError, OSError, RuntimeError, ValueError) as exc:
         msg = f"Backend /health unreachable at {health_url}: {exc}"
         if args.dry_run:
             print(f"[WARN] {msg} [dry-run allowed]")
@@ -187,7 +186,7 @@ def main() -> int:
                 failures.append(msg)
         else:
             print(f"[PASS] Binance connectivity & clock drift OK ({drift_ms} ms <= 1000 ms).")
-    except Exception as exc:
+    except (urllib.error.URLError, json.JSONDecodeError, OSError, ValueError, TypeError) as exc:
         msg = f"Binance time/connectivity check failed: {exc}"
         if args.dry_run:
             print(f"[WARN] {msg} [dry-run allowed]")

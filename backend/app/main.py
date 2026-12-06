@@ -1,21 +1,28 @@
 import asyncio
 import contextlib
+import hashlib
+import html
 import json
 import logging
 import math
 import time as pytime
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, cast
+from unicodedata import category, normalize
 from urllib.parse import unquote
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from .accounts import models as _account_models  # noqa: F401  # Register user account tables
+from .accounts.router import router as account_router
+from .ai import loom_agent_router
 from .ai_strategist import (
     LLMGenerationError,
     StrategyCandidate,
@@ -44,12 +51,15 @@ from .brokers import (
     StaticIpMismatchError,
     broker_plugin_registry,
 )
+from .community import datasets_router, explorer_router, forum_router
 from .config import settings
+from .education import learn_router, samples_router
 from .execution import (
     ExecutionReconciler,
     OrderIntentError,
     OrderIntentManager,
 )
+from .live_suite import live_suite_router
 from .logging_security import install_secret_scrubber
 from .market_data import MarketDataRegistry, ProviderStatus
 from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
@@ -60,10 +70,19 @@ from .paper import (
     PaperOrderError,
     PaperStrategyManager,
     PaperTradingEngine,
+    PublicContactMessage,
     create_paper_engine,
     create_paper_session_factory,
     init_paper_db,
 )
+from .projects import models as _project_models  # noqa: F401  # Register project metadata tables
+from .projects.models import BacktestRun, Project
+from .projects.router import require_project_role
+from .projects.router import router as projects_router
+from .quant.optimizer import router as optimizer_router
+from .quant.reports import compute_statutory_tax_breakdown
+from .quant.reports import router as reports_router
+from .research import notebooks_router, pipeline_router
 from .risk import (
     BrokerSessionState,
     CredentialSummary,
@@ -110,6 +129,7 @@ from .schemas import (
     PaperStrategyDeployRequest,
     PaperStrategyRunSchema,
     PositionItem,
+    PublicContactRequest,
     ReconciliationStatusResponse,
     RiskAuditLogItemSchema,
     RiskKillSwitchRequest,
@@ -124,6 +144,7 @@ from .schemas import (
     WorkspaceSnapshot,
 )
 from .security import (
+    SlidingWindowRateLimiter,
     auth_session_store,
     enforce_broker_rate_limit,
     enforce_kill_switch_rate_limit,
@@ -137,6 +158,7 @@ from .security import (
 
 install_secret_scrubber()
 _logger = logging.getLogger("quantloom.api")
+public_contact_rate_limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=3600)
 
 app = FastAPI(
     title="QuantLoom Core API",
@@ -160,9 +182,40 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
+app.include_router(account_router)
+app.include_router(projects_router)
+app.include_router(reports_router)
+app.include_router(optimizer_router)
+app.include_router(notebooks_router)
+app.include_router(pipeline_router)
+app.include_router(samples_router)
+app.include_router(learn_router)
+app.include_router(datasets_router)
+app.include_router(explorer_router)
+app.include_router(forum_router)
+app.include_router(live_suite_router)
+app.include_router(loom_agent_router)
+
+
+@app.middleware("http")
+async def enforce_scoped_api_token(request: Request, call_next):
+    """Apply scoped-token checks consistently, including API routes without legacy auth deps."""
+    authorization = request.headers.get("authorization", "")
+    token = (
+        authorization[7:].strip()
+        if authorization.lower().startswith("bearer ")
+        else request.headers.get("x-api-key", "").strip()
+    )
+    if token.startswith("ql_"):
+        try:
+            await require_api_auth(request)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
 
 market_registry = MarketDataRegistry(
     alpaca_key=settings.alpaca_api_key,
@@ -324,6 +377,8 @@ async def _ensure_paper_ready() -> None:
             return
         await init_paper_db(paper_db_engine)
         auth_session_store.bind_session_factory(paper_session_factory)
+        app.state.paper_session_factory = paper_session_factory
+        app.state.market_registry = market_registry
         order_intent_manager.session_factory = paper_session_factory
         execution_reconciler.session_factory = paper_session_factory
         execution_reconciler.active_brokers = connected_live_brokers
@@ -349,7 +404,25 @@ async def _ensure_paper_ready() -> None:
         _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = halted
         _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = halted
         await paper_engine.start()
+        app.state.paper_session_factory = paper_session_factory
+        app.state.paper_engine = paper_engine
+        app.state.paper_strategy_manager = paper_strategy_manager
+        app.state.risk_manager = risk_manager
+        app.state.execution_reconciler = execution_reconciler
+        app.state.connected_live_brokers = connected_live_brokers
         _paper_db_initialized = True
+
+
+app.state.paper_session_factory = paper_session_factory
+app.state.ensure_paper_ready = _ensure_paper_ready
+app.state.paper_db_engine = paper_db_engine
+app.state.market_registry = market_registry
+app.state.live_strategy_runs = live_strategy_runs
+app.state.paper_engine = paper_engine
+app.state.paper_strategy_manager = paper_strategy_manager
+app.state.risk_manager = risk_manager
+app.state.execution_reconciler = execution_reconciler
+app.state.connected_live_brokers = connected_live_brokers
 
 
 @asynccontextmanager
@@ -468,6 +541,92 @@ def health() -> HealthResponse:
         engine=settings.engine_name,
         sandbox_mode=settings.resolved_sandbox_mode,
     )
+
+
+def _sanitize_public_contact(value: str, *, multiline: bool = False) -> str:
+    normalized = normalize("NFKC", value).strip()
+    cleaned = "".join(
+        char for char in normalized if category(char) != "Cc" or (multiline and char in "\n\t\r")
+    )
+    return html.escape(cleaned, quote=True)
+
+
+@app.get("/api/public/status", tags=["public"])
+async def get_public_status() -> dict[str, Any]:
+    """Expose a minimal health summary with no credentials, addresses, or broker messages."""
+    try:
+        async with paper_db_engine.connect() as connection:
+            await connection.exec_driver_sql("SELECT 1")
+        database_status = "operational"
+    except Exception:
+        database_status = "unavailable"
+
+    providers = market_registry.provider_statuses()
+    binance_tick = market_registry.get_latest_tick("BTCUSDT")
+    binance_stale, _, _ = market_registry.is_feed_stale("BTCUSDT", require_seen=True)
+    binance_connected = bool(binance_tick and not binance_stale)
+
+    kotak_configured = bool(settings.kotak_neo_consumer_key or settings.kotak_neo_access_token)
+    kotak_session = "unknown"
+    kotak_ip_verified = False
+    try:
+        async with paper_session_factory() as session:
+            kotak_state = await session.get(BrokerSessionState, "kotak_neo")
+        if kotak_state is not None:
+            allowed_sessions = {"AUTHENTICATED", "REAUTH_REQUIRED", "UNAUTHENTICATED", "EXPIRED"}
+            stored_state = str(kotak_state.session_state).upper()
+            kotak_session = stored_state if stored_state in allowed_sessions else "UNKNOWN"
+            kotak_ip_verified = bool(kotak_state.verified_ip)
+    except Exception:
+        kotak_session = "unknown"
+
+    return {
+        "api": {"status": "operational"},
+        "database": {"status": database_status},
+        "sandbox_mode": settings.resolved_sandbox_mode,
+        "market_data_registry": {
+            "status": "operational" if providers else "unavailable",
+            "provider_count": len(providers),
+        },
+        "binance": {
+            "status": "connected" if binance_connected else "awaiting_market_tick",
+            "connected": binance_connected,
+        },
+        "kotak_neo": {
+            "configured": kotak_configured,
+            "session": kotak_session,
+            "static_ip_verified": kotak_ip_verified,
+        },
+    }
+
+
+@app.post("/api/public/contact", status_code=202, tags=["public"])
+async def create_public_contact(payload: PublicContactRequest, request: Request) -> dict[str, str]:
+    """Persist sanitized contact details while rate limiting by a one-way client key."""
+    client_host = request.client.host if request.client else "unknown"
+    client_key = hashlib.sha256(client_host.encode("utf-8")).hexdigest()
+    await public_contact_rate_limiter.check(client_key)
+    await _ensure_paper_ready()
+
+    name = _sanitize_public_contact(payload.name)
+    email = _sanitize_public_contact(payload.email).lower()
+    subject = _sanitize_public_contact(payload.subject)
+    message = _sanitize_public_contact(payload.message, multiline=True)
+    if not name or len(subject) < 3 or len(message) < 10:
+        raise HTTPException(status_code=422, detail="Please provide complete contact details.")
+
+    async with paper_session_factory() as session:
+        session.add(
+            PublicContactMessage(
+                id=str(uuid.uuid4()),
+                name=name,
+                email=email,
+                subject=subject,
+                message=message,
+            )
+        )
+        await session.commit()
+    return {"status": "received"}
 
 
 @app.get("/api/v1/system/telemetry", response_model=SystemTelemetryResponse, tags=["system"])
@@ -743,9 +902,21 @@ def _parse_iso_date(raw: str | None, *, end_of_day: bool) -> int | None:
     return int(datetime.combine(parsed, bound_time, tzinfo=UTC).timestamp())
 
 
-@app.post("/api/v1/backtest/run", response_model=BacktestRunResponse, tags=["backtest"])
-async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
+@app.post(
+    "/api/v1/backtest/run",
+    response_model=BacktestRunResponse,
+    tags=["backtest"],
+    dependencies=[Depends(require_api_auth)],
+)
+async def run_backtest(request: Request, payload: BacktestRunRequest) -> BacktestRunResponse:
     """Execute a sandboxed, zero-lookahead Python strategy against normalized OHLCV bars."""
+    user_id = getattr(request.state, "user_id", None)
+    if payload.project_id:
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Sign in to run a project backtest.")
+        await request.app.state.ensure_paper_ready()
+        async with request.app.state.paper_session_factory() as session:
+            await require_project_role(session, payload.project_id, str(user_id), write=True)
     clean_symbol = unquote(payload.symbol).strip().upper()
     start_ts = _parse_iso_date(payload.start_date, end_of_day=False)
     end_ts = _parse_iso_date(payload.end_date, end_of_day=True)
@@ -805,8 +976,60 @@ async def run_backtest(payload: BacktestRunRequest) -> BacktestRunResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    run_id = str(uuid.uuid4())
+    result_dump = result.model_dump()
+    tax_breakdown = compute_statutory_tax_breakdown(
+        fills=list(result_dump.get("fills") or []),
+        commission_model=payload.commission_model,
+        india_segment=payload.india_segment,
+        slippage_bps=payload.slippage_bps,
+        maker_fee_bps=payload.maker_fee_bps,
+        taker_fee_bps=payload.taker_fee_bps,
+        funding_rate_bps=payload.funding_rate_bps,
+    )
+    await request.app.state.ensure_paper_ready()
+    async with request.app.state.paper_session_factory() as session:
+        session.add(
+            BacktestRun(
+                id=run_id,
+                user_id=str(user_id) if user_id else None,
+                project_id=payload.project_id,
+                symbol=clean_symbol,
+                timeframe=payload.timeframe,
+                commission_model=payload.commission_model,
+                india_segment=payload.india_segment,
+                status="SUCCEEDED",
+                sharpe=float(result.metrics.sharpe_ratio),
+                max_drawdown=float(result.metrics.max_drawdown_pct),
+                params_json={
+                    "symbol": clean_symbol,
+                    "timeframe": payload.timeframe,
+                    "initial_capital": payload.initial_capital,
+                    "slippage_bps": payload.slippage_bps,
+                    "commission_model": payload.commission_model,
+                    "commission_pct": payload.commission_pct,
+                    "tie_breaker": payload.tie_breaker,
+                    "india_segment": payload.india_segment,
+                },
+                metrics_json=result_dump.get("metrics"),
+                equity_curve_json=result_dump.get("equity_curve"),
+                drawdown_series_json=result_dump.get("drawdown_series"),
+                trades_json=result_dump.get("trades"),
+                tax_breakdown_json=tax_breakdown,
+                logs_json=result_dump.get("logs"),
+            )
+        )
+        if payload.project_id and user_id:
+            project = await session.get(Project, payload.project_id)
+            if project is not None:
+                project.last_sharpe = float(result.metrics.sharpe_ratio)
+                project.last_max_drawdown = float(result.metrics.max_drawdown_pct)
+                project.updated_at = datetime.now(UTC)
+        await session.commit()
+
     return BacktestRunResponse(
-        **result.model_dump(),
+        **result_dump,
+        run_id=run_id,
         provider=resolved_provider,
         fallback=used_fallback,
         bars=filtered_bars,
@@ -1015,6 +1238,7 @@ def get_auth_status() -> AuthStatusResponse:
 @app.post("/api/auth/session", response_model=AuthSessionResponse, tags=["auth"])
 async def create_auth_session(
     request: Request,
+    response: Response,
     payload: AuthSessionRequest | None = None,
 ) -> AuthSessionResponse:
     """Exchange bootstrap QUANTLOOM_API_TOKEN (or dev operator request) for short-lived JWT."""
@@ -1028,6 +1252,15 @@ async def create_auth_session(
     await verify_bootstrap_token(header_token or body_token)
     ttl = payload.ttl_seconds if payload else None
     issued = auth_session_store.issue_session(ttl_seconds=ttl)
+    response.set_cookie(
+        "quantloom_session",
+        issued["access_token"],
+        httponly=True,
+        secure=settings.environment.lower() == "production",
+        samesite="lax",
+        max_age=issued["expires_in"],
+        path="/",
+    )
     return AuthSessionResponse(
         **issued,
         auth_required=bool(settings.quantloom_api_token.strip()),
@@ -1307,8 +1540,7 @@ async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> Broke
                     actor="operator",
                     broker_id="kotak_neo",
                     details=(
-                        f"Re-authenticated Kotak Neo session "
-                        f"({state_row.trading_day_ist} IST)."
+                        f"Re-authenticated Kotak Neo session ({state_row.trading_day_ist} IST)."
                     ),
                 )
             )
@@ -1593,8 +1825,7 @@ async def start_live_strategy(payload: LiveStrategyStartRequest) -> LiveStrategy
                 actor="operator",
                 broker_id=clean_broker,
                 details=(
-                    f"Started guarded live strategy {run_id} "
-                    f"on {run.symbol} ({run.timeframe})."
+                    f"Started guarded live strategy {run_id} on {run.symbol} ({run.timeframe})."
                 ),
             )
         )

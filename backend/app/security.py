@@ -90,6 +90,9 @@ class AuthSessionStore:
         *,
         ttl_seconds: int | None = None,
         scope: str = "operator",
+        subject: str = "operator",
+        auth_version: int = 0,
+        scopes: list[str] | None = None,
     ) -> dict[str, Any]:
         ttl = ttl_seconds if ttl_seconds is not None else settings.jwt_session_ttl_seconds
         ttl = max(1, min(int(ttl), 86400))
@@ -97,9 +100,13 @@ class AuthSessionStore:
         exp = now + ttl
         jti = uuid.uuid4().hex
         payload = {
-            "sub": "operator",
+            "sub": subject,
             "scope": scope,
             "type": "session",
+            "account": subject != "operator",
+            "auth_version": auth_version,
+            "scopes": scopes
+            or (["read", "backtest", "paper", "live"] if subject != "operator" else []),
             "jti": jti,
             "iat": now,
             "exp": exp,
@@ -334,12 +341,86 @@ async def verify_bootstrap_token(provided: str) -> None:
 async def require_api_auth(request: Request) -> None:
     """Verify bootstrap QUANTLOOM_API_TOKEN or a valid unrevoked short-lived session JWT."""
     expected = settings.quantloom_api_token.strip()
-    provided = _extract_request_token(request)
+    provided = _extract_request_token(request) or request.cookies.get("quantloom_session", "")
 
     if provided:
         if expected and hmac.compare_digest(provided, expected):
             return
-        await auth_session_store.verify_session_jwt(provided)
+        if provided.startswith("ql_"):
+            factory = getattr(request.app.state, "paper_session_factory", None)
+            if factory is None:
+                raise HTTPException(status_code=503, detail="Account storage is unavailable.")
+            from sqlalchemy import select
+
+            from .accounts.models import ApiToken, User
+
+            async with factory() as session:
+                row = await session.scalar(select(ApiToken).where(ApiToken.prefix == provided[:15]))
+                now = datetime.now(UTC)
+                if (
+                    row is None
+                    or row.revoked_at is not None
+                    or not hmac.compare_digest(
+                        row.token_hash, hashlib.sha256(provided.encode("utf-8")).hexdigest()
+                    )
+                ):
+                    raise HTTPException(status_code=401, detail="Invalid API token.")
+                if row.expires_at is not None and row.expires_at.replace(tzinfo=UTC) <= now:
+                    raise HTTPException(status_code=401, detail="API token has expired.")
+                user = await session.get(User, row.user_id)
+                if user is None or not user.email_verified:
+                    raise HTTPException(status_code=401, detail="Account is unavailable.")
+                row.last_used_at = now
+                await session.commit()
+                scopes = set(row.scopes)
+                request.state.user_id = user.id
+                request.state.auth_scopes = scopes
+        else:
+            decoded = await auth_session_store.verify_session_jwt(provided)
+            if decoded.get("account"):
+                factory = getattr(request.app.state, "paper_session_factory", None)
+                if factory is None:
+                    raise HTTPException(status_code=503, detail="Account storage is unavailable.")
+                from .accounts.models import User
+
+                async with factory() as session:
+                    user = await session.get(User, str(decoded.get("sub", "")))
+                    if (
+                        user is None
+                        or not user.email_verified
+                        or user.auth_version != int(decoded.get("auth_version", -1))
+                    ):
+                        raise HTTPException(
+                            status_code=401, detail="Account session has been revoked."
+                        )
+                scopes = set(decoded.get("scopes", []))
+                request.state.user_id = user.id
+                request.state.auth_scopes = scopes
+        if getattr(request.state, "user_id", None):
+            path = request.url.path
+            method = request.method.upper()
+            if (
+                path.startswith("/api/projects")
+                or path.startswith("/api/orgs")
+                or path.startswith("/api/onboarding/checklist")
+            ):
+                required = "read" if method == "GET" else "backtest"
+            elif path.startswith("/api/resources/cache/cleanup"):
+                required = "backtest"
+            elif any(
+                part in path for part in ("/live", "/brokers", "/vault", "kill-switch", "reconcile")
+            ):
+                required = "live"
+            elif "/paper" in path:
+                required = "paper"
+            elif "/backtest" in path:
+                required = "backtest"
+            else:
+                required = "read"
+            if required not in getattr(request.state, "auth_scopes", set()):
+                raise HTTPException(
+                    status_code=403, detail=f"API token requires the '{required}' scope."
+                )
         return
 
     if not expected:

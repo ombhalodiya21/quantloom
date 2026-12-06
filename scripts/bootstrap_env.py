@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-
 _ASSIGNMENT_RE = re.compile(r"^(?P<prefix>\s*(?:export\s+)?)(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=.*$")
 _INSECURE_SECRET_KEYS = {"", "quantloom-secret-key-change-me", "legacy-secret"}
 

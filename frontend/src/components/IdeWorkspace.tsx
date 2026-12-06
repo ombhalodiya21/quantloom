@@ -1,15 +1,18 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import {
   Activity,
   BarChart3,
   BookOpen,
+  Bot,
   BrainCircuit,
   Clock,
   Code2,
   History,
   Layers,
+  Sliders,
   Terminal as TerminalIcon,
 } from 'lucide-react'
 import {
@@ -17,6 +20,7 @@ import {
   deployPaperStrategy,
   fetchHealth,
   fetchMarketCandles,
+  fetchProjectFiles,
   fetchMarketProviders,
   fetchPaperAccount,
   fetchPaperStrategies,
@@ -32,11 +36,13 @@ import {
   resetRiskKillSwitch,
   resumePaperStrategy,
   runBacktest,
+  saveProjectFile,
   startLiveStrategy,
   stopPaperStrategy,
   submitPaperOrder,
   switchPaperBrokerMode,
   triggerRiskKillSwitch,
+  updateOnboardingChecklist,
 } from '@/lib/api'
 import type {
   BacktestRunResponse,
@@ -56,12 +62,15 @@ import type {
   PaperPosition,
   PaperStrategyLogItem,
   PaperStrategyRun,
+  LiveOrderCreateRequest,
   PositionItem,
   ProviderStatus,
   StepUpAction,
   SystemTelemetryResponse,
+  ProjectFileRecord,
 } from '@/lib/types'
 import { AiStrategistPanel } from './ai-strategist/AiStrategistPanel'
+import { LoomAgentDrawer } from './ai-strategist/LoomAgentDrawer'
 import { QuantLoomChart } from './chart/QuantLoomChart'
 import { CommandPalette } from './CommandPalette'
 import { BacktestControls } from './ide/BacktestControls'
@@ -75,8 +84,13 @@ import {
   PaperPositionsTable,
 } from './paper/PaperLedgerTabs'
 import { QuickTradeTicket } from './paper/QuickTradeTicket'
+import { LiveOrderTicket } from './trading/LiveOrderTicket'
+import { OrderBookDepthPanel } from './trading/OrderBookDepthPanel'
+import { SnapshotModal } from './trading/SnapshotModal'
+import { TimesAndTradesTape, type TapeTick } from './trading/TimesAndTradesTape'
 import { StepUpConfirmModal } from './StepUpConfirmModal'
 import { TelemetryStatusBar } from './TelemetryStatusBar'
+import { QuickDock } from './ui/QuickDock'
 import { useTheme } from './ThemeProvider'
 import { TopNav } from './TopNav'
 import { ALL_WATCHLIST_SYMBOLS, WatchlistSidebar } from './WatchlistSidebar'
@@ -128,7 +142,7 @@ function buildOfflineBars(symbol: string, timeframe: MarketTimeframe): OHLCVBar[
 }
 
 type SplitViewMode = 'split' | 'chart' | 'code' | 'tearsheet' | 'ai'
-type BottomDockTab = 'tearsheet' | 'positions' | 'open_orders' | 'fills' | 'logs' | 'orderbook'
+type BottomDockTab = 'positions' | 'open_orders' | 'fills' | 'logs' | 'tracebacks'
 
 function readByokCredentials(brokerMode: PaperBrokerMode): { apiKey: string; apiSecret: string } {
   if (typeof window === 'undefined') return { apiKey: '', apiSecret: '' }
@@ -150,12 +164,15 @@ function readByokCredentials(brokerMode: PaperBrokerMode): { apiKey: string; api
   return { apiKey: '', apiSecret: '' }
 }
 
-export function IdeWorkspace() {
+export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
   const { theme } = useTheme()
   const [environment, setEnvironment] = useState<EnvironmentMode>('backtest')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [splitMode, setSplitMode] = useState<SplitViewMode>('split')
-  const [bottomTab, setBottomTab] = useState<BottomDockTab>('tearsheet')
+  const [bottomTab, setBottomTab] = useState<BottomDockTab>('positions')
+  const [chartInterval, setChartInterval] = useState<MarketTimeframe | '4h'>('1h')
+  const [tickTape, setTickTape] = useState<TapeTick[]>([])
+  const [bracketPreview, setBracketPreview] = useState<{ entry: string | null; takeProfit: string | null; stopLoss: string | null }>({ entry: null, takeProfit: null, stopLoss: null })
 
   const [screenerQuery, setScreenerQuery] = useState('')
   const [activeSymbol, setActiveSymbol] = useState('BTCUSDT')
@@ -177,6 +194,71 @@ export function IdeWorkspace() {
   const [logs, setLogs] = useState<ExecutionLogEntry[]>([])
   const [activeTemplateId, setActiveTemplateId] = useState<StrategyTemplateId>('ema_crossover')
   const [code, setCode] = useState(STRATEGY_TEMPLATES[0].code)
+  const [projectFiles, setProjectFiles] = useState<ProjectFileRecord[]>([])
+  const [activeProjectFile, setActiveProjectFile] = useState('strategy.py')
+  const [dirtyProjectFiles, setDirtyProjectFiles] = useState<Set<string>>(() => new Set())
+  const [projectFileNotice, setProjectFileNotice] = useState('')
+
+  const handleEditorCode = useCallback((value: string) => {
+    setCode(value)
+    if (projectId) {
+      setProjectFiles((files) => {
+        const exists = files.some((file) => file.path === activeProjectFile)
+        return exists
+          ? files.map((file) => file.path === activeProjectFile ? { ...file, content: value } : file)
+          : [...files, { path: activeProjectFile, content: value }]
+      })
+      setDirtyProjectFiles((dirty) => new Set(dirty).add(activeProjectFile))
+    }
+  }, [activeProjectFile, projectId])
+
+  const saveActiveProjectFile = useCallback(async () => {
+    if (!projectId || !activeProjectFile) return
+    try {
+      const saved = await saveProjectFile(projectId, { path: activeProjectFile, content: code })
+      setProjectFiles((files) => files.some((file) => file.path === saved.path)
+        ? files.map((file) => file.path === saved.path ? saved : file)
+        : [...files, saved])
+      setDirtyProjectFiles((dirty) => { const next = new Set(dirty); next.delete(saved.path); return next })
+      setProjectFileNotice(`Saved ${saved.path}`)
+    } catch (error) {
+      setProjectFileNotice(error instanceof Error ? error.message : 'Project file save failed.')
+    }
+  }, [activeProjectFile, code, projectId])
+
+  useEffect(() => {
+    if (!projectId) return
+    let mounted = true
+    fetchProjectFiles(projectId).then((files) => {
+      if (!mounted) return
+      if (files.length) {
+        const first = files.find((file) => file.path === 'strategy.py') ?? files[0]
+        setProjectFiles(files)
+        setActiveProjectFile(first.path)
+        setCode(first.content)
+      } else {
+        const initial = { path: 'strategy.py', content: STRATEGY_TEMPLATES[0].code }
+        setProjectFiles([initial])
+        setActiveProjectFile(initial.path)
+        setCode(initial.content)
+      }
+    }).catch((error: unknown) => {
+      if (mounted) setProjectFileNotice(error instanceof Error ? error.message : 'Project files could not be loaded.')
+    })
+    return () => { mounted = false }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!projectId) return
+    const saveShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveActiveProjectFile()
+      }
+    }
+    window.addEventListener('keydown', saveShortcut)
+    return () => window.removeEventListener('keydown', saveShortcut)
+  }, [projectId, saveActiveProjectFile])
 
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -187,6 +269,8 @@ export function IdeWorkspace() {
   const [backtestResult, setBacktestResult] = useState<BacktestRunResponse | null>(null)
   const [backtestLoading, setBacktestLoading] = useState(false)
   const [backtestError, setBacktestError] = useState<string | null>(null)
+  const [tearSheetSnapshotOpen, setTearSheetSnapshotOpen] = useState(false)
+  const [loomAgentOpen, setLoomAgentOpen] = useState(false)
 
   const [paperAccount, setPaperAccount] = useState<PaperAccountSnapshot | null>(null)
   const [paperOrderBusy, setPaperOrderBusy] = useState(false)
@@ -207,6 +291,7 @@ export function IdeWorkspace() {
     title: string
     description: string
     confirmLabel: string
+    order?: LiveOrderCreateRequest
   } | null>(null)
   const [wsLatencyMs, setWsLatencyMs] = useState<number | null>(null)
   const [telemetry, setTelemetry] = useState<SystemTelemetryResponse | null>(null)
@@ -625,6 +710,7 @@ export function IdeWorkspace() {
           prevPricesRef.current[tick.symbol] = tick.price
           if (prev !== undefined && tick.price !== prev) {
             const direction: 'up' | 'down' = tick.price > prev ? 'up' : 'down'
+            setTickTape((current) => [{ tick, direction }, ...current].slice(0, 80))
             setFlashMap((current) => ({ ...current, [tick.symbol]: direction }))
             if (flashTimers[tick.symbol]) {
               window.clearTimeout(flashTimers[tick.symbol])
@@ -754,7 +840,7 @@ export function IdeWorkspace() {
     if (nextEnv === 'paper') {
       setBottomTab('positions')
     } else if (nextEnv === 'backtest') {
-      setBottomTab('tearsheet')
+      setBottomTab('positions')
     }
   }
 
@@ -939,7 +1025,7 @@ export function IdeWorkspace() {
     const selected = STRATEGY_TEMPLATES.find((tpl) => tpl.id === templateId)
     if (!selected) return
     setActiveTemplateId(selected.id)
-    setCode(selected.code)
+    handleEditorCode(selected.code)
   }
 
   const runBacktestWithCode = useCallback(
@@ -947,7 +1033,7 @@ export function IdeWorkspace() {
       if (killSwitchEngaged) {
         const msg = `Execution blocked: Emergency Kill Switch engaged (${environment.toUpperCase()}).`
         setBacktestError(msg)
-        setBottomTab('tearsheet')
+        setBottomTab('positions')
         setLogs((prev) => [
           {
             id: `bt-blocked-${Date.now()}`,
@@ -963,7 +1049,7 @@ export function IdeWorkspace() {
 
       setBacktestLoading(true)
       setBacktestError(null)
-      setBottomTab('tearsheet')
+      setBottomTab('positions')
 
       try {
         const result = await runBacktest({
@@ -978,9 +1064,11 @@ export function IdeWorkspace() {
           commission_pct: commissionPct,
           limit: 250,
           code: strategySource,
+          ...(projectId ? { project_id: projectId } : {}),
         })
 
         setBacktestResult(result)
+        if (projectId) void updateOnboardingChecklist({ run_backtest: true }).catch(() => undefined)
         if (result.bars.length > 0) {
           setBars(result.bars)
         }
@@ -1044,12 +1132,17 @@ export function IdeWorkspace() {
       slippageBps,
       startDate,
       timeframe,
+      projectId,
     ],
   )
 
   const handleRunBacktest = useCallback(() => {
     void runBacktestWithCode(code)
   }, [code, runBacktestWithCode])
+
+  const handleBracketPreview = useCallback((entry: string | null, takeProfit: string | null, stopLoss: string | null) => {
+    setBracketPreview({ entry, takeProfit, stopLoss })
+  }, [])
 
   const handleLiveStepUpAuthorized = useCallback(
     async (stepUpToken: string) => {
@@ -1074,7 +1167,7 @@ export function IdeWorkspace() {
         const refPx = ticks[activeSymbol]?.price ?? bars[bars.length - 1]?.close ?? 100
         const res = await placeLiveOrder(
           liveBrokerId,
-          {
+          liveStepUp.order ?? {
             symbol: activeSymbol,
             side: 'BUY',
             order_type: 'LIMIT',
@@ -1116,6 +1209,27 @@ export function IdeWorkspace() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--ql-bg)] text-[var(--ql-text)]">
       <TopNav
+        accountBalance={
+          paperAccount
+            ? new Intl.NumberFormat(paperAccount.currency === 'INR' ? 'en-IN' : 'en-US', {
+                style: 'currency',
+                currency: paperAccount.currency,
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              }).format(paperAccount.equity)
+            : undefined
+        }
+        activeWorkspaceSection={
+          environment === 'live' ? 'live' : splitMode === 'chart' ? 'data' : splitMode === 'tearsheet' ? 'backtests' : splitMode === 'ai' ? 'pipeline' : splitMode === 'code' ? 'projects' : 'lab'
+        }
+        onWorkspaceSectionChange={(section) => {
+          if (section === 'lab') setSplitMode('split')
+          else if (section === 'projects') setSplitMode('code')
+          else if (section === 'backtests') { setBottomTab('positions'); setSplitMode('tearsheet') }
+          else if (section === 'pipeline') setSplitMode('ai')
+          else if (section === 'live') handleEnvironmentSwitch('live')
+          else setSplitMode('chart')
+        }}
         environment={environment}
         onEnvironmentChange={handleEnvironmentSwitch}
         killSwitchEngaged={killSwitchEngaged}
@@ -1127,6 +1241,7 @@ export function IdeWorkspace() {
       />
 
       <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 w-72 shrink-0 flex-col">
         <WatchlistSidebar
           open={sidebarOpen}
           onToggleOpen={() => setSidebarOpen((prev) => !prev)}
@@ -1137,7 +1252,11 @@ export function IdeWorkspace() {
           ticks={ticks}
           flashMap={flashMap}
           providers={providers}
+          provider={provider}
+          onProviderChange={setProvider}
         />
+        {sidebarOpen && <div className="min-h-0 flex-1 border-r border-[var(--border-subtle)]"><TimesAndTradesTape items={tickTape.filter((item) => item.tick.symbol === activeSymbol)} /></div>}
+        </div>
 
         <div ref={workspaceMainRef} className="flex min-w-0 flex-1 flex-col">
           {/* Split Pane Toolbar */}
@@ -1158,7 +1277,7 @@ export function IdeWorkspace() {
                   onClick={() => setSplitMode(id)}
                   className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
                     splitMode === id
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                       : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                   }`}
                 >
@@ -1169,23 +1288,53 @@ export function IdeWorkspace() {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLoomAgentOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium transition ${
+                  loomAgentOpen
+                    ? 'border-[var(--accent-blue)] bg-[var(--accent-blue)] text-white'
+                    : 'border-[var(--ql-border)] bg-[var(--ql-bg)] text-[var(--ql-text)] hover:border-[var(--accent-blue)]'
+                }`}
+              >
+                <Bot className="h-3 w-3" />
+                LoomAgent
+              </button>
+              {projectId && (
+                <>
+                  <Link
+                    href={`/research/${projectId}`}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-emerald)] hover:text-[var(--accent-emerald)]"
+                  >
+                    <BookOpen className="h-3 w-3" />
+                    Notebook
+                  </Link>
+                  <Link
+                    href={`/projects/${projectId}/optimize`}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)]"
+                  >
+                    <Sliders className="h-3 w-3" />
+                    Optimize
+                  </Link>
+                </>
+              )}
               {killSwitchEngaged && (
-                <span className="rounded border border-[#D97706]/50 bg-[#D97706]/15 px-2 py-1 font-mono text-[11px] font-semibold text-[#D97706]">
+                <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-1 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">
                   HALTED
                 </span>
               )}
               {backtestResult && (
                 <span className="hidden font-mono text-[11px] text-[var(--ql-muted)] md:inline">
                   Sharpe{' '}
-                  <strong className="text-[#06B6D4]">
+                  <strong className="text-[var(--accent-cyan)]">
                     {backtestResult.metrics.sharpe_ratio.toFixed(2)}
                   </strong>{' '}
-                  • Return{' '}
+                  ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Return{' '}
                   <strong
                     className={
                       backtestResult.metrics.total_return_pct >= 0
-                        ? 'text-[#06B6D4]'
-                        : 'text-[#D97706]'
+                        ? 'text-[var(--accent-cyan)]'
+                        : 'text-[var(--accent-amber)]'
                     }
                   >
                     {backtestResult.metrics.total_return_pct >= 0 ? '+' : ''}
@@ -1220,9 +1369,9 @@ export function IdeWorkspace() {
           />
 
           {environment === 'live' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D97706]/35 bg-[#D97706]/10 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--accent-amber)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-[#D97706]/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#D97706]">
+                <span className="rounded bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-amber)]">
                   LIVE STEP-UP GUARD
                 </span>
                 <select
@@ -1247,7 +1396,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Arm Live Strategy',
                     })
                   }
-                  className="rounded border border-[#2563EB]/60 bg-[#2563EB]/15 px-2.5 py-1 font-medium text-[var(--ql-text)] hover:bg-[#2563EB]/25 disabled:opacity-50"
+                  className="rounded border border-[color-mix(in_srgb,var(--accent-blue)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] px-2.5 py-1 font-medium text-[var(--ql-text)] hover:bg-[color-mix(in_srgb,var(--accent-blue)_25%,transparent)] disabled:opacity-50"
                 >
                   Start Live Strategy
                 </button>
@@ -1262,7 +1411,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Place Live Order',
                     })
                   }
-                  className="rounded border border-[#06B6D4]/60 bg-[#06B6D4]/15 px-2.5 py-1 font-medium text-[#06B6D4] hover:bg-[#06B6D4]/25 disabled:opacity-50"
+                  className="rounded border border-[color-mix(in_srgb,var(--accent-cyan)_60%,transparent)] bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] px-2.5 py-1 font-medium text-[var(--accent-cyan)] hover:bg-[color-mix(in_srgb,var(--accent-cyan)_25%,transparent)] disabled:opacity-50"
                 >
                   Place Live Order
                 </button>
@@ -1277,7 +1426,7 @@ export function IdeWorkspace() {
                       confirmLabel: 'Flatten All & Halt',
                     })
                   }
-                  className="rounded border border-[#D97706] bg-[#D97706] px-2.5 py-1 font-semibold text-[#0D1117] hover:brightness-110"
+                  className="rounded border border-[var(--accent-amber)] bg-[var(--accent-amber)] px-2.5 py-1 font-semibold text-[var(--bg-canvas)] hover:brightness-110"
                 >
                   Flatten All Positions
                 </button>
@@ -1323,6 +1472,7 @@ export function IdeWorkspace() {
                       result={backtestResult}
                       loading={backtestLoading}
                       error={backtestError}
+                      onShareSnapshot={() => setTearSheetSnapshotOpen(true)}
                     />
                   </PanelErrorBoundary>
                 </div>
@@ -1352,6 +1502,13 @@ export function IdeWorkspace() {
                           latestTick={ticks[activeSymbol] ?? null}
                           markers={markers}
                           loading={chartLoading}
+                          chartTimeframe={chartInterval}
+                          onChartTimeframeChange={(next) => { setChartInterval(next); setTimeframe(next === '4h' ? '1h' : next) }}
+                          priceLines={[
+                            ...(bracketPreview.entry ? [{ id: 'entry', label: 'ENTRY', price: Number(bracketPreview.entry), colorToken: '--accent-blue' }] : []),
+                            ...(bracketPreview.takeProfit ? [{ id: 'tp', label: 'TAKE PROFIT', price: Number(bracketPreview.takeProfit), colorToken: '--accent-emerald' }] : []),
+                            ...(bracketPreview.stopLoss ? [{ id: 'sl', label: 'STOP LOSS', price: Number(bracketPreview.stopLoss), colorToken: '--accent-crimson' }] : []),
+                          ]}
                         />
                       </PanelErrorBoundary>
                     </section>
@@ -1364,21 +1521,41 @@ export function IdeWorkspace() {
                       aria-label="Resize chart and editor panes"
                       onMouseDown={startVerticalResize}
                       title="Drag to resize Chart & Monaco Editor"
-                      className="hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[var(--ql-border)]/70 transition hover:bg-[#2563EB] lg:flex"
+                      className="hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[var(--ql-border)]/70 transition hover:bg-[var(--accent-blue)] lg:flex"
                     >
                       <span className="h-8 w-0.5 rounded-full bg-[var(--ql-muted)]/60" />
                     </div>
                   )}
 
                   {splitMode !== 'chart' && (
-                    <section className="flex min-h-[260px] min-w-0 flex-1 flex-col bg-[var(--ql-bg)]">
+                    <section data-editor-theme={theme} className="flex min-h-[260px] min-w-0 flex-1 flex-col bg-[var(--ql-bg)]">
                       <PanelErrorBoundary panelName="Monaco Strategy IDE">
                         <StrategyEditor
                           code={code}
                           theme={theme}
                           activeTemplateId={activeTemplateId}
-                          onChangeCode={setCode}
+                          onChangeCode={handleEditorCode}
                           onSelectTemplate={handleSelectTemplate}
+                          projectId={projectId}
+                          projectFiles={projectFiles.map((file) => file.path)}
+                          activeProjectFile={activeProjectFile}
+                          dirtyProjectFiles={dirtyProjectFiles}
+                          projectFileNotice={projectFileNotice}
+                          onSelectProjectFile={(path) => {
+                            if (dirtyProjectFiles.has(activeProjectFile) && !window.confirm('Discard unsaved edits to the current file?')) return
+                            const selected = projectFiles.find((file) => file.path === path)
+                            if (selected) { setActiveProjectFile(path); setCode(selected.content); setProjectFileNotice('') }
+                          }}
+                          onSaveProjectFile={() => void saveActiveProjectFile()}
+                          onCreateProjectFile={async () => {
+                            const path = window.prompt('New project file path', 'strategies/new_strategy.py')
+                            if (!path || !projectId) return
+                            try {
+                              const file = await saveProjectFile(projectId, { path, content: '' })
+                              setProjectFiles((files) => [...files.filter((item) => item.path !== file.path), file])
+                              setActiveProjectFile(file.path); setCode(''); setProjectFileNotice(`Created ${file.path}`)
+                            } catch (error) { setProjectFileNotice(error instanceof Error ? error.message : 'Could not create file.') }
+                          }}
                         />
                       </PanelErrorBoundary>
                     </section>
@@ -1387,9 +1564,9 @@ export function IdeWorkspace() {
               )}
             </div>
 
-            {environment === 'paper' && (
-              <div className="w-80 shrink-0 border-l border-[var(--ql-border)]">
-                <PanelErrorBoundary panelName="Paper Quick-Trade Ticket">
+            <div className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-[var(--border-subtle)]">
+              <OrderBookDepthPanel orderBook={orderBook} symbol={activeSymbol} />
+              {environment === 'live' ? <LiveOrderTicket symbol={activeSymbol} referencePrice={ticks[activeSymbol]?.price ?? bars.at(-1)?.close ?? null} disabled={killSwitchEngaged} onRequestOrder={(order) => setLiveStepUp({ action: 'live_order', title: `Review Live ${order.side} ${order.symbol}`, description: `Confirm ${order.order_type} order for ${order.qty} ${order.symbol} via ${liveBrokerId}. No order is sent until you complete step-up confirmation.`, confirmLabel: 'Place Live Order', order })} /> : <PanelErrorBoundary panelName="Paper Quick-Trade Ticket">
                   <QuickTradeTicket
                     symbol={activeSymbol}
                     latestTick={ticks[activeSymbol] ?? null}
@@ -1407,10 +1584,10 @@ export function IdeWorkspace() {
                     onPauseStrategy={handlePauseStrategy}
                     onResumeStrategy={handleResumeStrategy}
                     onStopStrategy={handleStopStrategy}
+                    onBracketPreview={handleBracketPreview}
                   />
-                </PanelErrorBoundary>
-              </div>
-            )}
+                </PanelErrorBoundary>}
+            </div>
           </div>
 
           {/* Drag handle for resizing Bottom Dock */}
@@ -1420,7 +1597,7 @@ export function IdeWorkspace() {
             aria-label="Resize bottom dock height"
             onMouseDown={startDockResize}
             title="Drag to resize bottom workspace dock"
-            className="flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-t border-[var(--ql-border)] bg-[var(--ql-surface)] transition hover:bg-[#2563EB]/40"
+            className="flex h-1.5 shrink-0 cursor-row-resize items-center justify-center border-t border-[var(--ql-border)] bg-[var(--ql-surface)] transition hover:bg-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]"
           >
             <span className="h-0.5 w-10 rounded-full bg-[var(--ql-border)]" />
           </div>
@@ -1450,12 +1627,11 @@ export function IdeWorkspace() {
                     },
                     {
                       id: 'fills',
-                      label: `Trade History (${paperAccount?.fills.length ?? 0})`,
+                      label: `Order History (${paperAccount?.fills.length ?? 0})`,
                       icon: History,
                     },
-                    { id: 'tearsheet', label: 'Tear Sheet', icon: BarChart3 },
-                    { id: 'logs', label: 'Execution Logs', icon: TerminalIcon },
-                    { id: 'orderbook', label: 'Order Book', icon: BookOpen },
+                    { id: 'tracebacks', label: 'Backtest Tracebacks', icon: BookOpen },
+                    { id: 'logs', label: 'Live Logs (/ws/logs)', icon: TerminalIcon },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => (
                   <button
@@ -1464,7 +1640,7 @@ export function IdeWorkspace() {
                     onClick={() => setBottomTab(id)}
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
                       bottomTab === id
-                        ? 'bg-[var(--ql-bg)] text-[#06B6D4] ring-1 ring-[var(--ql-border)]'
+                        ? 'bg-[var(--ql-bg)] text-[var(--accent-cyan)] ring-1 ring-[var(--ql-border)]'
                         : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
                     }`}
                   >
@@ -1486,14 +1662,6 @@ export function IdeWorkspace() {
                 />
               )}
               {bottomTab === 'fills' && <PaperFillHistoryTable account={paperAccount} />}
-              {bottomTab === 'tearsheet' && (
-                <TearSheetView
-                  result={backtestResult}
-                  loading={backtestLoading}
-                  error={backtestError}
-                  compact
-                />
-              )}
               {bottomTab === 'logs' &&
                 (logs.length === 0 ? (
                   <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-[var(--ql-border)] bg-[var(--ql-bg)] p-4">
@@ -1503,7 +1671,7 @@ export function IdeWorkspace() {
                     <button
                       type="button"
                       onClick={handleRunBacktest}
-                      className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)] transition hover:border-[#06B6D4]/50"
+                      className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)] transition hover:border-[color-mix(in_srgb,var(--accent-cyan)_50%,transparent)]"
                     >
                       Run Backtest to Generate Logs
                     </button>
@@ -1518,10 +1686,10 @@ export function IdeWorkspace() {
                         <span
                           className={
                             entry.level === 'WARN'
-                              ? 'font-semibold text-[#D97706]'
+                              ? 'font-semibold text-[var(--accent-amber)]'
                               : entry.level === 'SIGNAL'
-                                ? 'font-semibold text-[#06B6D4]'
-                                : 'text-[#2563EB]'
+                                ? 'font-semibold text-[var(--accent-cyan)]'
+                                : 'text-[var(--accent-blue)]'
                           }
                         >
                           [{entry.level}]
@@ -1532,66 +1700,7 @@ export function IdeWorkspace() {
                   </div>
                 ))}
 
-              {bottomTab === 'orderbook' && (
-                <PanelErrorBoundary panelName="Order Book">
-                  {orderBook ? (
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[#06B6D4]">
-                          <span>BID SIZE</span>
-                          <span>BID PRICE</span>
-                        </div>
-                        <div className="space-y-1">
-                          {orderBook.bids.map((lvl) => (
-                            <div
-                              key={`bid-${lvl.price}`}
-                              className="flex justify-between rounded bg-[#06B6D4]/10 px-2 py-0.5"
-                            >
-                              <span>{lvl.size.toFixed(2)}</span>
-                              <span className="font-semibold text-[#06B6D4]">
-                                {lvl.price.toFixed(2)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="mb-1 flex justify-between text-[11px] text-[#D97706]">
-                          <span>ASK PRICE</span>
-                          <span>ASK SIZE</span>
-                        </div>
-                        <div className="space-y-1">
-                          {orderBook.asks.map((lvl) => (
-                            <div
-                              key={`ask-${lvl.price}`}
-                              className="flex justify-between rounded bg-[#D97706]/10 px-2 py-0.5"
-                            >
-                              <span className="font-semibold text-[#D97706]">
-                                {lvl.price.toFixed(2)}
-                              </span>
-                              <span>{lvl.size.toFixed(2)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-[var(--ql-border)] bg-[var(--ql-bg)] p-4">
-                      <p className="font-sans text-xs text-[var(--ql-muted)]">
-                        Order book snapshot unavailable for {activeSymbol}. Verify backend telemetry or switch symbols.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleRefreshTelemetry(true)}
-                        className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ql-accent-text)]"
-                      >
-                        Retry Backend Connection
-                      </button>
-                    </div>
-                  )}
-                </PanelErrorBoundary>
-              )}
-
+              {bottomTab === 'tracebacks' && (backtestResult?.logs?.length ? <div className="space-y-1">{backtestResult.logs.map((line, index) => <pre key={`${index}-${line}`} className="whitespace-pre-wrap text-[var(--text-muted)]">{line}</pre>)}</div> : <p className="text-xs text-[var(--text-muted)]">No backtest tracebacks or diagnostics are available.</p>)}
               {bottomTab === 'positions' &&
                 (environment === 'paper' ? (
                   <PaperPositionsTable
@@ -1628,13 +1737,13 @@ export function IdeWorkspace() {
                       {positions.map((pos) => (
                         <tr key={pos.symbol}>
                           <td className="py-1.5 font-semibold">{pos.symbol}</td>
-                          <td className="py-1.5 text-[#06B6D4]">{pos.side}</td>
+                          <td className="py-1.5 text-[var(--accent-cyan)]">{pos.side}</td>
                           <td className="py-1.5 text-right">{pos.quantity}</td>
                           <td className="py-1.5 text-right">{pos.avg_entry.toFixed(2)}</td>
                           <td className="py-1.5 text-right">{pos.mark_price.toFixed(2)}</td>
                           <td
                             className={`py-1.5 text-right font-semibold ${
-                              pos.unrealized_pnl >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                              pos.unrealized_pnl >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                             }`}
                           >
                             {pos.unrealized_pnl >= 0 ? '+' : ''}
@@ -1648,9 +1757,41 @@ export function IdeWorkspace() {
             </div>
           </section>
         </div>
+
+        <LoomAgentDrawer
+          open={loomAgentOpen}
+          onClose={() => setLoomAgentOpen(false)}
+          projectId={projectId}
+          symbol={activeSymbol}
+          timeframe={timeframe}
+          code={code}
+          theme={theme}
+          lastTraceback={backtestError}
+          onApplyCode={(nextCode) => setCode(nextCode)}
+          onOpen4Gate={() => setSplitMode('ai')}
+          onPaperDeployed={() => void refreshPaperState()}
+        />
       </div>
 
+      <QuickDock
+        active={environment === 'live' ? 'live' : splitMode === 'chart' ? 'chart' : splitMode === 'tearsheet' ? 'backtests' : splitMode === 'code' ? 'notebook' : 'lab'}
+        onSelect={(action) => {
+          if (action === 'lab') setSplitMode('split')
+          else if (action === 'chart') setSplitMode('chart')
+          else if (action === 'backtests') setSplitMode('tearsheet')
+          else if (action === 'live') handleEnvironmentSwitch('live')
+          else if (action === 'notebook') setSplitMode('code')
+          else if (action === 'docs') window.open('https://github.com/ombhalodiya21/quantloom#readme', '_blank', 'noopener,noreferrer')
+          else setCommandPaletteOpen(true)
+        }}
+      />
+
       <TelemetryStatusBar
+        indexTicks={[
+          { label: 'NIFTY', price: ticks['^NSEI']?.price ?? null, changePct: ticks['^NSEI']?.change_pct ?? null },
+          { label: 'SPX', price: ticks.SPY?.price ?? null, changePct: ticks.SPY?.change_pct ?? null },
+          { label: 'BTC', price: ticks.BTCUSDT?.price ?? null, changePct: ticks.BTCUSDT?.change_pct ?? null },
+        ]}
         wsStatus={wsStatus}
         wsLatencyMs={wsLatencyMs}
         providerStatus={providerStatus}
@@ -1678,6 +1819,16 @@ export function IdeWorkspace() {
         confirmLabel={liveStepUp?.confirmLabel}
         onClose={() => setLiveStepUp(null)}
         onAuthorized={handleLiveStepUpAuthorized}
+      />
+
+      <SnapshotModal
+        open={tearSheetSnapshotOpen}
+        onClose={() => setTearSheetSnapshotOpen(false)}
+        symbol={backtestResult?.symbol || activeSymbol}
+        bars={backtestResult?.bars?.length ? backtestResult.bars : bars}
+        theme={theme}
+        strategyCode={code}
+        backtestResult={backtestResult}
       />
     </div>
   )

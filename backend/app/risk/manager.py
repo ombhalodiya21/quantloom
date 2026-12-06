@@ -196,10 +196,7 @@ class RiskManager:
                 round(order.price or 0.0, 8),
             )
             last_seen = self._recent_fingerprints.get(fingerprint)
-            if (
-                last_seen is not None
-                and now_mono - last_seen < cfg.duplicate_debounce_seconds
-            ):
+            if last_seen is not None and now_mono - last_seen < cfg.duplicate_debounce_seconds:
                 await _reject(
                     "DUPLICATE_DEBOUNCE",
                     f"Duplicate order inside {cfg.duplicate_debounce_seconds:.1f}s window.",
@@ -263,9 +260,7 @@ class RiskManager:
                 for pos in positions:
                     if pos.qty <= 0:
                         continue
-                    close_side: Literal["BUY", "SELL"] = (
-                        "SELL" if pos.side == "LONG" else "BUY"
-                    )
+                    close_side: Literal["BUY", "SELL"] = "SELL" if pos.side == "LONG" else "BUY"
                     with contextlib.suppress(Exception):
                         await broker.place_order(
                             BrokerOrderRequest(

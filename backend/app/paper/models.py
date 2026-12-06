@@ -32,6 +32,19 @@ class Base(DeclarativeBase):
     """Declarative base for QuantLoom paper trading persistence tables."""
 
 
+class PublicContactMessage(Base):
+    """Sanitized public contact submissions, persisted without network identifiers."""
+
+    __tablename__ = "public_contact_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    subject: Mapped[str] = mapped_column(String(160))
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
 class PaperPortfolio(Base):
     __tablename__ = "paper_portfolios"
 
@@ -148,7 +161,9 @@ def create_paper_engine(database_url: str) -> AsyncEngine:
     """Build an async SQLAlchemy engine supporting SQLite (aiosqlite) and PostgreSQL (asyncpg)."""
     normalized = normalize_async_database_url(database_url)
     is_sqlite = normalized.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    connect_args: dict[str, object] = (
+        {"check_same_thread": False, "timeout": 30.0} if is_sqlite else {}
+    )
     return create_async_engine(
         normalized,
         echo=False,
@@ -166,6 +181,9 @@ def create_paper_session_factory(engine: AsyncEngine) -> async_sessionmaker[Asyn
 async def init_paper_db(engine: AsyncEngine) -> None:
     """Create paper trading database tables idempotently and migrate v1.1.0 columns."""
     async with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            await conn.execute(text("PRAGMA journal_mode=WAL"))
+            await conn.execute(text("PRAGMA busy_timeout=15000"))
         await conn.run_sync(Base.metadata.create_all)
 
         def _migrate_columns(sync_conn: object) -> None:
@@ -179,5 +197,25 @@ async def init_paper_db(engine: AsyncEngine) -> None:
                             "ADD COLUMN trading_halted BOOLEAN DEFAULT FALSE"
                         )
                     )
+            if inspector.has_table("backtest_runs"):
+                run_cols = {c["name"] for c in inspector.get_columns("backtest_runs")}
+                additions = [
+                    ("symbol", "VARCHAR(32)"),
+                    ("timeframe", "VARCHAR(8)"),
+                    ("commission_model", "VARCHAR(32)"),
+                    ("india_segment", "VARCHAR(24)"),
+                    ("params_json", "JSON"),
+                    ("metrics_json", "JSON"),
+                    ("equity_curve_json", "JSON"),
+                    ("drawdown_series_json", "JSON"),
+                    ("trades_json", "JSON"),
+                    ("tax_breakdown_json", "JSON"),
+                    ("logs_json", "JSON"),
+                ]
+                for col_name, col_type in additions:
+                    if col_name not in run_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE backtest_runs ADD COLUMN {col_name} {col_type}")
+                        )
 
         await conn.run_sync(_migrate_columns)

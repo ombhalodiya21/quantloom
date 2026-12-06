@@ -1,33 +1,12 @@
 @import "tailwindcss";
 
-:root,
-html[data-theme="dark"] {
-  --ql-bg: #0D1117;
-  --ql-surface: #161B22;
-  --ql-border: #30363D;
-  --ql-primary: #2563EB;
-  --ql-accent: #06B6D4;
-  --ql-warning: #D97706;
-  --ql-text: #E2E8F0;
-  --ql-muted: #94A3B8;
-  --ql-accent-text: #06B6D4;
-  --ql-warn-text: #D97706;
-  color-scheme: dark;
+:root {
+  --font-inter: Arial, Helvetica, sans-serif;
+  --font-space-grotesk: Arial, Helvetica, sans-serif;
+  --font-jetbrains-mono: Consolas, "Courier New", monospace;
 }
-
-html[data-theme="light"] {
-  --ql-bg: #E2E8F0;
-  --ql-surface: #F8FAFC;
-  --ql-border: #CBD5E1;
-  --ql-primary: #2563EB;
-  --ql-accent: #06B6D4;
-  --ql-warning: #D97706;
-  --ql-text: #0D1117;
-  --ql-muted: #475569;
-  --ql-accent-text: #0E7490;
-  --ql-warn-text: #B45309;
-  color-scheme: light;
-}
+@import "../styles/tokens.css";
+@config "../../tailwind.config.mjs";
 
 * {
   box-sizing: border-box;
@@ -43,6 +22,21 @@ body {
   color: var(--ql-text);
   font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+body { background: var(--bg-canvas); color: var(--text-primary); }
+
+.ql-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+
+.ql-dock {
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--bg-canvas) 42%, transparent);
+  backdrop-filter: blur(18px);
 }
 
 h1,
@@ -61,13 +55,22 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
+.tabular-nums,
+.financial-number,
+[data-financial],
+time,
+table td,
+table th {
+  font-variant-numeric: tabular-nums;
+}
+
 button {
   cursor: pointer;
 }
 
 @keyframes qlFlashUp {
   0% {
-    background-color: rgba(16, 185, 129, 0.28);
+    background-color: color-mix(in srgb, var(--accent-emerald) 28%, transparent);
   }
   100% {
     background-color: transparent;
@@ -76,7 +79,7 @@ button {
 
 @keyframes qlFlashDown {
   0% {
-    background-color: rgba(244, 63, 94, 0.28);
+    background-color: color-mix(in srgb, var(--accent-crimson) 28%, transparent);
   }
   100% {
     background-color: transparent;

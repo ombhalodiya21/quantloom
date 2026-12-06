@@ -162,6 +162,7 @@ interface BacktestMetrics {
 }
 
 export interface BacktestRunRequest {
+  project_id?: string
   symbol: string
   timeframe: MarketTimeframe
   provider: MarketProviderName
@@ -175,7 +176,35 @@ export interface BacktestRunRequest {
   code: string
 }
 
+export type ProjectMarketPreset = 'CRYPTO' | 'INDIA_NSE_NFO' | 'US_EQUITIES'
+
+export interface ManagedProject {
+  id: string
+  org_id: string | null
+  owner_id: string
+  name: string
+  description: string
+  market_preset: ProjectMarketPreset
+  language: 'python'
+  last_sharpe: number | null
+  last_max_drawdown: number | null
+  updated_at: string
+}
+
+export interface ProjectFileRecord {
+  path: string
+  content: string
+  updated_at?: string
+}
+
+export interface OrganizationSummary {
+  id: string
+  name: string
+  role: 'OWNER' | 'ADMIN' | 'QUANT' | 'VIEWER'
+}
+
 export interface BacktestRunResponse {
+  run_id?: string | null
   symbol: string
   timeframe: MarketTimeframe
   provider: string
@@ -553,4 +582,486 @@ export interface NotificationTestResponse {
   skipped_reason?: string | null
   message: string
   deliveries: Array<{ channel: string; ok: boolean; status?: number; error?: string }>
+}
+
+export interface BacktestRunSummary {
+  id: string
+  project_id?: string | null
+  user_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe | string
+  commission_model: CommissionModel | string
+  india_segment?: string | null
+  status: string
+  sharpe?: number | null
+  max_drawdown?: number | null
+  total_return_pct?: number | null
+  profit_factor?: number | null
+  win_rate_pct?: number | null
+  total_trades: number
+  created_at: string
+}
+
+export interface BacktestRunDetail extends BacktestRunSummary {
+  params: Record<string, unknown>
+  metrics: Partial<BacktestMetrics> & Record<string, unknown>
+  equity_curve: CurvePoint[]
+  drawdown_series: CurvePoint[]
+  trades: BacktestTradeRecord[]
+  tax_breakdown: Record<string, unknown>
+  logs: string[]
+}
+
+export interface BacktestCompareRunSummary {
+  run_id: string
+  symbol: string
+  timeframe: string
+  commission_model: string
+  created_at: string
+  total_return_pct: number
+  sharpe_ratio: number
+  sortino_ratio: number
+  calmar_ratio: number
+  profit_factor: number
+  win_rate_pct: number
+  max_drawdown_pct: number
+  net_profit: number
+  total_trades: number
+}
+
+export interface BacktestCompareDeltaRow {
+  metric: string
+  winner_run_id: string
+  values: Record<string, { value: number; delta: number }>
+}
+
+export interface BacktestCompareResponse {
+  timestamps: number[]
+  runs: BacktestCompareRunSummary[]
+  series: Array<{ run_id: string; label: string; points: CurvePoint[] }>
+  winners: Record<string, string>
+  deltas: BacktestCompareDeltaRow[]
+}
+
+export type OptimizationMode = 'GRID' | 'RANDOM'
+export type OptimizationObjective = 'sharpe' | 'calmar' | 'total_return' | 'profit_factor'
+
+export interface ParamRangeSpec {
+  name: string
+  min_val: number | string
+  max_val: number | string
+  step: number | string
+  param_type: 'int' | 'decimal'
+}
+
+export interface OptimizationJobSummary {
+  id: string
+  project_id?: string | null
+  user_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe | string
+  mode: OptimizationMode
+  objective: OptimizationObjective
+  param_space: ParamRangeSpec[]
+  total_runs: number
+  completed_runs: number
+  failed_runs: number
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELLED' | string
+  best_run_id?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface OptimizationTrial {
+  id: string
+  job_id: string
+  trial_idx: number
+  params: Record<string, number>
+  metrics: Record<string, number>
+  objective_score?: number | null
+  logs: string[]
+  status: 'SUCCEEDED' | 'FAILED' | string
+  error?: string | null
+  created_at: string
+}
+
+export interface OptimizationHeatmapCell {
+  x: number
+  y: number
+  score: number
+  trial_id: string
+  params: Record<string, number>
+}
+
+export interface OptimizationHeatmap {
+  x_param: string
+  y_param: string
+  x_values: number[]
+  y_values: number[]
+  cells: OptimizationHeatmapCell[]
+}
+
+export interface OptimizationJobDetail extends OptimizationJobSummary {
+  code: string
+  trials: OptimizationTrial[]
+  heatmap: OptimizationHeatmap | null
+}
+
+export interface NotebookDataFrameOutput {
+  output_type: 'dataframe'
+  columns: string[]
+  rows: Array<Array<string | number | null>>
+  shape: [number, number]
+}
+
+export interface NotebookChartOutput {
+  output_type: 'chart_json'
+  chart_type: 'line' | 'candlestick'
+  title: string
+  series?: Array<{ name: string; points: Array<{ time: number; value: number }> }>
+  candles?: Array<{ time: number; open: number; high: number; low: number; close: number }>
+}
+
+export interface NotebookImageOutput {
+  output_type: 'image_png'
+  data: string
+}
+
+export interface NotebookStreamOrTextOutput {
+  output_type: 'stream' | 'text' | 'error'
+  name?: string
+  text: string
+}
+
+export type NotebookOutput =
+  | NotebookDataFrameOutput
+  | NotebookChartOutput
+  | NotebookImageOutput
+  | NotebookStreamOrTextOutput
+
+export interface NotebookCell {
+  id: string
+  cell_type: 'code' | 'markdown'
+  source: string
+  outputs: NotebookOutput[]
+  execution_count?: number | null
+}
+
+export interface ResearchNotebook {
+  id: string
+  project_id: string
+  title: string
+  cells: NotebookCell[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ExecuteCellResponse {
+  cell_id: string
+  execution_count: number
+  duration_ms: number
+  stdout: string
+  stderr: string
+  outputs: NotebookOutput[]
+}
+
+export type ResearchStage =
+  | 'IDEATION'
+  | 'RESEARCH'
+  | 'BACKTESTING'
+  | 'VALIDATION'
+  | 'PAPER'
+  | 'LIVE'
+  | 'ARCHIVED'
+
+export type PriorityLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+export type ScorecardVerdict = 'PAPER-READY' | 'REJECTED'
+
+export interface ResearchIdea {
+  id: string
+  org_id?: string | null
+  owner_id?: string | null
+  project_id?: string | null
+  title: string
+  hypothesis: string
+  asset_class: ProjectMarketPreset
+  stage: ResearchStage
+  priority: PriorityLevel
+  linked_notebook_id?: string | null
+  latest_backtest_id?: string | null
+  scorecard_verdict?: ScorecardVerdict | null
+  latest_sharpe?: number | null
+  latest_max_drawdown?: number | null
+  notes: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SpawnIdeaResponse {
+  idea: ResearchIdea
+  project_id: string
+  notebook_id: string
+}
+
+export interface SampleAlgorithm {
+  slug: string
+  title: string
+  market: ProjectMarketPreset
+  category: string
+  default_symbol: string
+  timeframe: MarketTimeframe | string
+  commission_model: CommissionModel | string
+  india_segment?: string | null
+  summary: string
+  params: Record<string, string | number>
+  code: string
+}
+
+export interface LearnLesson {
+  slug: string
+  title: string
+  duration: string
+  sample_slug: string
+  doc_slug: string
+  summary: string
+  takeaways: string[]
+  completed: boolean
+}
+
+export interface LearnCourse {
+  slug: string
+  title: string
+  level: string
+  duration: string
+  summary: string
+  lessons: LearnLesson[]
+  completed_count: number
+  total_count: number
+}
+
+export interface DatasetSchemaField {
+  name: string
+  type: string
+}
+
+export interface DatasetSummary {
+  id: string
+  name: string
+  provider: string
+  asset_class: string
+  resolutions: string[]
+  history_span: string
+  byok_required: boolean
+  byok_badge: string
+  description: string
+  symbols: string[]
+  schema_fields: DatasetSchemaField[]
+  provider_configured: boolean
+  provider_mode: string
+}
+
+export interface DatasetPreviewResponse {
+  dataset: DatasetSummary
+  symbol: string
+  timeframe: MarketTimeframe | string
+  fallback: boolean
+  bar_count: number
+  bars: OHLCVBar[]
+}
+
+export interface PublicStrategyItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  summary: string
+  market_preset: ProjectMarketPreset
+  symbol: string
+  timeframe: MarketTimeframe | string
+  metrics: Record<string, string | number>
+  sparkline: number[]
+  upvotes: number
+  bookmarks: number
+  created_at: string
+  code?: string
+}
+
+export interface ForumReplyItem {
+  id: string
+  post_id: string
+  author_id?: string | null
+  author_name: string
+  body: string
+  is_accepted_answer: boolean
+  upvotes: number
+  created_at: string
+}
+
+export interface ForumPostItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  body: string
+  tags: string[]
+  upvotes: number
+  reply_count?: number
+  has_accepted_answer?: boolean
+  replies?: ForumReplyItem[]
+  created_at: string
+}
+
+export interface ResearchCommentItem {
+  id: string
+  author_name: string
+  body: string
+  created_at: string
+}
+
+export interface ResearchPostItem {
+  id: string
+  author_id?: string | null
+  author_name: string
+  title: string
+  summary: string
+  body: string
+  tags: string[]
+  linked_backtest_id?: string | null
+  linked_notebook_id?: string | null
+  snapshot_metrics: Record<string, number>
+  upvotes: number
+  comments: ResearchCommentItem[]
+  created_at: string
+}
+
+export interface LiveDeploymentSummary {
+  deployment_id: string
+  mode: 'LIVE' | 'PAPER' | string
+  broker_id: string
+  symbol: string
+  timeframe: string
+  status: string
+  created_at: string
+  risk_level: 'low' | 'medium' | 'high'
+}
+
+export interface LiveDeploymentSummaryDetail {
+  deployment: LiveDeploymentSummary
+  account: {
+    currency: string
+    initial_capital: number
+    balance: number
+    equity: number
+    unrealized_pnl: number
+    realized_pnl: number
+    margin_used: number
+    margin_available: number
+  }
+  equity_comparison: Array<{
+    timestamp: number
+    live_equity: number
+    backtest_baseline: number
+  }>
+  pnl_distribution: Array<{ bucket: string; profit: number; loss: number }>
+  objectives_kpis: Array<{
+    id: string
+    label: string
+    value: string | number
+    delta: string
+    positive: boolean
+    points: number[]
+  }>
+}
+
+export interface LiveDeploymentOrderRow {
+  order_id: string
+  client_order_id: string
+  symbol: string
+  side: 'BUY' | 'SELL' | string
+  order_type: string
+  qty: number
+  filled_qty: number
+  fill_price?: number | null
+  slippage_bps: number
+  status: string
+  created_at: string
+}
+
+export interface LiveDeploymentPortfolioResponse {
+  deployment_id: string
+  currency: string
+  cash: number
+  equity: number
+  unrealized_pnl: number
+  realized_pnl: number
+  margin_utilization_pct: number
+  holdings: Array<{
+    symbol: string
+    side: string
+    qty: number
+    avg_entry_price: number
+    mark_price: number
+    unrealized_pnl: number
+    product: string
+  }>
+}
+
+export interface LiveDeploymentRiskNewsResponse {
+  deployment_id: string
+  guardrails: {
+    daily_loss_pct: number
+    daily_loss_limit_pct: number
+    daily_loss_used_ratio: number
+    max_order_notional_pct: number
+    notional_used_pct: number
+    orders_per_sec: number
+    ops_limit: number
+    feed_stale: boolean
+    reconciler_state: string
+    reconciler_drifted: boolean
+    kill_switch_halted: boolean
+    kotak_session_state: string
+    kotak_algo_id: string
+    kotak_static_ip?: string | null
+    kotak_reauth_due: boolean
+    binance_ws_connected: boolean
+  }
+  news: Array<{
+    id: string
+    symbol: string
+    headline: string
+    source: string
+    severity: 'LOW' | 'MEDIUM' | 'HIGH' | string
+    published_at: string
+    url: string
+  }>
+}
+
+export type LoomAgentAction =
+  | 'chat'
+  | 'fix_traceback'
+  | 'propose_diff'
+  | 'run_backtest'
+  | 'optimize'
+  | 'create_notebook_cell'
+  | 'deploy_paper'
+  | 'prepare_live_draft'
+
+export interface LoomAgentResponse {
+  reply: string
+  steps: Array<{ tool: string; status: string; detail: string }>
+  live_blocked: boolean
+  live_draft: {
+    symbol: string
+    timeframe: string
+    requires_human_step_up: boolean
+    auto_executed: boolean
+  } | null
+  original_code?: string | null
+  proposed_code?: string | null
+  proposed_diff?: string | null
+  backtest_metrics?: Partial<BacktestMetrics> | null
+  optimization_job_id?: string | null
+  notebook_id?: string | null
+  paper_run_id?: string | null
 }

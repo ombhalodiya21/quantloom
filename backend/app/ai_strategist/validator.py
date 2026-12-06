@@ -635,9 +635,7 @@ async def run_validation_pipeline(
             "IS alpha decayed OOS; smooth EMA lookbacks or add an ADX/volatility filter."
         )
     if not dd_ok:
-        suggestions.append(
-            "Lower Risk per Trade % (e.g. 0.5%) or tighten ATR stop-loss multiple."
-        )
+        suggestions.append("Lower Risk per Trade % (e.g. 0.5%) or tighten ATR stop-loss multiple.")
 
     await notify("complete", 100, f"Validation completed: {verdict}")
 

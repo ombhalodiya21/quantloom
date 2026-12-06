@@ -18,10 +18,10 @@ _SEBI_RATE = Decimal("0.000001")  # INR 10 per crore (0.0001%)
 # April 2026 STT rates (Securities Transaction Tax rounded to nearest Rupee)
 _STT_RATES: dict[str, tuple[Decimal, Decimal]] = {
     # segment: (buy_rate, sell_rate)
-    "NSE_EQ_CNC": (Decimal("0.001"), Decimal("0.001")),      # 0.1% both buy & sell
-    "NSE_EQ_MIS": (_ZERO, Decimal("0.00025")),               # 0.025% sell only
-    "NFO_FUT": (_ZERO, Decimal("0.0005")),                   # 0.05% sell only (Apr 2026)
-    "NFO_OPT": (_ZERO, Decimal("0.0015")),                   # 0.15% option premium sell (Apr 2026)
+    "NSE_EQ_CNC": (Decimal("0.001"), Decimal("0.001")),  # 0.1% both buy & sell
+    "NSE_EQ_MIS": (_ZERO, Decimal("0.00025")),  # 0.025% sell only
+    "NFO_FUT": (_ZERO, Decimal("0.0005")),  # 0.05% sell only (Apr 2026)
+    "NFO_OPT": (_ZERO, Decimal("0.0015")),  # 0.15% option premium sell (Apr 2026)
 }
 _ITM_EXERCISE_STT_RATE = Decimal("0.0015")  # 0.15% on exercised ITM buyer
 
@@ -35,8 +35,8 @@ _EXCHANGE_TXN_RATES: dict[str, Decimal] = {
 _STAMP_BUY_RATES: dict[str, Decimal] = {
     "NSE_EQ_CNC": Decimal("0.00015"),  # 0.015%
     "NSE_EQ_MIS": Decimal("0.00003"),  # 0.003%
-    "NFO_FUT": Decimal("0.00002"),     # 0.002%
-    "NFO_OPT": Decimal("0.00003"),     # 0.003%
+    "NFO_FUT": Decimal("0.00002"),  # 0.002%
+    "NFO_OPT": Decimal("0.00003"),  # 0.003%
 }
 
 
@@ -125,11 +125,7 @@ def calculate_india_charges(
 
     exch_d = _round_paisa(gross * _EXCHANGE_TXN_RATES[clean_seg])
     sebi_d = _round_paisa(gross * _SEBI_RATE)
-    stamp_d = (
-        _round_rupee(gross * _STAMP_BUY_RATES[clean_seg])
-        if clean_side == "BUY"
-        else _ZERO
-    )
+    stamp_d = _round_rupee(gross * _STAMP_BUY_RATES[clean_seg]) if clean_side == "BUY" else _ZERO
     gst_d = _round_paisa((brok_d + exch_d + sebi_d) * _GST_RATE)
     total_d = brok_d + stt_d + exch_d + sebi_d + stamp_d + gst_d
 

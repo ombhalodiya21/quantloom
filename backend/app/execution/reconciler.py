@@ -323,9 +323,7 @@ class ExecutionReconciler:
                     logger.warning("Reconciler failed querying broker %s: %s", broker_id, exc)
                     continue
 
-                venue_by_cid = {
-                    o.client_order_id: o for o in venue_orders if o.client_order_id
-                }
+                venue_by_cid = {o.client_order_id: o for o in venue_orders if o.client_order_id}
                 venue_by_oid = {o.order_id: o for o in venue_orders if o.order_id}
                 local_intents = [i for i in open_intents if i.broker_id == broker_id]
                 tracked_pos = self.expected_positions_by_broker.get(broker_id, {})
@@ -338,9 +336,7 @@ class ExecutionReconciler:
                     "venue_open_orders": len(venue_orders),
                     "venue_positions": {
                         p.symbol.upper(): str(
-                            to_decimal(p.qty)
-                            if p.side == "LONG"
-                            else -to_decimal(p.qty)
+                            to_decimal(p.qty) if p.side == "LONG" else -to_decimal(p.qty)
                         )
                         for p in venue_positions
                     },
@@ -355,8 +351,7 @@ class ExecutionReconciler:
                                 "kind": "UNKNOWN_ORDER_INTENT",
                                 "symbol": intent.symbol,
                                 "detail": (
-                                    f"Intent {intent.client_order_id} "
-                                    "in UNKNOWN_SUBMIT_STATE."
+                                    f"Intent {intent.client_order_id} in UNKNOWN_SUBMIT_STATE."
                                 ),
                             }
                         )
@@ -400,9 +395,8 @@ class ExecutionReconciler:
                     if i.broker_id == broker_id and i.broker_order_id
                 }
                 for vo in venue_orders:
-                    if (
-                        (vo.client_order_id and vo.client_order_id not in known_cids)
-                        or (not vo.client_order_id and vo.order_id not in known_oids)
+                    if (vo.client_order_id and vo.client_order_id not in known_cids) or (
+                        not vo.client_order_id and vo.order_id not in known_oids
                     ):
                         discrepancies.append(
                             {
@@ -419,9 +413,7 @@ class ExecutionReconciler:
                 # 3. Position drift check (Decimal math)
                 venue_pos_map: dict[str, Decimal] = {}
                 for pos in venue_positions:
-                    signed_qty = (
-                        to_decimal(pos.qty) if pos.side == "LONG" else -to_decimal(pos.qty)
-                    )
+                    signed_qty = to_decimal(pos.qty) if pos.side == "LONG" else -to_decimal(pos.qty)
                     key = pos.symbol.strip().upper()
                     venue_pos_map[key] = venue_pos_map.get(key, Decimal("0")) + signed_qty
 
@@ -555,9 +547,7 @@ class ExecutionReconciler:
 
                 pos_map: dict[str, Decimal] = {}
                 for pos in venue_positions:
-                    signed_qty = (
-                        to_decimal(pos.qty) if pos.side == "LONG" else -to_decimal(pos.qty)
-                    )
+                    signed_qty = to_decimal(pos.qty) if pos.side == "LONG" else -to_decimal(pos.qty)
                     key = pos.symbol.strip().upper()
                     pos_map[key] = pos_map.get(key, Decimal("0")) + signed_qty
                 self.expected_positions_by_broker[broker_id] = pos_map

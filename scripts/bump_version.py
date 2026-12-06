@@ -70,7 +70,7 @@ def main(argv: list[str]) -> int:
         total += _patch(rel_path, pattern, repl, version)
 
     print(f"\nDone. {total} substitution(s) across {len(PATCHES)} optional target(s).")
-    print("Release flow: commit, then `git tag v{0} && git push --tags`.".format(version))
+    print(f"Release flow: commit, then `git tag v{version} && git push --tags`.")
     return 0
 
 

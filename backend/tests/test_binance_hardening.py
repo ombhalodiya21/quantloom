@@ -62,10 +62,7 @@ def test_decimal_quantization_lot_size_market_lot_and_min_notional() -> None:
 
 def test_binance_ws_api_user_data_stream_v3_no_listen_key() -> None:
     src = (
-        Path(__file__).resolve().parents[1]
-        / "app"
-        / "brokers"
-        / "binance_adapter.py"
+        Path(__file__).resolve().parents[1] / "app" / "brokers" / "binance_adapter.py"
     ).read_text(encoding="utf-8")
     assert "/api/v3/userDataStream" not in src
     assert "listenKey" not in src

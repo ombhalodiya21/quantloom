@@ -35,11 +35,131 @@ import type {
   SystemTelemetryResponse,
   VaultExportResponse,
   WorkspaceSnapshot,
+  ManagedProject,
+  ProjectFileRecord,
+  ProjectMarketPreset,
+  OrganizationSummary,
+  BacktestRunSummary,
+  BacktestRunDetail,
+  BacktestCompareResponse,
+  ParamRangeSpec,
+  OptimizationMode,
+  OptimizationObjective,
+  OptimizationJobSummary,
+  OptimizationJobDetail,
+  NotebookCell,
+  ResearchNotebook,
+  ExecuteCellResponse,
+  ResearchIdea,
+  ResearchStage,
+  PriorityLevel,
+  ScorecardVerdict,
+  SpawnIdeaResponse,
+  SampleAlgorithm,
+  LearnCourse,
+  DatasetSummary,
+  DatasetPreviewResponse,
+  PublicStrategyItem,
+  ForumPostItem,
+  ForumReplyItem,
+  ResearchPostItem,
+  ResearchCommentItem,
+  LiveDeploymentSummary,
+  LiveDeploymentSummaryDetail,
+  LiveDeploymentOrderRow,
+  LiveDeploymentPortfolioResponse,
+  LiveDeploymentRiskNewsResponse,
+  LoomAgentAction,
+  LoomAgentResponse,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 const SESSION_STORAGE_KEY = 'quantloom_session_jwt_v1'
 const STEP_UP_HEADER = 'X-QuantLoom-Step-Up'
+
+export function fetchProjects(): Promise<ManagedProject[]> {
+  return requestJson<ManagedProject[]>('/api/projects')
+}
+
+export function createProject(payload: {
+  name: string
+  description: string
+  market_preset: ProjectMarketPreset
+}): Promise<ManagedProject> {
+  return requestJson<ManagedProject>('/api/projects', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function cloneProject(projectId: string): Promise<ManagedProject> {
+  return requestJson<ManagedProject>(`/api/projects/${encodeURIComponent(projectId)}/clone`, { method: 'POST' })
+}
+
+export function deleteProject(projectId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
+}
+
+export function fetchProjectFiles(projectId: string): Promise<ProjectFileRecord[]> {
+  return requestJson<ProjectFileRecord[]>(`/api/projects/${encodeURIComponent(projectId)}/files`)
+}
+
+export function saveProjectFile(projectId: string, file: ProjectFileRecord): Promise<ProjectFileRecord> {
+  return requestJson<ProjectFileRecord>(`/api/projects/${encodeURIComponent(projectId)}/files`, { method: 'PUT', body: JSON.stringify(file) })
+}
+
+export function fetchOnboardingChecklist(): Promise<{ steps: Record<string, boolean> }> {
+  return requestJson<{ steps: Record<string, boolean> }>('/api/onboarding/checklist')
+}
+
+export function updateOnboardingChecklist(steps: Record<string, boolean>): Promise<{ steps: Record<string, boolean> }> {
+  return requestJson<{ steps: Record<string, boolean> }>('/api/onboarding/checklist', { method: 'PATCH', body: JSON.stringify({ steps }) })
+}
+
+export function fetchOrganizations(): Promise<OrganizationSummary[]> {
+  return requestJson<OrganizationSummary[]>('/api/orgs')
+}
+
+export function createOrganization(name: string): Promise<OrganizationSummary> {
+  return requestJson<OrganizationSummary>('/api/orgs', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export function fetchOrganization(orgId: string): Promise<OrganizationSummary> {
+  return requestJson<OrganizationSummary>(`/api/orgs/${encodeURIComponent(orgId)}`)
+}
+
+export function updateOrganization(orgId: string, name: string): Promise<{ id: string; name: string }> {
+  return requestJson(`/api/orgs/${encodeURIComponent(orgId)}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+}
+
+export interface OrganizationMember {
+  user_id: string
+  email: string
+  full_name: string
+  role: OrganizationSummary['role']
+  joined_at: string
+}
+
+export function fetchOrganizationMembers(orgId: string): Promise<OrganizationMember[]> {
+  return requestJson<OrganizationMember[]>(`/api/orgs/${encodeURIComponent(orgId)}/members`)
+}
+
+export function addOrganizationMember(orgId: string, email: string, role: 'ADMIN' | 'QUANT' | 'VIEWER') {
+  return requestJson<OrganizationMember>(`/api/orgs/${encodeURIComponent(orgId)}/members`, { method: 'POST', body: JSON.stringify({ email, role }) })
+}
+
+export function changeOrganizationMemberRole(orgId: string, memberId: string, role: OrganizationSummary['role']) {
+  return requestJson<{ user_id: string; role: OrganizationSummary['role'] }>(`/api/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`, { method: 'PATCH', body: JSON.stringify({ role }) })
+}
+
+export function removeOrganizationMember(orgId: string, memberId: string) {
+  return requestJson<{ removed: boolean }>(`/api/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`, { method: 'DELETE' })
+}
+
+export function fetchResourceUsage(): Promise<Record<string, number | string | null>> {
+  return requestJson<Record<string, number | string | null>>('/api/resources/usage')
+}
+
+export function cleanupResourceCache(): Promise<{ removed_entries: number; estimated_bytes_freed: number }> {
+  return requestJson('/api/resources/cache/cleanup', { method: 'POST' })
+}
 
 class ApiRequestError extends Error {
   status: number
@@ -91,6 +211,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: mergedHeaders,
     cache: 'no-store',
+    credentials: 'include',
   })
 
   if (!response.ok) {
@@ -114,7 +235,7 @@ export function fetchAuthStatus(): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>('/api/auth/status')
 }
 
-async function createAuthSession(
+export async function createAuthSession(
   apiToken = '',
   ttlSeconds?: number,
 ): Promise<AuthSessionResponse> {
@@ -519,4 +640,548 @@ export async function streamAiStrategist(
     throw new Error('AI Strategist stream ended without a validation scorecard.')
   }
   return finalResult
+}
+
+export function fetchBacktestHistory(params?: {
+  project_id?: string
+  symbol?: string
+  search?: string
+  sort_by?: 'created_at' | 'sharpe' | 'max_drawdown'
+  order?: 'asc' | 'desc'
+  limit?: number
+}): Promise<BacktestRunSummary[]> {
+  const qs = new URLSearchParams()
+  if (params?.project_id) qs.set('project_id', params.project_id)
+  if (params?.symbol) qs.set('symbol', params.symbol)
+  if (params?.search) qs.set('search', params.search)
+  if (params?.sort_by) qs.set('sort_by', params.sort_by)
+  if (params?.order) qs.set('order', params.order)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<BacktestRunSummary[]>(`/api/backtests${suffix}`)
+}
+
+export function fetchBacktestRun(runId: string): Promise<BacktestRunDetail> {
+  return requestJson<BacktestRunDetail>(`/api/backtests/${encodeURIComponent(runId)}`)
+}
+
+export function compareBacktestRuns(runIds: string[]): Promise<BacktestCompareResponse> {
+  return requestJson<BacktestCompareResponse>('/api/backtests/compare', {
+    method: 'POST',
+    body: JSON.stringify({ run_ids: runIds }),
+  })
+}
+
+export async function downloadBacktestReport(
+  runId: string,
+  format: 'html' | 'pdf',
+  theme: 'light' | 'dark' | 'print' = 'light',
+): Promise<void> {
+  const sessionToken = getStoredSessionToken()
+  const headers = new Headers()
+  if (sessionToken) {
+    headers.set('Authorization', `Bearer ${sessionToken}`)
+  }
+  const effectiveTheme = format === 'pdf' ? 'print' : theme
+  const url = `${API_BASE_URL}/api/backtests/${encodeURIComponent(runId)}/report?format=${format}&theme=${effectiveTheme}`
+  const response = await fetch(url, {
+    headers,
+    cache: 'no-store',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, `Report export failed (${response.status}).`)
+  }
+  const htmlText = await response.text()
+  const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' })
+  const blobUrl = URL.createObjectURL(blob)
+  if (format === 'pdf') {
+    const popup = window.open(blobUrl, '_blank', 'noopener,noreferrer')
+    if (!popup) {
+      const a = document.createElement('a')
+      a.href = blobUrl
+      a.download = `quantloom-report-${runId.slice(0, 8)}-print.html`
+      a.click()
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000)
+    return
+  }
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = `quantloom-report-${runId.slice(0, 8)}.html`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000)
+}
+
+export function createOptimizationJob(payload: {
+  project_id?: string | null
+  symbol: string
+  timeframe: MarketTimeframe
+  provider?: MarketProviderName
+  mode: OptimizationMode
+  objective: OptimizationObjective
+  param_space: ParamRangeSpec[]
+  max_trials: number
+  max_concurrency?: number
+  seed?: number
+  initial_capital: number
+  slippage_bps: number
+  commission_model: BacktestRunRequest['commission_model']
+  commission_pct: number
+  code: string
+  limit?: number
+}): Promise<OptimizationJobSummary> {
+  return requestJson<OptimizationJobSummary>('/api/optimizations', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchOptimizationJobs(projectId?: string): Promise<OptimizationJobSummary[]> {
+  const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
+  return requestJson<OptimizationJobSummary[]>(`/api/optimizations${qs}`)
+}
+
+export function fetchOptimizationJob(jobId: string): Promise<OptimizationJobDetail> {
+  return requestJson<OptimizationJobDetail>(`/api/optimizations/${encodeURIComponent(jobId)}`)
+}
+
+export function cancelOptimizationJob(jobId: string): Promise<OptimizationJobSummary> {
+  return requestJson<OptimizationJobSummary>(`/api/optimizations/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+  })
+}
+
+export function getOptimizationWebSocketUrl(jobId: string): string {
+  const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const token = getStoredSessionToken()
+  const qs = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `${wsBase}/ws/optimizations/${encodeURIComponent(jobId)}${qs}`
+}
+
+export function fetchProjectNotebooks(projectId: string): Promise<ResearchNotebook[]> {
+  return requestJson<ResearchNotebook[]>(`/api/notebooks?project_id=${encodeURIComponent(projectId)}`)
+}
+
+export function createNotebook(projectId: string, title: string): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>('/api/notebooks', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, title }),
+  })
+}
+
+export function updateNotebook(
+  notebookId: string,
+  payload: { title?: string; cells?: NotebookCell[] },
+): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>(`/api/notebooks/${encodeURIComponent(notebookId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function executeNotebookCell(
+  notebookId: string,
+  payload: {
+    cell_id: string
+    code: string
+    symbol?: string
+    timeframe?: MarketTimeframe
+    source?: MarketProviderName | 'synthetic'
+    limit?: number
+  },
+): Promise<ExecuteCellResponse> {
+  return requestJson<ExecuteCellResponse>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/execute-cell`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function restartNotebookKernel(
+  notebookId: string,
+): Promise<{ restarted: boolean; notebook: ResearchNotebook }> {
+  return requestJson(`/api/notebooks/${encodeURIComponent(notebookId)}/restart`, {
+    method: 'POST',
+  })
+}
+
+export function importNotebookIpynb(
+  notebookId: string,
+  ipynb: Record<string, unknown>,
+  title?: string,
+): Promise<ResearchNotebook> {
+  return requestJson<ResearchNotebook>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/import-ipynb`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ipynb, title }),
+    },
+  )
+}
+
+export function exportNotebookIpynb(notebookId: string): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/export-ipynb`,
+  )
+}
+
+export function fetchPipelineIdeas(params?: {
+  stage?: ResearchStage
+  asset_class?: ProjectMarketPreset
+  search?: string
+}): Promise<ResearchIdea[]> {
+  const qs = new URLSearchParams()
+  if (params?.stage) qs.set('stage', params.stage)
+  if (params?.asset_class) qs.set('asset_class', params.asset_class)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ResearchIdea[]>(`/api/pipeline/ideas${suffix}`)
+}
+
+export function createPipelineIdea(payload: {
+  title: string
+  hypothesis?: string
+  asset_class?: ProjectMarketPreset
+  stage?: ResearchStage
+  priority?: PriorityLevel
+  scorecard_verdict?: ScorecardVerdict | null
+  notes?: string
+}): Promise<ResearchIdea> {
+  return requestJson<ResearchIdea>('/api/pipeline/ideas', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updatePipelineIdea(
+  ideaId: string,
+  payload: {
+    title?: string
+    hypothesis?: string
+    asset_class?: ProjectMarketPreset
+    stage?: ResearchStage
+    priority?: PriorityLevel
+    scorecard_verdict?: ScorecardVerdict | null
+    notes?: string
+  },
+): Promise<ResearchIdea> {
+  return requestJson<ResearchIdea>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deletePipelineIdea(ideaId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function spawnIdeaWorkspace(ideaId: string): Promise<SpawnIdeaResponse> {
+  return requestJson<SpawnIdeaResponse>(`/api/pipeline/ideas/${encodeURIComponent(ideaId)}/spawn`, {
+    method: 'POST',
+  })
+}
+
+export function fetchSamples(params?: {
+  market?: ProjectMarketPreset
+  search?: string
+}): Promise<SampleAlgorithm[]> {
+  const qs = new URLSearchParams()
+  if (params?.market) qs.set('market', params.market)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<SampleAlgorithm[]>(`/api/samples${suffix}`)
+}
+
+export function cloneSampleToProject(slug: string): Promise<{
+  project_id: string
+  name: string
+  market_preset: ProjectMarketPreset
+  sample_slug: string
+}> {
+  return requestJson(`/api/samples/${encodeURIComponent(slug)}/clone`, {
+    method: 'POST',
+  })
+}
+
+export function fetchLearnCourses(): Promise<LearnCourse[]> {
+  return requestJson<LearnCourse[]>('/api/learn/courses')
+}
+
+export function toggleLearnLessonProgress(payload: {
+  course_slug: string
+  lesson_slug: string
+  completed: boolean
+}): Promise<{ course_slug: string; lesson_slug: string; completed: boolean }> {
+  return requestJson('/api/learn/progress', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchDatasets(): Promise<DatasetSummary[]> {
+  return requestJson<DatasetSummary[]>('/api/datasets')
+}
+
+export function previewDataset(
+  datasetId: string,
+  params?: { symbol?: string; timeframe?: MarketTimeframe; limit?: number },
+): Promise<DatasetPreviewResponse> {
+  const qs = new URLSearchParams()
+  if (params?.symbol) qs.set('symbol', params.symbol)
+  if (params?.timeframe) qs.set('timeframe', params.timeframe)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<DatasetPreviewResponse>(
+    `/api/datasets/${encodeURIComponent(datasetId)}/preview${suffix}`,
+  )
+}
+
+export function getDatasetExportUrl(
+  datasetId: string,
+  format: 'csv' | 'json',
+  symbol: string,
+  timeframe: string,
+): string {
+  const qs = new URLSearchParams({ format, symbol, timeframe, limit: '200' })
+  return `${API_BASE_URL}/api/datasets/${encodeURIComponent(datasetId)}/export?${qs.toString()}`
+}
+
+export function fetchPublicStrategies(params?: {
+  market?: ProjectMarketPreset
+  search?: string
+  sort_by?: 'upvotes' | 'recent' | 'sharpe'
+}): Promise<PublicStrategyItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.market) qs.set('market', params.market)
+  if (params?.search) qs.set('search', params.search)
+  if (params?.sort_by) qs.set('sort_by', params.sort_by)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<PublicStrategyItem[]>(`/api/community/strategies${suffix}`)
+}
+
+export function fetchPublicStrategy(id: string): Promise<PublicStrategyItem> {
+  return requestJson<PublicStrategyItem>(`/api/community/strategies/${encodeURIComponent(id)}`)
+}
+
+export function publishPublicStrategy(payload: {
+  title: string
+  summary?: string
+  market_preset?: ProjectMarketPreset
+  symbol: string
+  timeframe?: MarketTimeframe
+  code: string
+  backtest_run_id?: string | null
+  metrics?: Record<string, string | number>
+  sparkline?: number[]
+  verdict?: 'PAPER-READY' | 'REJECTED' | null
+}): Promise<PublicStrategyItem> {
+  return requestJson<PublicStrategyItem>('/api/community/strategies', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function votePublicStrategy(
+  id: string,
+  action: 'upvote' | 'bookmark' = 'upvote',
+): Promise<{ id: string; upvotes: number; bookmarks: number }> {
+  return requestJson(`/api/community/strategies/${encodeURIComponent(id)}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  })
+}
+
+export function clonePublicStrategy(
+  id: string,
+): Promise<{ project_id: string; strategy_id: string; name: string }> {
+  return requestJson(`/api/community/strategies/${encodeURIComponent(id)}/clone`, {
+    method: 'POST',
+  })
+}
+
+export function fetchForumPosts(params?: {
+  tag?: string
+  search?: string
+}): Promise<ForumPostItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.tag) qs.set('tag', params.tag)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ForumPostItem[]>(`/api/community/forum${suffix}`)
+}
+
+export function createForumPost(payload: {
+  title: string
+  body: string
+  tags: string[]
+}): Promise<ForumPostItem> {
+  return requestJson<ForumPostItem>('/api/community/forum', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchForumPost(postId: string): Promise<ForumPostItem> {
+  return requestJson<ForumPostItem>(`/api/community/forum/${encodeURIComponent(postId)}`)
+}
+
+export function addForumReply(postId: string, body: string): Promise<ForumReplyItem> {
+  return requestJson<ForumReplyItem>(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+  )
+}
+
+export function acceptForumReply(
+  postId: string,
+  replyId: string,
+): Promise<{ reply_id: string; is_accepted_answer: boolean }> {
+  return requestJson(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies/${encodeURIComponent(replyId)}/accept`,
+    { method: 'POST' },
+  )
+}
+
+export function upvoteForumPost(postId: string): Promise<{ id: string; upvotes: number }> {
+  return requestJson(`/api/community/forum/${encodeURIComponent(postId)}/upvote`, {
+    method: 'POST',
+  })
+}
+
+export function upvoteForumReply(
+  postId: string,
+  replyId: string,
+): Promise<{ id: string; upvotes: number }> {
+  return requestJson(
+    `/api/community/forum/${encodeURIComponent(postId)}/replies/${encodeURIComponent(replyId)}/upvote`,
+    { method: 'POST' },
+  )
+}
+
+export function fetchResearchPosts(params?: {
+  tag?: string
+  search?: string
+}): Promise<ResearchPostItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.tag) qs.set('tag', params.tag)
+  if (params?.search) qs.set('search', params.search)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<ResearchPostItem[]>(`/api/community/research${suffix}`)
+}
+
+export function createResearchPost(payload: {
+  title: string
+  summary?: string
+  body: string
+  tags: string[]
+  linked_backtest_id?: string | null
+  linked_notebook_id?: string | null
+}): Promise<ResearchPostItem> {
+  return requestJson<ResearchPostItem>('/api/community/research', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function addResearchComment(postId: string, body: string): Promise<ResearchCommentItem> {
+  return requestJson<ResearchCommentItem>(
+    `/api/community/research/${encodeURIComponent(postId)}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    },
+  )
+}
+
+export function upvoteResearchPost(postId: string): Promise<{ id: string; upvotes: number }> {
+  return requestJson(`/api/community/research/${encodeURIComponent(postId)}/upvote`, {
+    method: 'POST',
+  })
+}
+
+export function fetchLiveDeployments(): Promise<LiveDeploymentSummary[]> {
+  return requestJson<LiveDeploymentSummary[]>('/api/live/deployments')
+}
+
+export function fetchLiveDeploymentSummary(
+  deploymentId: string,
+): Promise<LiveDeploymentSummaryDetail> {
+  return requestJson<LiveDeploymentSummaryDetail>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/summary`,
+  )
+}
+
+export function fetchLiveDeploymentOrders(
+  deploymentId: string,
+): Promise<LiveDeploymentOrderRow[]> {
+  return requestJson<LiveDeploymentOrderRow[]>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/orders`,
+  )
+}
+
+export function cancelLiveDeploymentOrder(
+  deploymentId: string,
+  orderId: string,
+  symbol?: string,
+  stepUpToken?: string,
+): Promise<{ cancelled: boolean; order_id: string; status: string }> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) headers[STEP_UP_HEADER] = stepUpToken
+  return requestJson(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/orders/${encodeURIComponent(orderId)}/cancel`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol }),
+    },
+  )
+}
+
+export function fetchLiveDeploymentPortfolio(
+  deploymentId: string,
+): Promise<LiveDeploymentPortfolioResponse> {
+  return requestJson<LiveDeploymentPortfolioResponse>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/portfolio`,
+  )
+}
+
+export function fetchLiveDeploymentRiskNews(
+  deploymentId: string,
+): Promise<LiveDeploymentRiskNewsResponse> {
+  return requestJson<LiveDeploymentRiskNewsResponse>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/risk-news`,
+  )
+}
+
+export function stopLiveStrategyRun(runId: string): Promise<LiveStrategyRun> {
+  return requestJson<LiveStrategyRun>(
+    `/api/v1/live/strategies/${encodeURIComponent(runId)}/stop`,
+    { method: 'POST' },
+  )
+}
+
+export function runLoomAgent(payload: {
+  project_id?: string | null
+  action: LoomAgentAction
+  prompt?: string
+  code?: string
+  symbol?: string
+  timeframe?: MarketTimeframe
+  traceback_text?: string
+  provider?: 'offline' | 'gemini' | 'openrouter' | 'ollama'
+}): Promise<LoomAgentResponse> {
+  return requestJson<LoomAgentResponse>('/api/ai/loom-agent/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }

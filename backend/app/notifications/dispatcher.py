@@ -172,9 +172,7 @@ class NotificationDispatcher:
             tg_on = bool(row.telegram_enabled)
             wh_on = bool(row.webhook_enabled)
             secrets_map = (
-                self.vault.decrypt_dict(row.encrypted_secrets)
-                if row.encrypted_secrets
-                else {}
+                self.vault.decrypt_dict(row.encrypted_secrets) if row.encrypted_secrets else {}
             )
 
         deliveries: list[dict[str, Any]] = []

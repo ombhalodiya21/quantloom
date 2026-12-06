@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import type { LiveTick, ProviderStatus } from '@/lib/types'
+import type { LiveTick, MarketProviderName, ProviderStatus } from '@/lib/types'
 
 interface WatchlistEntry {
   symbol: string
@@ -65,6 +65,8 @@ export interface WatchlistSidebarProps {
   ticks: Record<string, LiveTick>
   flashMap: Record<string, 'up' | 'down'>
   providers: ProviderStatus[]
+  provider: MarketProviderName
+  onProviderChange: (provider: MarketProviderName) => void
 }
 
 export function WatchlistSidebar({
@@ -77,6 +79,8 @@ export function WatchlistSidebar({
   ticks,
   flashMap,
   providers,
+  provider,
+  onProviderChange,
 }: WatchlistSidebarProps) {
   const kotakStatus = providers.find((p) => p.provider === 'kotak_neo')
   const normalizedQuery = query.trim().toLowerCase()
@@ -106,6 +110,14 @@ export function WatchlistSidebar({
       {open && (
         <>
           <div className="border-b border-[var(--ql-border)] p-2">
+            <label className="mb-1 block font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--text-muted)]" htmlFor="market-provider">Venue / market feed</label>
+            <select id="market-provider" value={provider} onChange={(event) => onProviderChange(event.target.value as MarketProviderName)} className="mb-2 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]">
+              <option value="auto">Synthetic / Auto</option>
+              <option value="binance">Binance</option>
+              <option value="kotak_neo">Kotak Neo NSE / NFO</option>
+              <option value="alpaca">Alpaca</option>
+              <option value="finnhub">Finnhub</option>
+            </select>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ql-muted)]" />
               <input
@@ -113,7 +125,7 @@ export function WatchlistSidebar({
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder="Filter global markets..."
-                className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] py-1.5 pl-8 pr-2.5 text-xs text-[var(--ql-text)] placeholder-[var(--ql-muted)] outline-none focus:border-[#2563EB]"
+                className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] py-1.5 pl-8 pr-2.5 text-xs text-[var(--ql-text)] placeholder-[var(--ql-muted)] outline-none focus:border-[var(--accent-blue)]"
               />
             </div>
           </div>
@@ -140,7 +152,7 @@ export function WatchlistSidebar({
                     {group.market === 'India NSE' && kotakStatus && !kotakStatus.configured && (
                       <Link
                         href="/settings/brokers"
-                        className="rounded border border-[#D97706]/50 bg-[#D97706]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#D97706] hover:bg-[#D97706]/25"
+                        className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[var(--accent-amber)] hover:bg-[color-mix(in_srgb,var(--accent-amber)_25%,transparent)]"
                       >
                         {kotakStatus.badge ?? 'Connect Kotak Neo'}
                       </Link>
@@ -170,7 +182,7 @@ export function WatchlistSidebar({
                                 : ''
                           } ${
                             selected
-                              ? 'bg-[#2563EB]/15 border-l-2 border-l-[#2563EB]'
+                              ? 'bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] border-l-2 border-l-[var(--accent-blue)]'
                               : 'hover:bg-[var(--ql-bg)]/50'
                           }`}
                         >
@@ -191,7 +203,7 @@ export function WatchlistSidebar({
                             </span>
                             <span
                               className={`block text-[11px] ${
-                                positive ? 'text-emerald-400' : 'text-rose-400'
+                                positive ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-crimson)]'
                               }`}
                             >
                               {positive ? '+' : ''}

@@ -48,7 +48,7 @@ export function PaperPositionsTable({
               <td className="py-1.5 font-semibold">{pos.symbol}</td>
               <td
                 className={`py-1.5 font-semibold ${
-                  pos.side === 'LONG' ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                  pos.side === 'LONG' ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                 }`}
               >
                 {pos.side}
@@ -58,7 +58,7 @@ export function PaperPositionsTable({
               <td className="py-1.5 text-right">{mark.toFixed(2)}</td>
               <td
                 className={`py-1.5 text-right font-semibold ${
-                  liveUnrealized >= 0 ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                  liveUnrealized >= 0 ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                 }`}
               >
                 {liveUnrealized >= 0 ? '+' : ''}
@@ -68,7 +68,7 @@ export function PaperPositionsTable({
                 <button
                   type="button"
                   onClick={() => onClosePosition(pos)}
-                  className="rounded border border-[#D97706]/50 bg-[#D97706]/10 px-2 py-0.5 text-[10px] font-semibold text-[#D97706] hover:bg-[#D97706]/20"
+                  className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_10%,transparent)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)] hover:bg-[color-mix(in_srgb,var(--accent-amber)_20%,transparent)]"
                 >
                   Flatten
                 </button>
@@ -121,7 +121,7 @@ export function PaperOpenOrdersTable({
               <td className="py-1.5 font-semibold">{ord.symbol}</td>
               <td
                 className={`py-1.5 font-semibold ${
-                  ord.side === 'BUY' ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                  ord.side === 'BUY' ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
                 }`}
               >
                 {ord.side}
@@ -129,12 +129,12 @@ export function PaperOpenOrdersTable({
               <td className="py-1.5">{ord.order_type}</td>
               <td className="py-1.5 text-right">{ord.qty.toFixed(4)}</td>
               <td className="py-1.5 text-right">{targetDesc}</td>
-              <td className="py-1.5 text-[#06B6D4]">{ord.status}</td>
+              <td className="py-1.5 text-[var(--accent-cyan)]">{ord.status}</td>
               <td className="py-1.5 text-right">
                 <button
                   type="button"
                   onClick={() => onCancelOrder(ord.id)}
-                  className="inline-flex items-center gap-0.5 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 text-[10px] text-[var(--ql-muted)] hover:border-[#D97706] hover:text-[#D97706]"
+                  className="inline-flex items-center gap-0.5 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 text-[10px] text-[var(--ql-muted)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
                 >
                   <X className="h-3 w-3" />
                   <span>Cancel</span>
@@ -175,7 +175,7 @@ export function PaperFillHistoryTable({ account }: { account: PaperAccountSnapsh
             <td className="py-1.5 font-semibold">{fill.symbol}</td>
             <td
               className={`py-1.5 font-semibold ${
-                fill.side === 'BUY' ? 'text-[#06B6D4]' : 'text-[#D97706]'
+                fill.side === 'BUY' ? 'text-[var(--accent-cyan)]' : 'text-[var(--accent-amber)]'
               }`}
             >
               {fill.side}
@@ -189,9 +189,9 @@ export function PaperFillHistoryTable({ account }: { account: PaperAccountSnapsh
             <td
               className={`py-1.5 text-right font-semibold ${
                 fill.realized_pnl > 0
-                  ? 'text-[#06B6D4]'
+                  ? 'text-[var(--accent-cyan)]'
                   : fill.realized_pnl < 0
-                    ? 'text-[#D97706]'
+                    ? 'text-[var(--accent-amber)]'
                     : 'text-[var(--ql-muted)]'
               }`}
             >

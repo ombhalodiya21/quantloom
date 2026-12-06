@@ -301,9 +301,7 @@ class PaperStrategyManager:
                 raw_positions = snap.get("positions")
                 pos_list = raw_positions if isinstance(raw_positions, list) else []
                 pos_map = {
-                    str(p["symbol"]): (
-                        float(p["qty"]) if p["side"] == "LONG" else -float(p["qty"])
-                    )
+                    str(p["symbol"]): (float(p["qty"]) if p["side"] == "LONG" else -float(p["qty"]))
                     for p in pos_list
                     if isinstance(p, dict)
                 }
