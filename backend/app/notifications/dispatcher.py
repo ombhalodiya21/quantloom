@@ -9,6 +9,7 @@ import uuid
 from collections import deque
 from datetime import UTC, datetime, tzinfo
 from typing import Any
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -328,17 +329,23 @@ class NotificationDispatcher:
 
             if _pref_allows("webhook") and wh_on and secrets_map.get("webhook_url"):
                 wh_url = secrets_map["webhook_url"]
+                parsed_wh = urlparse(wh_url)
+                wh_host = (parsed_wh.hostname or "").lower()
+                wh_path = parsed_wh.path or ""
+                is_discord_host = wh_host == "discord.com" or wh_host.endswith(".discord.com")
                 try:
-                    if wh_kind == "ntfy" or "ntfy.sh" in wh_url:
+                    if wh_kind == "ntfy" or wh_host == "ntfy.sh" or wh_host.endswith(".ntfy.sh"):
                         prio = "high" if severity == "CRITICAL" else "default"
                         resp = await client.post(
                             wh_url,
                             content=clean_body.encode("utf-8"),
                             headers={"Title": clean_title, "Priority": prio},
                         )
-                    elif wh_kind == "discord" or "discord.com/api/webhooks" in wh_url:
+                    elif wh_kind == "discord" or (
+                        is_discord_host and wh_path.startswith("/api/webhooks")
+                    ):
                         resp = await client.post(wh_url, json={"content": clean_msg})
-                    elif wh_kind == "slack" or "hooks.slack.com" in wh_url:
+                    elif wh_kind == "slack" or wh_host == "hooks.slack.com":
                         resp = await client.post(wh_url, json={"text": clean_msg})
                     else:
                         resp = await client.post(

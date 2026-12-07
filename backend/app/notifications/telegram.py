@@ -103,15 +103,15 @@ async def send_telegram_alert(
             "delivered_live": ok,
         }
     except Exception as exc:
-        safe_err = scrub_secrets(str(exc))
-        logger.warning("Telegram alert delivery failed: %s", safe_err)
+        err_kind = type(exc).__name__
+        logger.warning("Telegram alert delivery failed (%s)", err_kind)
         await record_dev_inbox_message(
             channel="telegram",
             event_type=event_type,
             severity="ERROR",
             recipient="telegram",
             subject=f"Telegram {event_type} failed",
-            body=f"{clean_text}\n[error: {safe_err}]",
+            body=f"{clean_text}\n[error: {err_kind}]",
             delivered_live=False,
             session_factory=session_factory,
         )
@@ -120,5 +120,5 @@ async def send_telegram_alert(
             "mode": "live",
             "ok": False,
             "delivered_live": False,
-            "error": safe_err,
+            "error": f"Telegram delivery failed ({err_kind})",
         }

@@ -44,7 +44,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: |
-          pip install --no-cache-dir -r backend/requirements.txt mypy
+          pip install --no-cache-dir -r backend/requirements.txt -e ./cli mypy
       - run: ruff check .
         working-directory: backend
       - run: mypy app --ignore-missing-imports --strict-optional
