@@ -75,7 +75,9 @@ async def _ensure_starter_strategies(session: AsyncSession) -> None:
     existing = await session.scalar(select(PublicStrategy.id).limit(1))
     if existing is not None:
         return
-    seeds = [
+    seeds: list[
+        tuple[dict[str, Any], dict[str, Any], list[float], int, int, float, int, int]
+    ] = [
         (
             SAMPLE_ALGORITHMS[0],
             {

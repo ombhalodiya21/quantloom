@@ -7,7 +7,7 @@ import logging
 import time
 import uuid
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -52,6 +52,7 @@ def _in_quiet_hours(
 ) -> bool:
     if not start_hhmm or not end_hhmm:
         return False
+    tz: tzinfo = UTC
     try:
         tz = ZoneInfo(timezone_name)
     except (ZoneInfoNotFoundError, ValueError):

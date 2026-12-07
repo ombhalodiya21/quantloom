@@ -23,7 +23,6 @@ from ..projects.models import BacktestRun
 from ..risk import BrokerSessionState
 from ..risk.models import DeploymentRun
 from ..security import (
-    auth_session_store,
     require_api_auth,
     require_step_up,
 )
@@ -51,10 +50,9 @@ class DeploymentActionRequest(BaseModel):
 
 
 async def _require_live_step_up(request: Request, action: str, mode: str) -> None:
-    if mode.upper() != "LIVE" or not settings.auth_required:
+    if mode.upper() != "LIVE":
         return
-    token = request.headers.get("X-QuantLoom-Step-Up", "").strip()
-    await auth_session_store.consume_step_up_token(token, expected_action=action)
+    await require_step_up(action)(request)
 
 
 async def _find_deployment(

@@ -6,7 +6,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, Literal
 
 from ..execution.reconciler import to_decimal
 from ..quant_math.black_scholes import compute_black_scholes_greeks
@@ -54,7 +54,7 @@ def compute_option_greeks_decimal(
     dividend_yield: Decimal = Decimal("0.01"),
 ) -> dict[str, Decimal]:
     """Compute analytical BSM price and Greeks returned strictly as Decimals."""
-    opt = "put" if option_type.strip().lower() == "put" else "call"
+    opt: Literal["call", "put"] = "put" if option_type.strip().lower() == "put" else "call"
     res = compute_black_scholes_greeks(
         spot=json.loads(str(spot)),
         strike=json.loads(str(strike)),

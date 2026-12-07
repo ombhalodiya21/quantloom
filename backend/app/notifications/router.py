@@ -198,7 +198,7 @@ async def mark_all_notifications_read(
         stmt = stmt.where((Notification.user_id == str(user_id)) | Notification.user_id.is_(None))
     res = await session.execute(stmt)
     await session.commit()
-    return {"marked_read": int(res.rowcount or 0)}
+    return {"marked_read": int(getattr(res, "rowcount", 0) or 0)}
 
 
 @router.get("/api/notifications/preferences", dependencies=[Depends(require_api_auth)])

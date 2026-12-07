@@ -22,7 +22,9 @@ def upgrade() -> None:
         add_nc = [
             (
                 "email_enabled",
-                sa.Column("email_enabled", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+                sa.Column(
+                    "email_enabled", sa.Boolean(), nullable=False, server_default=sa.text("0")
+                ),
             ),
             (
                 "sms_enabled",
