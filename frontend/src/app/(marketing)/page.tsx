@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Activity, ArrowRight, Braces, Database, ShieldCheck } from 'lucide-react'
 import { QuantLoomHeroBanner } from '@/components/brand/QuantLoomHeroBanner'
+import { LandingDemoWidget } from '@/components/marketing/LandingDemoWidget'
 
 const PILLARS = [
   { icon: Braces, title: 'IDE and bracket execution', body: 'Write strategies beside market context. Review entry, target, stop, and risk before submitting an order.' },
@@ -20,6 +21,42 @@ export default function MarketingHomePage() {
       <div className="relative mx-auto w-full max-w-2xl py-8"><div className="absolute left-0 top-0 z-10 w-[76%] -rotate-6"><TerminalShowcase mode="light" /></div><div className="relative ml-auto mt-20 w-[79%] rotate-3"><TerminalShowcase mode="dark" /></div><div className="absolute -bottom-2 left-[18%] w-[64%]"><QuantLoomHeroBanner subtitle="One workspace from idea to reviewed execution." /></div></div>
     </section>
     <section className="border-y border-[var(--border-subtle)] bg-[var(--bg-surface)]"><div className="mx-auto max-w-[1440px] px-5 py-16 sm:px-8"><p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent-blue)]">Built around the work</p><h2 className="mt-3 max-w-2xl font-display text-3xl font-semibold">Research, review, and operate from one place.</h2><div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{PILLARS.map(({ icon: Icon, title, body }, index) => <article key={title} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-5"><span className="grid h-10 w-10 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent-blue)_12%,transparent)] text-[var(--accent-blue)]"><Icon className="h-5 w-5" /></span><p className="mt-5 font-mono text-[9px] text-[var(--text-muted)]">0{index + 1}</p><h3 className="mt-1 text-sm font-semibold">{title}</h3><p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{body}</p></article>)}</div></div></section>
+    <LandingDemoWidget />
+    <section className="mx-auto max-w-[1440px] px-5 pb-8 sm:px-8">
+      <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent-blue)]">
+          Platform comparison
+        </p>
+        <h2 className="mt-2 font-display text-2xl font-semibold">
+          Why quant engineers self-host QuantLoom
+        </h2>
+        <table className="mt-4 w-full border-collapse text-left text-xs">
+          <thead className="border-b border-[var(--border-subtle)] font-mono text-[10px] uppercase text-[var(--text-muted)]">
+            <tr>
+              <th className="py-2 pr-4">Capability</th>
+              <th className="px-4 py-2 text-[var(--accent-blue)]">QuantLoom ($0 OSS)</th>
+              <th className="px-4 py-2">Hosted Quant Clouds</th>
+              <th className="px-4 py-2">Raw Local Scripts</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]">
+            {[
+              ['Zero-lookahead Decimal ledger + India STT', 'Built-in', 'Partial', 'Manual'],
+              ['Deflated Sharpe Ratio (DSR) + PBO + WFO', '4-Gate Native', 'Enterprise tier', 'DIY'],
+              ['Binance WS API v3 & Kotak Neo SEBI 2026', 'BYOK Encrypted', 'Limited India NFO', 'Uncoordinated'],
+              ['Interactive IDE + Notebooks + CLI Sync', 'Full Stack', 'Web Only', 'No Web Telemetry'],
+            ].map(([cap, ql, host, raw]) => (
+              <tr key={cap}>
+                <td className="py-2.5 pr-4 font-medium">{cap}</td>
+                <td className="px-4 py-2.5 font-mono font-semibold text-[var(--accent-emerald)]">{ql}</td>
+                <td className="px-4 py-2.5 text-[var(--text-muted)]">{host}</td>
+                <td className="px-4 py-2.5 text-[var(--text-muted)]">{raw}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
     <section className="mx-auto max-w-4xl px-5 py-16 sm:px-8"><p className="font-mono text-[10px] uppercase tracking-widest text-[var(--accent-emerald)]">Questions, plainly answered</p><h2 className="mt-3 font-display text-3xl font-semibold">Before you start</h2><div className="mt-6 divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">{[
       ['Is QuantLoom free to self-host?', 'The core repository is open source under the MIT License. You provide and operate your own hosting, data access, and broker accounts.'],
       ['Does QuantLoom manage my broker keys?', 'Broker credentials can be stored in the encrypted vault or held in your own browser configuration. QuantLoom does not sell market access.'],

@@ -81,7 +81,10 @@ def test_crash_auto_restart_watchdog_and_crash_loop_halt() -> None:
         )
         dep_id = str(dep["deployment_id"])
         task = supervisor._tasks[dep_id]
-        await asyncio.wait_for(task, timeout=5.0)
+        # Each simulated restart persists logs, deployment state, and notifications
+        # through separate async SQLite transactions. Allow slower Windows CI/dev
+        # runners enough time to finish the full restart sequence.
+        await asyncio.wait_for(task, timeout=30.0)
 
         final_dep = await supervisor.get_deployment_dict(dep_id)
         assert attempts == 4

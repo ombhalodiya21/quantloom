@@ -256,6 +256,21 @@ export function AuthForm({ mode }: { mode: Mode }) {
             )}
             {mode === 'signup' && <Link href="/verify-email">Verify email</Link>}
           </div>
+          <p className="mt-4 text-[11px] leading-relaxed text-[var(--text-muted)]">
+            By continuing, you acknowledge QuantLoom&apos;s{' '}
+            <Link href="/legal/terms" className="underline hover:text-[var(--accent-blue)]">
+              Terms
+            </Link>
+            ,{' '}
+            <Link href="/legal/privacy" className="underline hover:text-[var(--accent-blue)]">
+              Privacy Policy
+            </Link>
+            , and{' '}
+            <Link href="/legal/disclaimer" className="underline hover:text-[var(--accent-amber)]">
+              Risk Disclaimer
+            </Link>
+            .
+          </p>
         </div>
       </section>
     </main>

@@ -4,7 +4,13 @@ import './globals.css'
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
-  title: 'QuantLoom — Institutional Quantitative IDE',
+  title: {
+    default: 'QuantLoom — Institutional Quantitative IDE',
+    template: '%s | QuantLoom',
+  },
+  alternates: {
+    canonical: '/',
+  },
   description:
     'Clean-room algorithmic research, zero-lookahead backtesting, AI Strategist, paper simulation, and SEBI/global risk-guarded execution.',
   icons: {

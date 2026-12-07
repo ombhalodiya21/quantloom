@@ -47,4 +47,16 @@ export const MARKETING_ARTICLES: MarketingArticle[] = [
       { heading: 'Keep responsibilities clear', body: 'QuantLoom includes configurable broker controls such as order throttles, session checks, and IP verification hooks. Users must confirm current broker terms and applicable exchange standards with their broker. Never assume an integration alone authorizes live algo trading.' },
     ],
   },
+  {
+    slug: 'binance-2026-ws-api-architecture',
+    title: 'Replacing legacy REST listenKey polling with Binance WS API v3',
+    summary: 'How signature-authenticated WebSocket user streams cut round-trip overhead and eliminate stale keepalive timers.',
+    category: 'Broker integrations',
+    readTime: '5 min',
+    sections: [
+      { heading: 'Signature subscription on a single socket', body: 'Legacy user data streams required polling REST listenKey keepalives every 30 minutes. QuantLoom signs userDataStream.subscribe.signature directly over wss://ws-api.binance.com:443/ws-api/v3.' },
+      { heading: 'Deterministic reconciliation against shadow state', body: 'Every executionReport message reconciles with QuantLoom OrderIntentManager state. Any mismatch triggers drift alerting before new orders dispatch.' },
+      { heading: 'Safe testnet verification', body: 'Validate credentials and websocket heartbeats on Binance Testnet before authorizing live step-up deployments.' },
+    ],
+  },
 ]

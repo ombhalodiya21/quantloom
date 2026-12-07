@@ -2,9 +2,19 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Bookmark, Rocket, Search, ThumbsUp } from 'lucide-react'
+import {
+  ArrowRight,
+  Award,
+  Bookmark,
+  Rocket,
+  Search,
+  Star,
+  ThumbsUp,
+  Trophy,
+} from 'lucide-react'
 import {
   clonePublicStrategy,
+  fetchLeaderboard,
   fetchPublicStrategies,
   votePublicStrategy,
 } from '@/lib/api'
@@ -38,9 +48,10 @@ function EquitySparkline({ points }: { points: number[] }) {
 }
 
 export default function StrategyExplorerPage() {
+  const [tab, setTab] = useState<'explore' | 'leaderboard'>('explore')
   const [items, setItems] = useState<PublicStrategyItem[]>([])
   const [market, setMarket] = useState<'ALL' | ProjectMarketPreset>('ALL')
-  const [sortBy, setSortBy] = useState<'upvotes' | 'sharpe' | 'recent'>('upvotes')
+  const [sortBy, setSortBy] = useState<'dsr' | 'sharpe' | 'rating' | 'clones' | 'upvotes' | 'recent'>('dsr')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -49,18 +60,27 @@ export default function StrategyExplorerPage() {
     setLoading(true)
     setError(null)
     try {
-      const rows = await fetchPublicStrategies({
-        market: market === 'ALL' ? undefined : market,
-        sort_by: sortBy,
-        search: search.trim() || undefined,
-      })
-      setItems(rows)
+      if (tab === 'leaderboard') {
+        const lbSort = sortBy === 'upvotes' || sortBy === 'recent' ? 'dsr' : sortBy
+        const rows = await fetchLeaderboard({
+          sort: lbSort,
+          asset_class: market === 'ALL' ? undefined : market,
+        })
+        setItems(rows)
+      } else {
+        const rows = await fetchPublicStrategies({
+          market: market === 'ALL' ? undefined : market,
+          sort_by: sortBy,
+          search: search.trim() || undefined,
+        })
+        setItems(rows)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load published strategies.')
     } finally {
       setLoading(false)
     }
-  }, [market, search, sortBy])
+  }, [market, search, sortBy, tab])
 
   useEffect(() => {
     void load()
@@ -97,11 +117,14 @@ export default function StrategyExplorerPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[var(--accent-emerald)]">
-            Community Showcase
+            Community Showcase &amp; Verified Leaderboard
           </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Strategy Explorer</h1>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight">
+            Strategy Explorer &amp; DSR Leaderboard
+          </h1>
           <p className="mt-1 max-w-2xl text-sm text-[var(--text-muted)]">
-            Discover sanitized community strategies shared from QuantLoom Lab snapshots—no credentials or balances exposed. Clone into your workspace in one click.
+            Discover sanitized community strategies ranked by Deflated Sharpe Ratio (DSR), community
+            ratings, and clones—with anti-gaming qualification for ≥30 PAPER-READY trades.
           </p>
         </div>
         <div className="flex gap-2">
@@ -121,13 +144,37 @@ export default function StrategyExplorerPage() {
       </header>
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('explore')}
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              tab === 'explore'
+                ? 'bg-[var(--accent-blue)] text-white'
+                : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+            }`}
+          >
+            Explore All
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('leaderboard')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              tab === 'leaderboard'
+                ? 'bg-[var(--accent-emerald)] text-white'
+                : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            DSR Leaderboard
+          </button>
+          <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
           {(['ALL', 'CRYPTO', 'INDIA_NSE_NFO', 'US_EQUITIES'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => setMarket(m)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                 market === m
                   ? 'bg-[var(--accent-blue)] text-white'
                   : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
@@ -139,23 +186,32 @@ export default function StrategyExplorerPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search strategies..."
-              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs"
-            />
-          </label>
+          {tab === 'explore' && (
+            <label className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search strategies..."
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs"
+              />
+            </label>
+          )}
           <select
             aria-label="Sort strategies"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'upvotes' | 'sharpe' | 'recent')}
+            onChange={(e) =>
+              setSortBy(
+                e.target.value as 'dsr' | 'sharpe' | 'rating' | 'clones' | 'upvotes' | 'recent',
+              )
+            }
             className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs"
           >
-            <option value="upvotes">Top Upvoted</option>
+            <option value="dsr">Highest DSR</option>
             <option value="sharpe">Highest Sharpe</option>
+            <option value="rating">Top Rated</option>
+            <option value="clones">Most Cloned</option>
+            <option value="upvotes">Top Upvoted</option>
             <option value="recent">Newest</option>
           </select>
         </div>
@@ -176,11 +232,12 @@ export default function StrategyExplorerPage() {
         </div>
       ) : (
         <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((item) => {
-            const verdict = item.metrics?.verdict
-            const sharpe = item.metrics?.sharpe_ratio
-            const cagr = item.metrics?.cagr_pct
-            const dd = item.metrics?.max_drawdown_pct
+          {items.map((item, idx) => {
+            const verdict = item.four_gate_verdict || item.metrics?.verdict
+            const sharpe = item.sharpe ?? Number(item.metrics?.sharpe_ratio ?? 0)
+            const dsr = item.dsr_score ?? Number(item.metrics?.dsr_score ?? 0)
+            const cagr = item.cagr ?? Number(item.metrics?.cagr_pct ?? 0)
+            const dd = item.max_drawdown ?? Number(item.metrics?.max_drawdown_pct ?? 0)
             return (
               <article
                 key={item.id}
@@ -189,19 +246,28 @@ export default function StrategyExplorerPage() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
                     <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--accent-blue)]">
+                      {tab === 'leaderboard' ? `#${idx + 1} • ` : ''}
                       {item.market_preset} • {item.symbol}
                     </span>
-                    {verdict && (
-                      <span
-                        className={`rounded px-2 py-0.5 font-semibold ${
-                          verdict === 'PAPER-READY'
-                            ? 'bg-[color-mix(in_srgb,var(--accent-emerald)_15%,transparent)] text-[var(--accent-emerald)]'
-                            : 'bg-[color-mix(in_srgb,var(--accent-crimson)_15%,transparent)] text-[var(--accent-crimson)]'
-                        }`}
-                      >
-                        {verdict}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {item.qualified_leaderboard && (
+                        <span className="inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] px-2 py-0.5 font-semibold text-[var(--accent-blue)]">
+                          <Award className="h-3 w-3" />
+                          Qualified ({item.trade_count ?? 0} trades)
+                        </span>
+                      )}
+                      {verdict && (
+                        <span
+                          className={`rounded px-2 py-0.5 font-semibold ${
+                            verdict === 'PAPER-READY'
+                              ? 'bg-[color-mix(in_srgb,var(--accent-emerald)_15%,transparent)] text-[var(--accent-emerald)]'
+                              : 'bg-[color-mix(in_srgb,var(--accent-crimson)_15%,transparent)] text-[var(--accent-crimson)]'
+                          }`}
+                        >
+                          {verdict}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <h2 className="mt-2.5 text-lg font-semibold">
@@ -209,30 +275,43 @@ export default function StrategyExplorerPage() {
                       {item.title}
                     </Link>
                   </h2>
-                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">by {item.author_name}</p>
+                  <p className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                    <span>by {item.author_name}</span>
+                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[var(--accent-amber)]">
+                      <Star className="h-3 w-3 fill-current" />
+                      {(item.avg_rating ?? 0).toFixed(1)} ({item.rating_count ?? 0}) ·{' '}
+                      {item.clone_count ?? 0} clones
+                    </span>
+                  </p>
                   <p className="mt-2 line-clamp-2 text-xs text-[var(--text-muted)]">{item.summary}</p>
 
                   <div className="mt-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
                     <EquitySparkline points={item.sparkline} />
                   </div>
 
-                  <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                  <div className="mt-3 grid grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
+                    <div className="rounded bg-[var(--bg-elevated)] px-2 py-1">
+                      <span className="block text-[9px] text-[var(--text-muted)]">DSR</span>
+                      <span className="font-semibold text-[var(--accent-blue)]">
+                        {Number.isFinite(dsr) ? dsr.toFixed(2) : '—'}
+                      </span>
+                    </div>
                     <div className="rounded bg-[var(--bg-elevated)] px-2 py-1">
                       <span className="block text-[9px] text-[var(--text-muted)]">Sharpe</span>
                       <span className="font-semibold">
-                        {typeof sharpe === 'number' ? sharpe.toFixed(2) : '—'}
+                        {Number.isFinite(sharpe) ? sharpe.toFixed(2) : '—'}
                       </span>
                     </div>
                     <div className="rounded bg-[var(--bg-elevated)] px-2 py-1">
                       <span className="block text-[9px] text-[var(--text-muted)]">CAGR</span>
                       <span className="font-semibold text-[var(--accent-emerald)]">
-                        {typeof cagr === 'number' ? `${cagr.toFixed(1)}%` : '—'}
+                        {Number.isFinite(cagr) ? `${cagr.toFixed(1)}%` : '—'}
                       </span>
                     </div>
                     <div className="rounded bg-[var(--bg-elevated)] px-2 py-1">
                       <span className="block text-[9px] text-[var(--text-muted)]">Max DD</span>
                       <span className="font-semibold text-[var(--accent-crimson)]">
-                        {typeof dd === 'number' ? `${dd.toFixed(1)}%` : '—'}
+                        {Number.isFinite(dd) ? `${dd.toFixed(1)}%` : '—'}
                       </span>
                     </div>
                   </div>
@@ -261,7 +340,7 @@ export default function StrategyExplorerPage() {
                     className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-[var(--accent-blue)] px-3 py-1.5 text-xs font-semibold text-white"
                   >
                     <Rocket className="h-3 w-3" />
-                    Clone
+                    Clone into Lab
                   </button>
                   <Link
                     href={`/strategies/${item.id}`}

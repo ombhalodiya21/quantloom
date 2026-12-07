@@ -1279,7 +1279,7 @@ export function getDatasetExportUrl(
 export function fetchPublicStrategies(params?: {
   market?: ProjectMarketPreset
   search?: string
-  sort_by?: 'upvotes' | 'recent' | 'sharpe'
+  sort_by?: 'upvotes' | 'recent' | 'sharpe' | 'dsr' | 'rating' | 'clones'
 }): Promise<PublicStrategyItem[]> {
   const qs = new URLSearchParams()
   if (params?.market) qs.set('market', params.market)
@@ -1287,6 +1287,43 @@ export function fetchPublicStrategies(params?: {
   if (params?.sort_by) qs.set('sort_by', params.sort_by)
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return requestJson<PublicStrategyItem[]>(`/api/community/strategies${suffix}`)
+}
+
+export function fetchLeaderboard(params?: {
+  sort?: 'dsr' | 'sharpe' | 'rating' | 'clones'
+  asset_class?: string
+  min_trades?: number
+}): Promise<PublicStrategyItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.sort) qs.set('sort', params.sort)
+  if (params?.asset_class) qs.set('asset_class', params.asset_class)
+  if (params?.min_trades) qs.set('min_trades', String(params.min_trades))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<PublicStrategyItem[]>(`/api/community/leaderboard${suffix}`)
+}
+
+export function ratePublicStrategy(
+  id: string,
+  payload: { stars: number; review: string },
+): Promise<{ strategy_id: string; stars: number; avg_rating: number; rating_count: number }> {
+  return requestJson(`/api/community/strategies/${encodeURIComponent(id)}/rate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchPublicChangelog(
+  category?: string,
+): Promise<{
+  releases: Array<{
+    version: string
+    date: string
+    categories: string[]
+    entries: Array<{ category: string; text: string }>
+  }>
+}> {
+  const qs = category && category !== 'All' ? `?category=${encodeURIComponent(category)}` : ''
+  return requestJson(`/api/public/changelog${qs}`)
 }
 
 export function fetchPublicStrategy(id: string): Promise<PublicStrategyItem> {

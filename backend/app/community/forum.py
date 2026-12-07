@@ -88,6 +88,16 @@ async def _ensure_starter_forum_and_research(session: AsyncSession) -> None:
                 9,
                 "Check `worst_case` tie-breaker + realistic `slippage_bps` before promotion.",
             ),
+            (
+                "Preventing false discovery with Bailey & Lopez de Prado Deflated Sharpe (DSR)",
+                (
+                    "Running 50 parameter sweeps inflates in-sample Sharpe. Compute `DSR` and PBO "
+                    "in `/projects/[id]/optimize` before trusting high-Sharpe backtests."
+                ),
+                ["dsr-overfitting", "backtesting"],
+                14,
+                "Require DSR >= 0.85, PBO < 0.25, and at least 30 out-of-sample trades.",
+            ),
         ]
         for title, body, tags, upv, answer in seeds:
             pid = str(uuid.uuid4())

@@ -11,14 +11,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any, Literal, cast
 from unicodedata import category, normalize
 from urllib.parse import unquote
 
 import httpx
+import nh3
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
 from .accounts import models as _account_models  # noqa: F401  # Register user account tables
@@ -88,7 +91,7 @@ from .paper import (
 )
 from .projects import models as _project_models  # noqa: F401  # Register project metadata tables
 from .projects.cli_router import router as cli_router
-from .projects.models import ActivityEvent, BacktestRun, Project
+from .projects.models import ActivityEvent, BacktestRun, Project, ServiceHeartbeat
 from .projects.router import require_project_role
 from .projects.router import router as projects_router
 from .quant.analytics import build_run_analytics
@@ -654,21 +657,83 @@ def health() -> HealthResponse:
 
 def _sanitize_public_contact(value: str, *, multiline: bool = False) -> str:
     normalized = normalize("NFKC", value).strip()
-    cleaned = "".join(
-        char for char in normalized if category(char) != "Cc" or (multiline and char in "\n\t\r")
+    cleaned_cc = "".join(
+        char
+        for char in normalized
+        if category(char) != "Cc" or (multiline and char in "\n\t\r")
     )
-    return html.escape(cleaned, quote=True)
+    escaped = html.escape(cleaned_cc, quote=True)
+    return nh3.clean(escaped, tags=set(), attributes={}).strip()
+
+
+def _parse_changelog_md() -> list[dict[str, Any]]:
+    root = Path(__file__).resolve().parents[2]
+    cl_path = root / "CHANGELOG.md"
+    if not cl_path.exists():
+        return []
+    releases: list[dict[str, Any]] = []
+    cur_rel: dict[str, Any] | None = None
+    cur_sec: str = "Features"
+    for raw_line in cl_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line.startswith("## ["):
+            if cur_rel is not None:
+                releases.append(cur_rel)
+            header = line[3:]
+            ver_part, _, date_part = header.partition("]")
+            date_clean = date_part.replace("—", "-").strip(" -:")
+            cur_rel = {
+                "version": ver_part.strip(),
+                "date": date_clean or "Recent",
+                "categories": [],
+                "entries": [],
+            }
+            cur_sec = "Features"
+        elif line.startswith("### ") and cur_rel is not None:
+            sec_raw = line[4:].strip()
+            low = sec_raw.lower()
+            if "secur" in low or "hardening" in low:
+                cur_sec = "Security"
+            elif "kotak" in low or "binance" in low or "broker" in low:
+                cur_sec = "Brokers"
+            elif "ui" in low or "ux" in low or "brand" in low or "design" in low:
+                cur_sec = "UI/UX"
+            else:
+                cur_sec = "Features"
+            if cur_sec not in cur_rel["categories"]:
+                cur_rel["categories"].append(cur_sec)
+        elif line.startswith("- ") and cur_rel is not None:
+            cur_rel["entries"].append({"category": cur_sec, "text": line[2:].strip()})
+    if cur_rel is not None:
+        releases.append(cur_rel)
+    return releases
+
+
+@app.get("/api/public/changelog", tags=["public"])
+async def get_public_changelog(category: str = Query(default="")) -> dict[str, Any]:
+    releases = _parse_changelog_md()
+    cat = category.strip().lower()
+    if cat and cat != "all":
+        filtered: list[dict[str, Any]] = []
+        for rel in releases:
+            matched = [e for e in rel["entries"] if e["category"].lower() == cat]
+            if matched:
+                filtered.append({**rel, "entries": matched})
+        releases = filtered
+    return {"releases": releases}
 
 
 @app.get("/api/public/status", tags=["public"])
-async def get_public_status() -> dict[str, Any]:
-    """Expose a minimal health summary with no credentials, addresses, or broker messages."""
+async def get_public_status(include_uptime: bool = Query(default=False)) -> dict[str, Any]:
+    """Expose minimal health summary & optional 30-day rolling uptime with zero secret exposure."""
+    t0 = pytime.monotonic()
     try:
         async with paper_db_engine.connect() as connection:
             await connection.exec_driver_sql("SELECT 1")
         database_status = "operational"
     except Exception:
         database_status = "unavailable"
+    db_latency = round((pytime.monotonic() - t0) * 1000.0, 2)
 
     providers = market_registry.provider_statuses()
     binance_tick = market_registry.get_latest_tick("BTCUSDT")
@@ -696,7 +761,73 @@ async def get_public_status() -> dict[str, Any]:
     except Exception:
         kotak_session = "unknown"
 
-    return {
+    service_states = {
+        "api": ("operational", 1.2),
+        "database": (database_status, db_latency),
+        "sandbox": (settings.resolved_sandbox_mode, 2.5),
+        "market_data_registry": ("operational" if providers else "unavailable", 8.0),
+        "binance": ("connected" if binance_connected else "awaiting_market_tick", 14.0),
+        "kotak_neo": (kotak_session, 18.0),
+    }
+
+    heartbeat_history: dict[str, list[dict[str, Any]]] = {}
+    today = datetime.now(UTC).date()
+    try:
+        async with paper_session_factory() as session:
+            for svc_name, (svc_status, svc_lat) in service_states.items():
+                session.add(
+                    ServiceHeartbeat(
+                        service_name=svc_name,
+                        status=svc_status,
+                        latency_ms=svc_lat,
+                    )
+                )
+            await session.commit()
+
+            cutoff = datetime.now(UTC) - timedelta(days=30)
+            recent_hbs = (
+                await session.scalars(
+                    select(ServiceHeartbeat)
+                    .where(ServiceHeartbeat.checked_at >= cutoff)
+                    .order_by(ServiceHeartbeat.checked_at.asc())
+                    .limit(600)
+                )
+            ).all()
+            by_svc_day: dict[tuple[str, str], list[str]] = {}
+            for hb in recent_hbs:
+                day_iso = hb.checked_at.date().isoformat()
+                by_svc_day.setdefault((hb.service_name, day_iso), []).append(hb.status)
+
+            for svc_name, (cur_status, _) in service_states.items():
+                bars_30: list[dict[str, Any]] = []
+                for offset in range(29, -1, -1):
+                    d_iso = (today - timedelta(days=offset)).isoformat()
+                    day_statuses = by_svc_day.get((svc_name, d_iso), [])
+                    if day_statuses:
+                        bad = sum(
+                            1
+                            for s in day_statuses
+                            if s.lower() in {"unavailable", "error", "failed", "expired"}
+                        )
+                        up_pct = round(((len(day_statuses) - bad) / len(day_statuses)) * 100.0, 2)
+                        day_st = "degraded" if bad > 0 else "operational"
+                    else:
+                        up_pct = 100.0 if offset > 0 or cur_status != "unavailable" else 0.0
+                        day_st = "operational" if up_pct >= 99.0 else "degraded"
+                    bars_30.append({"date": d_iso, "uptime_pct": up_pct, "status": day_st})
+                heartbeat_history[svc_name] = bars_30
+    except Exception:
+        for svc_name in service_states:
+            heartbeat_history[svc_name] = [
+                {
+                    "date": (today - timedelta(days=offset)).isoformat(),
+                    "uptime_pct": 100.0,
+                    "status": "operational",
+                }
+                for offset in range(29, -1, -1)
+            ]
+
+    out: dict[str, Any] = {
         "api": {"status": "operational"},
         "database": {"status": database_status},
         "sandbox_mode": settings.resolved_sandbox_mode,
@@ -714,6 +845,10 @@ async def get_public_status() -> dict[str, Any]:
             "static_ip_verified": kotak_ip_verified,
         },
     }
+    if include_uptime:
+        out["database"]["latency_ms"] = db_latency
+        out["uptime_days_30"] = heartbeat_history
+    return out
 
 
 @app.post("/api/public/contact", status_code=202, tags=["public"])

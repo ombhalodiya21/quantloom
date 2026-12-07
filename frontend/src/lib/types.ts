@@ -1234,21 +1234,50 @@ export interface DatasetPreviewResponse {
   } | null
 }
 
+export interface StrategyReviewItem {
+  id: string
+  user_id: string
+  stars: number
+  review: string
+  updated_at: string
+}
+
+export interface ChangelogRelease {
+  version: string
+  date: string
+  categories: string[]
+  entries: Array<{ category: string; text: string }>
+}
+
 export interface PublicStrategyItem {
   id: string
   author_id?: string | null
   author_name: string
+  project_id?: string | null
+  backtest_id?: string | null
   title: string
   summary: string
   market_preset: ProjectMarketPreset
+  asset_class?: string
   symbol: string
   timeframe: MarketTimeframe | string
+  sharpe?: number
+  dsr_score?: number
+  cagr?: number
+  max_drawdown?: number
+  trade_count?: number
+  four_gate_verdict?: string
+  qualified_leaderboard?: boolean
+  avg_rating?: number
+  rating_count?: number
+  clone_count?: number
   metrics: Record<string, string | number>
   sparkline: number[]
   upvotes: number
   bookmarks: number
   created_at: string
   code?: string
+  reviews?: StrategyReviewItem[]
 }
 
 export interface ForumReplyItem {

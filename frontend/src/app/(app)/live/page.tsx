@@ -403,6 +403,13 @@ export default function LiveDeploymentsIndexPage() {
                 </select>
               </label>
             </div>
+            <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--text-muted)]">
+              Live &amp; paper execution carries market risk. Review the{' '}
+              <Link href="/legal/disclaimer" className="text-[var(--accent-blue)] underline">
+                Algorithmic Trading Risk Disclaimer
+              </Link>{' '}
+              before enabling live capital.
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

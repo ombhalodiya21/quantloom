@@ -153,6 +153,14 @@ export function StepUpConfirmModal({
             </div>
           )}
 
+          <p className="text-[11px] text-[var(--ql-muted)]">
+            Review the{' '}
+            <a href="/legal/disclaimer" className="text-[var(--accent-blue)] underline">
+              Risk Disclaimer
+            </a>{' '}
+            before authorizing credential or live execution actions.
+          </p>
+
           <div className="flex items-center justify-end gap-2 border-t border-[var(--ql-border)] pt-3">
             <button
               type="button"

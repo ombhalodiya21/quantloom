@@ -324,6 +324,19 @@ class PublicStrategy(Base):
     symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="BTCUSDT")
     timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
     code: Mapped[str] = mapped_column(Text, nullable=False)
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    backtest_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    sharpe: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    dsr_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cagr: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    max_drawdown: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    four_gate_verdict: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="PAPER-READY"
+    )
+    avg_rating: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    rating_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    clone_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     metrics_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     sparkline_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     upvotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -418,3 +431,40 @@ class ResearchComment(Base):
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class StrategyRating(Base):
+    __tablename__ = "strategy_ratings"
+    __table_args__ = (
+        UniqueConstraint("user_id", "strategy_id", name="uq_strategy_rating_user_strategy"),
+        CheckConstraint("stars >= 1 AND stars <= 5", name="ck_strategy_rating_stars"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    strategy_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("public_strategies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    stars: Mapped[int] = mapped_column(Integer, nullable=False)
+    review: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class ServiceHeartbeat(Base):
+    __tablename__ = "service_heartbeats"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    service_name: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    latency_ms: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
