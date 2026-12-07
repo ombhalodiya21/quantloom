@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..paper.models import Base
@@ -124,13 +124,18 @@ class BrokerSessionState(Base):
 
 
 class NotificationConfig(Base):
-    """Persisted encrypted outbound alert channels (Telegram Bot, Webhook)."""
+    """Persisted encrypted outbound alert channels (Email, Telegram Bot, Webhook, SMS)."""
 
     __tablename__ = "notification_configs"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default="default")
+    email_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     webhook_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    sms_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_to: Mapped[str] = mapped_column(String(254), default="")
+    sms_to: Mapped[str] = mapped_column(String(32), default="")
+    webhook_kind: Mapped[str] = mapped_column(String(24), default="generic")
     encrypted_secrets: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -153,3 +158,98 @@ class DevNotificationInbox(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     delivered_live: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class Notification(Base):
+    """In-app notification center item per user/system event."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="SYSTEM", index=True)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="INFO")
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    action_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+
+
+class NotificationPreference(Base):
+    """Per-user alert channel toggles and quiet-hours window."""
+
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    channels_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    quiet_hours_start: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    quiet_hours_end: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class DeploymentRun(Base):
+    """Supervised concurrent PAPER/LIVE deployment record with Decimal P&L & drift tracking."""
+
+    __tablename__ = "deployment_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    broker: Mapped[str] = mapped_column(String(32), nullable=False, default="quantloom_local")
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER", index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, default="BTCUSDT")
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="RUNNING", index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    uptime_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    restart_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    baseline_backtest_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    unrealized_pnl: Mapped[str] = mapped_column(String(40), nullable=False, default="0.00")
+    realized_pnl: Mapped[str] = mapped_column(String(40), nullable=False, default="0.00")
+    equity_curve_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    code: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
+    )
+
+
+class DeploymentLog(Base):
+    """Searchable persistent deployment stdout/stderr & guardrail log stream."""
+
+    __tablename__ = "deployment_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    deployment_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="INFO", index=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+
+
+class DatasetQualitySnapshot(Base):
+    """Persisted Data Quality & Availability audit summary for catalog datasets."""
+
+    __tablename__ = "dataset_quality_snapshots"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    coverage_pct: Mapped[float] = mapped_column(Float, nullable=False, default=100.0)
+    quality_badge: Mapped[str] = mapped_column(String(32), nullable=False, default="VERIFIED")
+    report_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)

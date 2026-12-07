@@ -61,6 +61,7 @@ from .community import datasets_router, explorer_router, forum_router
 from .config import settings
 from .education import learn_router, samples_router
 from .execution import (
+    DeploymentSupervisor,
     ExecutionReconciler,
     OrderIntentError,
     OrderIntentManager,
@@ -326,6 +327,13 @@ notification_dispatcher = NotificationDispatcher(
     session_factory=paper_session_factory,
     vault=credential_vault,
 )
+deployment_supervisor = DeploymentSupervisor(
+    session_factory=paper_session_factory,
+    risk_manager=risk_manager,
+    reconciler=execution_reconciler,
+    notification_dispatcher=notification_dispatcher,
+    paper_engine=None,
+)
 
 _SCREENER_CATALOG: list[ScreenerInstrument] = [
     ScreenerInstrument(
@@ -409,7 +417,7 @@ paper_engine = PaperTradingEngine(
 paper_strategy_manager = PaperStrategyManager(
     session_factory=paper_session_factory,
     market_registry=market_registry,
-    paper_engine=paper_engine,
+    paper_engine=None,
 )
 
 _paper_db_initialized = False
@@ -478,6 +486,11 @@ async def _ensure_paper_ready() -> None:
         execution_reconciler.active_brokers = connected_live_brokers
         notification_dispatcher.session_factory = paper_session_factory
         notification_dispatcher.vault = credential_vault
+        deployment_supervisor.session_factory = paper_session_factory
+        deployment_supervisor.risk_manager = risk_manager
+        deployment_supervisor.reconciler = execution_reconciler
+        deployment_supervisor.notification_dispatcher = notification_dispatcher
+        deployment_supervisor.paper_engine = paper_engine
         paper_engine._lock = asyncio.Lock()
         risk_manager._lock = asyncio.Lock()
         market_registry._lock = asyncio.Lock()
@@ -517,6 +530,8 @@ app.state.paper_strategy_manager = paper_strategy_manager
 app.state.risk_manager = risk_manager
 app.state.execution_reconciler = execution_reconciler
 app.state.connected_live_brokers = connected_live_brokers
+app.state.notification_dispatcher = notification_dispatcher
+app.state.deployment_supervisor = deployment_supervisor
 
 
 @asynccontextmanager
@@ -1264,7 +1279,28 @@ async def create_paper_order(payload: PaperOrderCreateRequest) -> PaperOrderSche
             api_secret=payload.api_secret,
         )
     except (PaperOrderError, PaperBrokerError) as exc:
+        notification_dispatcher.emit_background(
+            event_type="ORDER_REJECTED",
+            category="ERROR",
+            severity="WARN",
+            title=f"Paper Order Rejected: {payload.symbol}",
+            message=str(exc),
+            action_url="/live",
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if str(order.get("status", "")).upper() in {"FILLED", "PARTIALLY_FILLED"}:
+        sym = order.get("symbol", "")
+        side = order.get("side", "")
+        qty = order.get("qty", "")
+        st = order.get("status", "")
+        notification_dispatcher.emit_background(
+            event_type="ORDER_FILL",
+            category="FILL",
+            severity="INFO",
+            title=f"Paper Fill: {side} {sym}",
+            message=f"{side} {qty} {sym} ({st}).",
+            action_url="/live",
+        )
     return PaperOrderSchema.model_validate(order)
 
 
@@ -1283,7 +1319,28 @@ async def cancel_paper_order(
             api_secret=api_secret,
         )
     except (PaperOrderError, PaperBrokerError) as exc:
+        notification_dispatcher.emit_background(
+            event_type="ORDER_REJECTED",
+            category="ERROR",
+            severity="WARN",
+            title=f"Paper Cancel Rejected: {order_id}",
+            message=str(exc),
+            action_url="/live",
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if str(order.get("status", "")).upper() in {"FILLED", "PARTIALLY_FILLED"}:
+        sym = order.get("symbol", "")
+        side = order.get("side", "")
+        qty = order.get("qty", "")
+        st = order.get("status", "")
+        notification_dispatcher.emit_background(
+            event_type="ORDER_FILL",
+            category="FILL",
+            severity="INFO",
+            title=f"Paper Fill: {side} {sym}",
+            message=f"{side} {qty} {sym} ({st}).",
+            action_url="/live",
+        )
     return PaperOrderSchema.model_validate(order)
 
 
@@ -1373,18 +1430,19 @@ async def websocket_strategy_logs(websocket: WebSocket, run_id: str) -> None:
     await websocket.accept()
     attached = await paper_strategy_manager.attach_log_socket(run_id, websocket)
     if not attached:
-        await websocket.send_json(
-            {
-                "id": "not-found",
-                "run_id": run_id,
-                "timestamp": datetime.now(UTC).isoformat(),
-                "level": "WARN",
-                "message": f"Strategy run '{run_id}' is not currently active.",
-            }
-        )
-        await websocket.close(code=1008)
-        return
-
+        deployment_supervisor.register_log_socket(run_id, websocket)
+        history = await deployment_supervisor.query_logs(deployment_id=run_id, limit=50)
+        for item in history:
+            await websocket.send_json(
+                {
+                    "type": "log",
+                    "id": item["id"],
+                    "deployment_id": run_id,
+                    "level": item["level"],
+                    "message": item["message"],
+                    "timestamp": item["created_at"],
+                }
+            )
     try:
         while True:
             await websocket.receive_text()
@@ -1392,6 +1450,7 @@ async def websocket_strategy_logs(websocket: WebSocket, run_id: str) -> None:
         pass
     finally:
         paper_strategy_manager.detach_log_socket(run_id, websocket)
+        deployment_supervisor.unregister_log_socket(run_id, websocket)
 
 
 # ==============================================================================
@@ -1933,11 +1992,28 @@ async def place_live_broker_order(
         BrokerAuthError,
         BrokerError,
     ) as exc:
+        notification_dispatcher.emit_background(
+            event_type="ORDER_REJECTED",
+            category="ERROR",
+            severity="HIGH",
+            title=f"Live Order Rejected ({clean_id})",
+            message=str(exc),
+            action_url="/live",
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if clean_id == "kotak_neo":
         await _persist_kotak_session_state(broker)
 
+    if result.status in {"FILLED", "PARTIALLY_FILLED"}:
+        notification_dispatcher.emit_background(
+            event_type="ORDER_FILL",
+            category="FILL",
+            severity="INFO",
+            title=f"Live Fill: {result.symbol}",
+            message=f"{clean_id} order {result.order_id} {result.status}.",
+            action_url="/live",
+        )
     if result.status in {"OPEN", "PARTIALLY_FILLED"} and result.order_id:
         live_open_orders.append((clean_id, result.order_id, result.symbol))
     return result
@@ -2348,9 +2424,16 @@ async def update_notifications_config(
     res = await notification_dispatcher.save_config(
         telegram_enabled=payload.telegram_enabled,
         webhook_enabled=payload.webhook_enabled,
+        email_enabled=payload.email_enabled,
+        sms_enabled=payload.sms_enabled,
         telegram_bot_token=payload.telegram_bot_token,
         telegram_chat_id=payload.telegram_chat_id,
         webhook_url=payload.webhook_url,
+        webhook_kind=payload.webhook_kind,
+        email_to=payload.email_to,
+        sms_to=payload.sms_to,
+        sms_webhook_url=payload.sms_webhook_url,
+        sms_api_key=payload.sms_api_key,
     )
     return NotificationConfigStatusResponse.model_validate(res)
 

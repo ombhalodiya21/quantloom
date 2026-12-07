@@ -5,11 +5,12 @@ from __future__ import annotations
 import contextlib
 import math
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +21,12 @@ from ..notifications import check_ist_morning_reauth_due
 from ..paper.models import PaperOrder, PaperStrategyRun
 from ..projects.models import BacktestRun
 from ..risk import BrokerSessionState
-from ..security import require_api_auth, require_step_up
+from ..risk.models import DeploymentRun
+from ..security import (
+    auth_session_store,
+    require_api_auth,
+    require_step_up,
+)
 
 router = APIRouter(tags=["live-results"])
 DbSession = Annotated[AsyncSession, Depends(db_session)]
@@ -30,12 +36,51 @@ class CancelDeploymentOrderRequest(BaseModel):
     symbol: str | None = None
 
 
+class CreateDeploymentRequest(BaseModel):
+    project_id: str | None = None
+    broker: str = Field(default="quantloom_local", min_length=2, max_length=32)
+    mode: Literal["PAPER", "LIVE"] = "PAPER"
+    symbol: str = Field(default="BTCUSDT", min_length=1, max_length=32)
+    timeframe: str = Field(default="1h", pattern="^(1m|5m|15m|1h|1d)$")
+    baseline_backtest_id: str | None = None
+    code: str = Field(default="", max_length=50_000)
+
+
+class DeploymentActionRequest(BaseModel):
+    reason: str = Field(default="Operator command", max_length=255)
+
+
+async def _require_live_step_up(request: Request, action: str, mode: str) -> None:
+    if mode.upper() != "LIVE" or not settings.auth_required:
+        return
+    token = request.headers.get("X-QuantLoom-Step-Up", "").strip()
+    await auth_session_store.consume_step_up_token(token, expected_action=action)
+
+
 async def _find_deployment(
     *,
     deployment_id: str,
     request: Request,
     session: AsyncSession,
 ) -> dict[str, Any]:
+    sup_row = await session.get(DeploymentRun, deployment_id)
+    if sup_row is not None:
+        supervisor = getattr(request.app.state, "deployment_supervisor", None)
+        if supervisor is not None:
+            return supervisor.serialize_deployment(sup_row)
+        return {
+            "deployment_id": sup_row.id,
+            "mode": sup_row.mode,
+            "broker_id": sup_row.broker,
+            "symbol": sup_row.symbol,
+            "timeframe": sup_row.timeframe,
+            "status": sup_row.status,
+            "uptime_seconds": sup_row.uptime_seconds,
+            "restart_count": sup_row.restart_count,
+            "baseline_backtest_id": sup_row.baseline_backtest_id,
+            "created_at": sup_row.created_at.isoformat(),
+        }
+
     live_runs = getattr(request.app.state, "live_strategy_runs", {})
     if deployment_id in live_runs:
         r = live_runs[deployment_id]
@@ -110,7 +155,34 @@ async def list_deployments(
     risk_lvl = _compute_risk_level(drifted=drifted, halted=halted, daily_loss_ratio=0.1)
 
     seen_ids: set[str] = set()
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    sup_rows = (
+        await session.scalars(
+            select(DeploymentRun).order_by(desc(DeploymentRun.created_at)).limit(40)
+        )
+    ).all()
+    for row in sup_rows:
+        seen_ids.add(row.id)
+        item = (
+            supervisor.serialize_deployment(row)
+            if supervisor is not None
+            else {
+                "deployment_id": row.id,
+                "mode": row.mode,
+                "broker_id": row.broker,
+                "symbol": row.symbol,
+                "timeframe": row.timeframe,
+                "status": row.status,
+                "uptime_seconds": row.uptime_seconds,
+                "restart_count": row.restart_count,
+                "created_at": row.created_at.isoformat(),
+            }
+        )
+        deployments.append({**item, "risk_level": risk_lvl})
+
     for run in live_runs.values():
+        if run.run_id in seen_ids:
+            continue
         seen_ids.add(run.run_id)
         deployments.append(
             {
@@ -168,6 +240,120 @@ async def list_deployments(
             }
         )
     return deployments
+
+
+@router.post("/api/live/deployments", status_code=201, dependencies=[Depends(require_api_auth)])
+async def create_supervised_deployment(
+    payload: CreateDeploymentRequest,
+    request: Request,
+    session: DbSession,
+) -> dict[str, Any]:
+    _ = session
+    await _require_live_step_up(request, "live_strategy_start", payload.mode)
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    if supervisor is None:
+        raise HTTPException(status_code=503, detail="Deployment supervisor unavailable.")
+    user_id = getattr(request.state, "user_id", None)
+    try:
+        dep = await supervisor.start_deployment(
+            user_id=str(user_id) if user_id else None,
+            project_id=payload.project_id,
+            broker=payload.broker,
+            mode=payload.mode,
+            symbol=payload.symbol,
+            timeframe=payload.timeframe,
+            baseline_backtest_id=payload.baseline_backtest_id,
+            code=payload.code,
+            initial_equity=Decimal("100000"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=423, detail=str(exc)) from exc
+    return {**dep, "risk_level": "low"}
+
+
+@router.post(
+    "/api/live/deployments/{deployment_id}/stop",
+    dependencies=[Depends(require_api_auth)],
+)
+async def stop_supervised_deployment(
+    deployment_id: str,
+    request: Request,
+    session: DbSession,
+    payload: DeploymentActionRequest | None = None,
+) -> dict[str, Any]:
+    dep = await _find_deployment(deployment_id=deployment_id, request=request, session=session)
+    await _require_live_step_up(request, "live_order", str(dep.get("mode", "PAPER")))
+    reason = payload.reason if payload else "Operator graceful stop"
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    row = await session.get(DeploymentRun, deployment_id)
+    if row is not None and supervisor is not None:
+        return await supervisor.stop_deployment(deployment_id=deployment_id, reason=reason)
+    live_runs = getattr(request.app.state, "live_strategy_runs", {})
+    if deployment_id in live_runs:
+        live_runs[deployment_id] = live_runs[deployment_id].model_copy(update={"status": "STOPPED"})
+        return {**dep, "status": "STOPPED"}
+    paper_mgr = getattr(request.app.state, "paper_strategy_manager", None)
+    if paper_mgr is not None:
+        await paper_mgr.stop_run(deployment_id)
+        return {**dep, "status": "STOPPED"}
+    raise HTTPException(status_code=404, detail="Deployment not found.")
+
+
+@router.post(
+    "/api/live/deployments/{deployment_id}/liquidate",
+    dependencies=[Depends(require_api_auth)],
+)
+async def liquidate_supervised_deployment(
+    deployment_id: str,
+    request: Request,
+    session: DbSession,
+    payload: DeploymentActionRequest | None = None,
+) -> dict[str, Any]:
+    dep = await _find_deployment(deployment_id=deployment_id, request=request, session=session)
+    await _require_live_step_up(request, "flatten_all", str(dep.get("mode", "PAPER")))
+    reason = payload.reason if payload else "Per-deployment liquidation"
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    row = await session.get(DeploymentRun, deployment_id)
+    if row is not None and supervisor is not None:
+        return await supervisor.liquidate_deployment(deployment_id=deployment_id, reason=reason)
+    raise HTTPException(status_code=404, detail="Supervised deployment not found.")
+
+
+@router.get(
+    "/api/live/deployments/{deployment_id}/vs-expectation",
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_deployment_vs_expectation(
+    deployment_id: str,
+    request: Request,
+    session: DbSession,
+) -> dict[str, Any]:
+    await _find_deployment(deployment_id=deployment_id, request=request, session=session)
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    if supervisor is None:
+        raise HTTPException(status_code=503, detail="Deployment supervisor unavailable.")
+    return await supervisor.compute_vs_expectation(deployment_id=deployment_id, session=session)
+
+
+@router.get(
+    "/api/live/deployments/{deployment_id}/logs",
+    dependencies=[Depends(require_api_auth)],
+)
+async def get_deployment_logs(
+    deployment_id: str,
+    request: Request,
+    session: DbSession,
+    q: str = Query(default="", max_length=120),
+    level: str = Query(default="", max_length=16),
+    limit: int = Query(default=500, ge=1, le=1000),
+) -> list[dict[str, Any]]:
+    await _find_deployment(deployment_id=deployment_id, request=request, session=session)
+    supervisor = getattr(request.app.state, "deployment_supervisor", None)
+    if supervisor is None:
+        return []
+    return await supervisor.query_logs(deployment_id=deployment_id, q=q, level=level, limit=limit)
 
 
 @router.get(

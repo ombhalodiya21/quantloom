@@ -7,8 +7,10 @@ from .reconciler import (
     generate_client_order_id,
     is_ist_market_hours,
 )
+from .supervisor import DeploymentSupervisor
 
 __all__ = [
+    "DeploymentSupervisor",
     "ExecutionReconciler",
     "OrderIntentError",
     "OrderIntentManager",

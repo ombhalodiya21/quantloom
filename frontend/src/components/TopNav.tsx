@@ -7,6 +7,7 @@ import { AlertOctagon, Github, KeyRound, LogOut, RotateCcw, Search } from 'lucid
 import { fetchCurrentUser, oauthLogout } from '@/lib/api'
 import type { AccountUser, EnvironmentMode } from '@/lib/types'
 import { QuantLoomLockupPro } from './brand/QuantLoomLockupPro'
+import { NotificationBell } from './NotificationBell'
 import { ThemeToggle } from './ui/ThemeToggle'
 
 type WorkspaceSection = 'lab' | 'projects' | 'backtests' | 'pipeline' | 'live' | 'data'
@@ -230,6 +231,7 @@ export function TopNav({
           </button>
         )}
 
+        <NotificationBell />
         <ThemeToggle compact />
         {currentUser ? (
           <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1 text-xs">

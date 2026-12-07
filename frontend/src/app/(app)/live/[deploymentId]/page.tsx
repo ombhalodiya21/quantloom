@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ColorType, LineSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
-import { AlertOctagon, ArrowLeft, ShieldAlert, Square } from 'lucide-react'
+import { AlertOctagon, ArrowLeft, Download, Search, ShieldAlert, Square } from 'lucide-react'
 import { StepUpConfirmModal } from '@/components/StepUpConfirmModal'
 import { TopNav } from '@/components/TopNav'
 import { useTheme } from '@/components/ThemeProvider'
@@ -13,6 +13,8 @@ import { KpiSparkCard } from '@/components/ui/KpiSparkCard'
 import { RiskLedPill } from '@/components/ui/RiskLedPill'
 import {
   cancelLiveDeploymentOrder,
+  fetchDeploymentLogs,
+  fetchDeploymentVsExpectation,
   fetchLiveDeploymentOrders,
   fetchLiveDeploymentPortfolio,
   fetchLiveDeploymentRiskNews,
@@ -20,12 +22,16 @@ import {
   fetchPaperAccount,
   flattenAllPositions,
   getStrategyLogsWebSocketUrl,
+  liquidateSupervisedDeployment,
   stopLiveStrategyRun,
   stopPaperStrategy,
+  stopSupervisedDeployment,
   submitPaperOrder,
   triggerRiskKillSwitch,
 } from '@/lib/api'
 import type {
+  DeploymentLogItem,
+  DeploymentVsExpectationResponse,
   LiveDeploymentOrderRow,
   LiveDeploymentPortfolioResponse,
   LiveDeploymentRiskNewsResponse,
@@ -51,11 +57,15 @@ export default function LiveDeploymentSuitePage() {
   const [tab, setTab] = useState<SuiteTab>('stats')
   const [windowRange, setWindowRange] = useState<EquityWindow>('ALL')
   const [summary, setSummary] = useState<LiveDeploymentSummaryDetail | null>(null)
+  const [vsExpectation, setVsExpectation] = useState<DeploymentVsExpectationResponse | null>(null)
   const [orders, setOrders] = useState<LiveDeploymentOrderRow[]>([])
   const [portfolio, setPortfolio] = useState<LiveDeploymentPortfolioResponse | null>(null)
   const [riskNews, setRiskNews] = useState<LiveDeploymentRiskNewsResponse | null>(null)
   const [paperAcct, setPaperAcct] = useState<PaperAccountSnapshot | null>(null)
   const [logs, setLogs] = useState<string[]>([])
+  const [logItems, setLogItems] = useState<DeploymentLogItem[]>([])
+  const [logQuery, setLogQuery] = useState('')
+  const [logLevel, setLogLevel] = useState('')
   const [bracketOpen, setBracketOpen] = useState(false)
   const [stepUpState, setStepUpState] = useState<{
     action: StepUpAction
@@ -73,16 +83,20 @@ export default function LiveDeploymentSuitePage() {
     setLoading(true)
     setError(null)
     try {
-      const [sum, ord, port, rn] = await Promise.all([
+      const [sum, ord, port, rn, exp, histLogs] = await Promise.all([
         fetchLiveDeploymentSummary(deploymentId),
         fetchLiveDeploymentOrders(deploymentId),
         fetchLiveDeploymentPortfolio(deploymentId),
         fetchLiveDeploymentRiskNews(deploymentId),
+        fetchDeploymentVsExpectation(deploymentId).catch(() => null),
+        fetchDeploymentLogs(deploymentId, { limit: 300 }).catch(() => []),
       ])
       setSummary(sum)
       setOrders(ord)
       setPortfolio(port)
       setRiskNews(rn)
+      setVsExpectation(exp)
+      setLogItems(histLogs)
       void fetchPaperAccount().then(setPaperAcct).catch(() => undefined)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load deployment telemetry.')
@@ -137,8 +151,46 @@ export default function LiveDeploymentSuitePage() {
 
     const liveSeries = chart.addSeries(LineSeries, { color: liveColor, lineWidth: 2, title: 'Live' })
     const baseSeries = chart.addSeries(LineSeries, { color: baseColor, lineWidth: 2, title: 'Backtest Baseline' })
-    liveSeries.setData(visibleCurve.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.live_equity })))
-    baseSeries.setData(visibleCurve.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.backtest_baseline })))
+    if (vsExpectation && vsExpectation.series.length >= 2) {
+      const band2Upper = chart.addSeries(LineSeries, {
+        color: cssToken('--text-muted', '#8A94A6'),
+        lineWidth: 1,
+        lineStyle: 3,
+        title: '+2σ',
+      })
+      band2Upper.setData(
+        vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.upper_2sigma })),
+      )
+      const band2Lower = chart.addSeries(LineSeries, {
+        color: cssToken('--text-muted', '#8A94A6'),
+        lineWidth: 1,
+        lineStyle: 3,
+        title: '-2σ',
+      })
+      band2Lower.setData(
+        vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.lower_2sigma })),
+      )
+      const expectedLine = chart.addSeries(LineSeries, {
+        color: cssToken('--accent-blue', '#3B82F6'),
+        lineWidth: 2,
+        lineStyle: 2,
+        title: 'Expected Trajectory',
+      })
+      expectedLine.setData(
+        vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.expected_equity })),
+      )
+      const actualLine = chart.addSeries(LineSeries, {
+        color: cssToken('--accent-emerald', '#10B981'),
+        lineWidth: 2,
+        title: 'Actual Equity',
+      })
+      actualLine.setData(
+        vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.actual_equity })),
+      )
+    } else {
+      liveSeries.setData(visibleCurve.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.live_equity })))
+      baseSeries.setData(visibleCurve.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.backtest_baseline })))
+    }
     chart.timeScale().fitContent()
 
     const observer = new ResizeObserver(() => {
@@ -149,13 +201,17 @@ export default function LiveDeploymentSuitePage() {
       observer.disconnect()
       chart.remove()
     }
-  }, [tab, theme, visibleCurve])
+  }, [tab, theme, visibleCurve, vsExpectation])
 
   async function handleStopRun() {
     if (!summary) return
     try {
-      if (summary.deployment.mode === 'LIVE') await stopLiveStrategyRun(deploymentId)
-      else await stopPaperStrategy(deploymentId)
+      try {
+        await stopSupervisedDeployment(deploymentId, 'Deployment console stop')
+      } catch {
+        if (summary.deployment.mode === 'LIVE') await stopLiveStrategyRun(deploymentId)
+        else await stopPaperStrategy(deploymentId)
+      }
       setFeedback('Deployment stopped cleanly.')
       await loadAll()
     } catch (err) {
@@ -165,8 +221,12 @@ export default function LiveDeploymentSuitePage() {
 
   async function handleFlatten() {
     try {
-      await flattenAllPositions('Prop-Desk manual flatten all', 'paper')
-      setFeedback('Flattened open positions.')
+      try {
+        await liquidateSupervisedDeployment(deploymentId, 'Deployment suite liquidate')
+      } catch {
+        await flattenAllPositions('Prop-Desk manual flatten all', 'paper')
+      }
+      setFeedback('Liquidated deployment positions & working orders.')
       await loadAll()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Flatten failed.')
@@ -286,11 +346,11 @@ export default function LiveDeploymentSuitePage() {
         <nav className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2 text-xs">
           {(
             [
-              ['stats', 'Statistics & Equity'],
+              ['stats', 'Live vs Backtest Expectation'],
               ['orders', `Orders (${orders.length})`],
               ['portfolio', 'Portfolio State'],
               ['risk', 'Risk & News Monitor'],
-              ['logs', 'Live Logs'],
+              ['logs', 'Searchable Live Logs'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -332,7 +392,23 @@ export default function LiveDeploymentSuitePage() {
                 <div className="grid gap-5 lg:grid-cols-12">
                   <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:col-span-8">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold">Live Equity vs Backtest Baseline</h2>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-semibold">Live Equity vs Backtest Expectation (±1σ/±2σ Cone)</h2>
+                        {vsExpectation && (
+                          <span
+                            className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                              vsExpectation.status === 'OUTPERFORMING'
+                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                                : vsExpectation.status === 'UNDERPERFORMING_DRIFT'
+                                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                                  : 'border-cyan-500/40 bg-cyan-500/15 text-[var(--accent-cyan)]'
+                            }`}
+                          >
+                            {vsExpectation.status} ({vsExpectation.drift_sigma >= 0 ? '+' : ''}
+                            {vsExpectation.drift_sigma.toFixed(2)}σ)
+                          </span>
+                        )}
+                      </div>
                       <div className="flex gap-1">
                         {(['1D', '1W', '1M', '3M', 'YTD', '1Y', 'ALL'] as const).map((win) => (
                           <button
@@ -577,15 +653,115 @@ export default function LiveDeploymentSuitePage() {
             )}
 
             {tab === 'logs' && (
-              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Live WebSocket Stream (/ws/logs/{deploymentId})
-                </h2>
-                <pre className="max-h-80 overflow-y-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-muted)]">
-                  {logs.length > 0
-                    ? logs.join('\n')
-                    : 'Listening for live strategy logs on WebSocket channel…'}
-                </pre>
+              <section className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Searchable Live Logs (/ws/logs/{deploymentId})
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <label className="relative">
+                      <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                      <input
+                        value={logQuery}
+                        onChange={(e) => setLogQuery(e.target.value)}
+                        placeholder="Filter keyword..."
+                        className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-1 pl-8 pr-2.5 font-mono text-xs"
+                      />
+                    </label>
+                    <select
+                      value={logLevel}
+                      onChange={(e) => setLogLevel(e.target.value)}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-xs"
+                    >
+                      <option value="">All Levels</option>
+                      <option value="INFO">INFO</option>
+                      <option value="WARN">WARN</option>
+                      <option value="ERROR">ERROR</option>
+                      <option value="CRITICAL">CRITICAL</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const fresh = await fetchDeploymentLogs(deploymentId, {
+                          q: logQuery,
+                          level: logLevel,
+                          limit: 500,
+                        })
+                        setLogItems(fresh)
+                      }}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-xs hover:border-[var(--accent-cyan)]"
+                    >
+                      Search Server
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lines = [
+                          ...logItems.map((i) => `${i.created_at} [${i.level}] ${i.message}`),
+                          ...logs,
+                        ].join('\n')
+                        const url = URL.createObjectURL(new Blob([lines], { type: 'text/plain' }))
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = `quantloom-deployment-${deploymentId.slice(0, 8)}.log`
+                        a.click()
+                        URL.revokeObjectURL(url)
+                      }}
+                      className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 font-mono text-xs font-semibold text-white"
+                    >
+                      <Download className="h-3 w-3" /> Download .log
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-80 space-y-1 overflow-y-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-xs">
+                  {logItems.length === 0 && logs.length === 0 ? (
+                    <p className="text-[var(--text-muted)]">
+                      Listening for live strategy logs on WebSocket channel…
+                    </p>
+                  ) : (
+                    <>
+                      {logItems
+                        .filter((item) => {
+                          if (logLevel && item.level !== logLevel) return false
+                          if (logQuery.trim() && !item.message.toLowerCase().includes(logQuery.trim().toLowerCase())) {
+                            return false
+                          }
+                          return true
+                        })
+                        .map((item) => (
+                          <div key={item.id} className="flex gap-2">
+                            <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                              {item.created_at.slice(11, 19)}
+                            </span>
+                            <span
+                              className={
+                                item.level === 'CRITICAL' || item.level === 'ERROR'
+                                  ? 'font-semibold text-rose-400'
+                                  : item.level === 'WARN'
+                                    ? 'font-semibold text-[var(--accent-amber)]'
+                                    : 'text-[var(--accent-cyan)]'
+                              }
+                            >
+                              [{item.level}]
+                            </span>
+                            <span className="whitespace-pre-wrap text-[var(--text-primary)]">
+                              {item.message}
+                            </span>
+                          </div>
+                        ))}
+                      {logs
+                        .filter(
+                          (ln) =>
+                            !logQuery.trim() || ln.toLowerCase().includes(logQuery.trim().toLowerCase()),
+                        )
+                        .map((ln, idx) => (
+                          <div key={`ws-${idx}`} className="text-[var(--text-primary)]">
+                            {ln}
+                          </div>
+                        ))}
+                    </>
+                  )}
+                </div>
               </section>
             )}
           </>

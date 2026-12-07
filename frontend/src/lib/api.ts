@@ -23,6 +23,9 @@ import type {
   MarketProviderName,
   MarketTimeframe,
   NotificationConfigStatusResponse,
+  NotificationItem,
+  NotificationListResponse,
+  NotificationPreferencesResponse,
   NotificationTestResponse,
   PaperAccountSnapshot,
   PaperBrokerMode,
@@ -68,6 +71,9 @@ import type {
   LearnCourse,
   DatasetSummary,
   DatasetPreviewResponse,
+  DatasetSymbolMatch,
+  DeploymentLogItem,
+  DeploymentVsExpectationResponse,
   PublicStrategyItem,
   ForumPostItem,
   ForumReplyItem,
@@ -738,9 +744,16 @@ export function saveNotificationConfig(
   payload: {
     telegram_enabled: boolean
     webhook_enabled: boolean
+    email_enabled?: boolean
+    sms_enabled?: boolean
     telegram_bot_token?: string
     telegram_chat_id?: string
     webhook_url?: string
+    webhook_kind?: string
+    email_to?: string
+    sms_to?: string
+    sms_webhook_url?: string
+    sms_api_key?: string
   },
   stepUpToken: string,
 ): Promise<NotificationConfigStatusResponse> {
@@ -749,6 +762,36 @@ export function saveNotificationConfig(
     headers: { [STEP_UP_HEADER]: stepUpToken },
     body: JSON.stringify(payload),
   })
+}
+
+export function fetchNotifications(category?: string): Promise<NotificationListResponse> {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : ''
+  return requestJson<NotificationListResponse>(`/api/notifications${qs}`)
+}
+
+export function markNotificationRead(id: string): Promise<{ id: string; read_at: string }> {
+  return requestJson(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' })
+}
+
+export function markAllNotificationsRead(): Promise<{ marked_read: number }> {
+  return requestJson('/api/notifications/read-all', { method: 'POST' })
+}
+
+export function fetchNotificationPreferences(): Promise<NotificationPreferencesResponse> {
+  return requestJson<NotificationPreferencesResponse>('/api/notifications/preferences')
+}
+
+export function updateNotificationPreferences(
+  payload: NotificationPreferencesResponse,
+): Promise<NotificationPreferencesResponse> {
+  return requestJson<NotificationPreferencesResponse>('/api/notifications/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function triggerTestNotificationAlert(): Promise<NotificationTestResponse> {
+  return requestJson<NotificationTestResponse>('/api/notifications/test-alert', { method: 'POST' })
 }
 
 export function sendTestNotification(): Promise<NotificationTestResponse> {
@@ -1188,8 +1231,26 @@ export function toggleLearnLessonProgress(payload: {
   })
 }
 
-export function fetchDatasets(): Promise<DatasetSummary[]> {
-  return requestJson<DatasetSummary[]>('/api/datasets')
+export function fetchDatasets(params?: {
+  asset_class?: string
+  category?: string
+  provider?: string
+}): Promise<DatasetSummary[]> {
+  const qs = new URLSearchParams()
+  if (params?.asset_class) qs.set('asset_class', params.asset_class)
+  if (params?.category) qs.set('category', params.category)
+  if (params?.provider) qs.set('provider', params.provider)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<DatasetSummary[]>(`/api/datasets${suffix}`)
+}
+
+export function searchDatasetSymbols(
+  q: string,
+  assetClass?: string,
+): Promise<DatasetSymbolMatch[]> {
+  const qs = new URLSearchParams({ q })
+  if (assetClass) qs.set('asset_class', assetClass)
+  return requestJson<DatasetSymbolMatch[]>(`/api/datasets/symbols/search?${qs.toString()}`)
 }
 
 export function previewDataset(
@@ -1208,11 +1269,11 @@ export function previewDataset(
 
 export function getDatasetExportUrl(
   datasetId: string,
-  format: 'csv' | 'json',
+  format: 'csv' | 'json' | 'parquet',
   symbol: string,
   timeframe: string,
 ): string {
-  const qs = new URLSearchParams({ format, symbol, timeframe, limit: '200' })
+  const qs = new URLSearchParams({ format, symbol, timeframe, limit: '300' })
   return `${resolveApiBaseUrl()}/api/datasets/${encodeURIComponent(datasetId)}/export?${qs.toString()}`
 }
 
@@ -1430,6 +1491,75 @@ export function stopLiveStrategyRun(runId: string): Promise<LiveStrategyRun> {
   return requestJson<LiveStrategyRun>(
     `/api/v1/live/strategies/${encodeURIComponent(runId)}/stop`,
     { method: 'POST' },
+  )
+}
+
+export function createSupervisedDeployment(
+  payload: {
+    project_id?: string | null
+    broker: string
+    mode: 'PAPER' | 'LIVE'
+    symbol: string
+    timeframe: MarketTimeframe
+    baseline_backtest_id?: string | null
+    code?: string
+  },
+  stepUpToken?: string,
+): Promise<LiveDeploymentSummary> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) headers[STEP_UP_HEADER] = stepUpToken
+  return requestJson<LiveDeploymentSummary>('/api/live/deployments', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+}
+
+export function stopSupervisedDeployment(
+  deploymentId: string,
+  reason = 'Operator stop',
+  stepUpToken?: string,
+): Promise<LiveDeploymentSummary> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) headers[STEP_UP_HEADER] = stepUpToken
+  return requestJson<LiveDeploymentSummary>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/stop`,
+    { method: 'POST', headers, body: JSON.stringify({ reason }) },
+  )
+}
+
+export function liquidateSupervisedDeployment(
+  deploymentId: string,
+  reason = 'Per-deployment liquidate',
+  stepUpToken?: string,
+): Promise<LiveDeploymentSummary> {
+  const headers: Record<string, string> = {}
+  if (stepUpToken) headers[STEP_UP_HEADER] = stepUpToken
+  return requestJson<LiveDeploymentSummary>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/liquidate`,
+    { method: 'POST', headers, body: JSON.stringify({ reason }) },
+  )
+}
+
+export function fetchDeploymentVsExpectation(
+  deploymentId: string,
+): Promise<DeploymentVsExpectationResponse> {
+  return requestJson<DeploymentVsExpectationResponse>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/vs-expectation`,
+  )
+}
+
+export function fetchDeploymentLogs(
+  deploymentId: string,
+  params?: { q?: string; level?: string; limit?: number },
+): Promise<DeploymentLogItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.level) qs.set('level', params.level)
+  if (params?.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return requestJson<DeploymentLogItem[]>(
+    `/api/live/deployments/${encodeURIComponent(deploymentId)}/logs${suffix}`,
   )
 }
 

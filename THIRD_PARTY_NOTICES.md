@@ -28,6 +28,7 @@ QuantLoom is clean-room open-source software built on top of open-source librari
 | **SciPy** (`scipy`) | BSD-3-Clause | SciPy Developers — exact statistical distributions & optimization for Deflated Sharpe Ratio and Black-Scholes Greeks / IV. |
 | **DEAP** (`deap`) | LGPL-3.0 | François-Michel De Rainville et al. — Distributed Evolutionary Algorithms in Python for genetic strategy optimization. |
 | **Pandas** (`pandas`) | BSD-3-Clause | PyData Development Team — time-series tear-sheet analytics. |
+| **PyArrow** (`pyarrow`) | Apache License 2.0 | Apache Software Foundation — columnar Apache Parquet dataset exports. |
 | **Authlib** (`authlib`) | BSD-3-Clause | Hsiaoming Yang / Authlib — Starlette/FastAPI OAuth2 & OpenID Connect client. |
 | **ItsDangerous** (`itsdangerous`) | BSD-3-Clause | Pallets Projects — cryptographically signed Starlette session cookies. |
 | **Typer** (`typer`) | MIT License | Sebastián Ramírez (`tiangolo`) — local `ql` command-line workflow. |

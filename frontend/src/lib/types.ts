@@ -803,10 +803,40 @@ export interface LiveExecutionHealthResponse {
 export interface NotificationConfigStatusResponse {
   telegram_enabled: boolean
   webhook_enabled: boolean
+  email_enabled?: boolean
+  sms_enabled?: boolean
   telegram_configured: boolean
   webhook_configured: boolean
+  email_configured?: boolean
+  sms_configured?: boolean
   telegram_chat_id_masked?: string | null
   webhook_url_masked?: string | null
+  webhook_kind?: string
+  email_to?: string
+  sms_to?: string
+}
+
+export interface NotificationItem {
+  id: string
+  category: 'FILL' | 'ERROR' | 'RISK' | 'SYSTEM' | 'COMMUNITY' | string
+  severity: 'INFO' | 'WARN' | 'HIGH' | 'CRITICAL' | string
+  title: string
+  body: string
+  action_url?: string | null
+  read_at?: string | null
+  created_at: string
+}
+
+export interface NotificationListResponse {
+  unread_count: number
+  items: NotificationItem[]
+}
+
+export interface NotificationPreferencesResponse {
+  channels: Record<string, Record<string, boolean>>
+  quiet_hours_start?: string | null
+  quiet_hours_end?: string | null
+  timezone: string
 }
 
 export interface NotificationTestResponse {
@@ -1112,11 +1142,56 @@ export interface DatasetSchemaField {
   type: string
 }
 
+export interface DatasetQualityReport {
+  coverage_pct: number
+  missing_bars_count: number
+  gap_intervals: Array<{ start: number; end: number; missing_bars: number }>
+  zero_volume_bars: number
+  outlier_spikes_count: number
+  outlier_timestamps: number[]
+  staleness_seconds: number
+  last_updated_utc: string | null
+  quality_badge: 'INSTITUTIONAL A+' | 'VERIFIED' | 'GAPS DETECTED' | 'STALE' | string
+}
+
+export interface DatasetSymbolMatch {
+  symbol: string
+  dataset_id: string
+  dataset_name: string
+  asset_class: string
+  category: string
+  provider: string
+  byok_required: boolean
+}
+
+export interface OptionsChainRow {
+  strike: number
+  expiry: string
+  spot: number
+  call_ltp: number
+  call_oi: number
+  call_change_oi: number
+  call_iv: number
+  call_delta: number
+  call_gamma: number
+  call_theta: number
+  call_vega: number
+  put_ltp: number
+  put_oi: number
+  put_change_oi: number
+  put_iv: number
+  put_delta: number
+  put_gamma: number
+  put_theta: number
+  put_vega: number
+}
+
 export interface DatasetSummary {
   id: string
   name: string
   provider: string
   asset_class: string
+  category?: string
   resolutions: string[]
   history_span: string
   byok_required: boolean
@@ -1126,6 +1201,8 @@ export interface DatasetSummary {
   schema_fields: DatasetSchemaField[]
   provider_configured: boolean
   provider_mode: string
+  quality_badge?: string
+  coverage_pct?: number
 }
 
 export interface DatasetPreviewResponse {
@@ -1135,6 +1212,26 @@ export interface DatasetPreviewResponse {
   fallback: boolean
   bar_count: number
   bars: OHLCVBar[]
+  quality?: DatasetQualityReport
+  options_chain?: {
+    spot: number
+    expiry: string
+    pcr_oi: number
+    pcr_volume?: number
+    rows: OptionsChainRow[]
+  } | null
+  fundamentals?: Record<string, string | number> | null
+  futures_metrics?: {
+    funding_rate_pct: number
+    open_interest: number
+    basis_bps: number
+    series: Array<{ timestamp: number; funding_rate_pct: number; open_interest: number }>
+  } | null
+  sentiment?: {
+    score: number
+    regime: string
+    headlines: Array<{ title: string; sentiment: string; score: number }>
+  } | null
 }
 
 export interface PublicStrategyItem {
@@ -1204,13 +1301,52 @@ export interface ResearchPostItem {
 
 export interface LiveDeploymentSummary {
   deployment_id: string
+  project_id?: string | null
   mode: 'LIVE' | 'PAPER' | string
   broker_id: string
   symbol: string
   timeframe: string
   status: string
+  started_at?: string
+  stopped_at?: string | null
+  uptime_seconds?: number
+  restart_count?: number
+  last_error?: string
+  baseline_backtest_id?: string | null
+  unrealized_pnl?: number
+  realized_pnl?: number
   created_at: string
   risk_level: 'low' | 'medium' | 'high'
+}
+
+export interface DeploymentExpectationPoint {
+  timestamp: number
+  actual_equity: number
+  expected_equity: number
+  upper_1sigma: number
+  lower_1sigma: number
+  upper_2sigma: number
+  lower_2sigma: number
+}
+
+export interface DeploymentVsExpectationResponse {
+  deployment_id: string
+  baseline_backtest_id?: string | null
+  symbol: string
+  status: 'OUTPERFORMING' | 'WITHIN_BAND' | 'UNDERPERFORMING_DRIFT' | string
+  actual_return_pct: number
+  expected_return_pct: number
+  drift_sigma: number
+  sigma_band_1_value: number
+  series: DeploymentExpectationPoint[]
+}
+
+export interface DeploymentLogItem {
+  id: number
+  deployment_id: string
+  level: string
+  message: string
+  created_at: string
 }
 
 export interface LiveDeploymentSummaryDetail {

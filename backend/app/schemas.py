@@ -555,18 +555,32 @@ class ReconciliationStatusResponse(BaseModel):
 class NotificationConfigSaveRequest(BaseModel):
     telegram_enabled: bool = False
     webhook_enabled: bool = False
+    email_enabled: bool = False
+    sms_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     webhook_url: str = ""
+    webhook_kind: str = "generic"
+    email_to: str = ""
+    sms_to: str = ""
+    sms_webhook_url: str = ""
+    sms_api_key: str = ""
 
 
 class NotificationConfigStatusResponse(BaseModel):
     telegram_enabled: bool
     webhook_enabled: bool
+    email_enabled: bool = False
+    sms_enabled: bool = False
     telegram_configured: bool
     webhook_configured: bool
+    email_configured: bool = False
+    sms_configured: bool = False
     telegram_chat_id_masked: str | None = None
     webhook_url_masked: str | None = None
+    webhook_kind: str = "generic"
+    email_to: str = ""
+    sms_to: str = ""
 
 
 class NotificationTestResponse(BaseModel):
