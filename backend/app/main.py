@@ -19,6 +19,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.middleware.sessions import SessionMiddleware
 
 from .accounts import models as _account_models  # noqa: F401  # Register user account tables
 from .accounts.admin_router import router as admin_router
@@ -33,12 +34,15 @@ from .ai_strategist import (
     run_validation_pipeline,
     synthesize_candidates,
 )
+from .auth import resolve_session_secret_key
+from .auth import router as oauth_router
 from .backtest import (
     StrategyTimeoutError,
     StrategyValidationError,
     run_sandboxed_backtest,
     validate_strategy_ast,
 )
+from .backtest.engine import _PERIODS_PER_YEAR
 from .brokers import (
     BaseBroker,
     BrokerAuthError,
@@ -64,7 +68,11 @@ from .execution import (
 from .live_suite import live_suite_router
 from .logging_security import install_secret_scrubber
 from .market_data import MarketDataRegistry, ProviderStatus
-from .notifications import NotificationDispatcher, check_ist_morning_reauth_due
+from .notifications import (
+    NotificationDispatcher,
+    check_ist_morning_reauth_due,
+    notifications_router,
+)
 from .paper import (
     AlpacaPaperBroker,
     BinanceTestnetBroker,
@@ -78,12 +86,15 @@ from .paper import (
     init_paper_db,
 )
 from .projects import models as _project_models  # noqa: F401  # Register project metadata tables
-from .projects.models import BacktestRun, Project
+from .projects.cli_router import router as cli_router
+from .projects.models import ActivityEvent, BacktestRun, Project
 from .projects.router import require_project_role
 from .projects.router import router as projects_router
 from .quant.optimizer import router as optimizer_router
 from .quant.reports import compute_statutory_tax_breakdown
 from .quant.reports import router as reports_router
+from .quant_math.dsr import compute_dsr_from_equity_curve
+from .quant_math.router import router as quant_math_router
 from .research import notebooks_router, pipeline_router
 from .risk import (
     BrokerSessionState,
@@ -182,17 +193,27 @@ async def global_safe_exception_handler(_request: Request, exc: Exception) -> JS
 
 
 app.add_middleware(
+    SessionMiddleware,
+    secret_key=resolve_session_secret_key(),
+    same_site="lax",
+    https_only=settings.environment.strip().lower() == "production",
+)
+app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=settings.resolved_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 app.include_router(account_router)
+app.include_router(oauth_router)
 app.include_router(admin_router)
 app.include_router(projects_router)
+app.include_router(cli_router)
 app.include_router(reports_router)
 app.include_router(optimizer_router)
+app.include_router(quant_math_router)
+app.include_router(notifications_router)
 app.include_router(notebooks_router)
 app.include_router(pipeline_router)
 app.include_router(samples_router)
@@ -645,7 +666,14 @@ async def get_public_status() -> dict[str, Any]:
         async with paper_session_factory() as session:
             kotak_state = await session.get(BrokerSessionState, "kotak_neo")
         if kotak_state is not None:
-            allowed_sessions = {"AUTHENTICATED", "REAUTH_REQUIRED", "UNAUTHENTICATED", "EXPIRED"}
+            allowed_sessions = {
+                "ACTIVE",
+                "AUTHENTICATED",
+                "REAUTH_REQUIRED",
+                "EXPIRED_NEEDS_TOTP",
+                "UNAUTHENTICATED",
+                "EXPIRED",
+            }
             stored_state = str(kotak_state.session_state).upper()
             kotak_session = stored_state if stored_state in allowed_sessions else "UNKNOWN"
             kotak_ip_verified = bool(kotak_state.verified_ip)
@@ -711,7 +739,8 @@ async def get_system_telemetry(refresh: bool = Query(default=False)) -> SystemTe
     if refresh or now_mono - _cached_public_ip[0] > 300.0:
         detected_ip: str | None = _cached_public_ip[1]
         try:
-            async with httpx.AsyncClient(timeout=3.5) as client:
+            transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+            async with httpx.AsyncClient(timeout=3.5, transport=transport) as client:
                 resp = await client.get(settings.public_ip_lookup_url)
             if resp.status_code == 200:
                 candidate = str(resp.json().get("ip", "")).strip()
@@ -1054,6 +1083,22 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
 
     run_id = str(uuid.uuid4())
     result_dump = result.model_dump()
+    dsr_result = compute_dsr_from_equity_curve(
+        [pt.value for pt in result.equity_curve],
+        n_trials=payload.trials,
+        periods_per_year=_PERIODS_PER_YEAR.get(payload.timeframe, 252.0),
+    )
+    metrics_dict = dict(result_dump.get("metrics") or {})
+    metrics_dict.update(
+        {
+            "deflated_sharpe_ratio": dsr_result.deflated_sharpe_ratio,
+            "dsr_p_value": dsr_result.p_value,
+            "dsr_expected_max_sharpe": dsr_result.expected_max_sharpe_sr0,
+            "dsr_passes_95": dsr_result.passes_95_threshold,
+            "n_trials": payload.trials,
+        }
+    )
+    result_dump["metrics"] = metrics_dict
     tax_breakdown = compute_statutory_tax_breakdown(
         fills=list(result_dump.get("fills") or []),
         commission_model=payload.commission_model,
@@ -1095,12 +1140,35 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
                 logs_json=result_dump.get("logs"),
             )
         )
+        org_id_for_log: str | None = None
+        project_name_for_log: str | None = None
         if payload.project_id and user_id:
             project = await session.get(Project, payload.project_id)
             if project is not None:
                 project.last_sharpe = float(result.metrics.sharpe_ratio)
                 project.last_max_drawdown = float(result.metrics.max_drawdown_pct)
                 project.updated_at = datetime.now(UTC)
+                org_id_for_log = project.org_id
+                project_name_for_log = project.name
+        if user_id:
+            session.add(
+                ActivityEvent(
+                    id=str(uuid.uuid4()),
+                    user_id=str(user_id),
+                    org_id=org_id_for_log,
+                    action="BACKTEST_RUN",
+                    target_type="project" if payload.project_id else "backtest",
+                    target_id=payload.project_id or run_id,
+                    metadata_json={
+                        "run_id": run_id,
+                        "symbol": clean_symbol,
+                        "timeframe": payload.timeframe,
+                        "sharpe": float(result.metrics.sharpe_ratio),
+                        "project_name": project_name_for_log,
+                    },
+                    created_at=datetime.now(UTC),
+                )
+            )
         await session.commit()
 
     return BacktestRunResponse(
@@ -1109,6 +1177,7 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
         provider=resolved_provider,
         fallback=used_fallback,
         bars=filtered_bars,
+        dsr=dsr_result.model_dump(),
     )
 
 
@@ -1436,6 +1505,7 @@ async def save_broker_credentials(payload: BrokerCredentialSaveRequest) -> Crede
         "mobile_number": payload.mobile_number,
         "ucc": payload.ucc,
         "totp_secret": payload.totp_secret,
+        "totp_code": payload.totp_code,
         "mpin": payload.mpin,
     }
     return await credential_vault.save_credential(
@@ -1443,6 +1513,7 @@ async def save_broker_credentials(payload: BrokerCredentialSaveRequest) -> Crede
         environment=payload.environment,
         secrets_payload=secrets_payload,
         whitelisted_static_ip=payload.whitelisted_static_ip,
+        secondary_static_ip=payload.secondary_static_ip,
     )
 
 
@@ -1496,6 +1567,59 @@ async def export_vault_credentials() -> VaultExportResponse:
     )
 
 
+async def _persist_kotak_session_state(
+    broker: BaseBroker,
+    *,
+    verified_ip: str | None = None,
+    message: str = "",
+    audit_actor: str | None = None,
+    audit_details: str | None = None,
+) -> None:
+    session_payload: dict[str, str] = {}
+    for attr, key in (
+        ("session_sid", "sid"),
+        ("session_token", "token"),
+        ("session_base_url", "base_url"),
+        ("session_ip", "session_ip"),
+    ):
+        val = str(getattr(broker, attr, "") or "").strip()
+        if val:
+            session_payload[key] = val
+
+    encrypted_session = (
+        credential_vault.encrypt_dict(session_payload) if session_payload else None
+    )
+    async with paper_session_factory() as session:
+        state_row = await session.get(BrokerSessionState, "kotak_neo")
+        if state_row is None:
+            state_row = BrokerSessionState(broker_id="kotak_neo")
+            session.add(state_row)
+        state_row.session_state = str(getattr(broker, "session_state", "ACTIVE"))
+        state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
+        state_row.algo_id = str(getattr(broker, "algo_id", "") or "") or None
+        state_row.verified_ip = verified_ip or getattr(broker, "_verified_public_ip", None)
+        state_row.session_base_url = (
+            str(getattr(broker, "session_base_url", "") or "").strip() or None
+        )
+        if encrypted_session is not None:
+            state_row.encrypted_session_payload = encrypted_session
+        state_row.daily_orders_date = getattr(broker, "_daily_orders_date", None)
+        state_row.daily_orders_count = int(getattr(broker, "_daily_orders_count", 0) or 0)
+        state_row.last_auth_at = getattr(broker, "last_auth_at", None) or datetime.now(UTC)
+        if message:
+            state_row.message = message
+        if audit_actor and audit_details:
+            session.add(
+                RiskAuditLog(
+                    event_type="KOTAK_SESSION_REAUTH",
+                    actor=audit_actor,
+                    broker_id="kotak_neo",
+                    details=audit_details,
+                )
+            )
+        await session.commit()
+
+
 async def _get_or_build_live_broker(broker_id: str) -> BaseBroker:
     clean_id = broker_id.strip().lower()
     existing = connected_live_brokers.get(clean_id)
@@ -1520,12 +1644,14 @@ async def _get_or_build_live_broker(broker_id: str) -> BaseBroker:
         broker = broker_plugin_registry.create(
             "kotak_neo",
             consumer_key=secrets_map.get("consumer_key") or secrets_map.get("api_key", ""),
-            access_token=secrets_map.get("access_token", ""),
+            access_token=secrets_map.get("access_token") or secrets_map.get("api_secret", ""),
             mobile_number=secrets_map.get("mobile_number", ""),
             ucc=secrets_map.get("ucc", ""),
             totp_secret=secrets_map.get("totp_secret", ""),
+            totp_code=secrets_map.get("totp_code", ""),
             mpin=secrets_map.get("mpin", ""),
             whitelisted_static_ip=static_ip or "",
+            secondary_static_ip=secrets_map.get("secondary_static_ip", ""),
             public_ip_lookup_url=settings.public_ip_lookup_url,
             environment="prod" if env_name in {"live", "prod"} else env_name,
             algo_id=settings.kotak_algo_id,
@@ -1533,6 +1659,29 @@ async def _get_or_build_live_broker(broker_id: str) -> BaseBroker:
             enforce_market_hours=settings.kotak_enforce_market_hours,
             mis_square_off_hhmm=settings.kotak_mis_square_off_hhmm,
         )
+        if hasattr(broker, "restore_session"):
+            async with paper_session_factory() as session:
+                state_row = await session.get(BrokerSessionState, "kotak_neo")
+            if state_row is not None:
+                decrypted_session: dict[str, Any] = {}
+                if state_row.encrypted_session_payload:
+                    with contextlib.suppress(Exception):
+                        decrypted_session = credential_vault.decrypt_dict(
+                            state_row.encrypted_session_payload
+                        )
+                broker.restore_session(  # type: ignore[attr-defined]
+                    session_state=state_row.session_state,
+                    session_ist_date=state_row.trading_day_ist,
+                    verified_ip=state_row.verified_ip,
+                    session_base_url=str(
+                        decrypted_session.get("base_url") or state_row.session_base_url or ""
+                    ),
+                    session_sid=str(decrypted_session.get("sid") or ""),
+                    session_token=str(decrypted_session.get("token") or ""),
+                    session_ip=str(decrypted_session.get("session_ip") or ""),
+                    daily_orders_date=state_row.daily_orders_date,
+                    daily_orders_count=state_row.daily_orders_count,
+                )
     else:
         broker = broker_plugin_registry.create(clean_id, **secrets_map)
     return broker
@@ -1553,24 +1702,20 @@ async def connect_live_broker(
     clean_id = broker_id.strip().lower()
     try:
         broker = await _get_or_build_live_broker(clean_id)
-        if clean_id == "kotak_neo" and payload and payload.totp_code:
-            health = await broker.connect(totp_code=payload.totp_code)  # type: ignore[call-arg]
+        if clean_id == "kotak_neo" and payload and (payload.totp_code or payload.mpin):
+            health = await broker.connect(  # type: ignore[call-arg]
+                totp_code=payload.totp_code,
+                mpin=payload.mpin,
+            )
         else:
             health = await broker.connect()
         connected_live_brokers[clean_id] = broker
         if clean_id == "kotak_neo":
-            async with paper_session_factory() as session:
-                state_row = await session.get(BrokerSessionState, "kotak_neo")
-                if state_row is None:
-                    state_row = BrokerSessionState(broker_id="kotak_neo")
-                    session.add(state_row)
-                state_row.session_state = getattr(broker, "session_state", "ACTIVE")
-                state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
-                state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
-                state_row.verified_ip = health.public_ip
-                state_row.last_auth_at = datetime.now(UTC)
-                state_row.message = health.message
-                await session.commit()
+            await _persist_kotak_session_state(
+                broker,
+                verified_ip=health.public_ip,
+                message=health.message,
+            )
         return health
     except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1599,28 +1744,16 @@ async def reauth_kotak_neo(payload: BrokerConnectRequest | None = None) -> Broke
         else:
             health = await broker.connect()
         connected_live_brokers["kotak_neo"] = broker
-        async with paper_session_factory() as session:
-            state_row = await session.get(BrokerSessionState, "kotak_neo")
-            if state_row is None:
-                state_row = BrokerSessionState(broker_id="kotak_neo")
-                session.add(state_row)
-            state_row.session_state = getattr(broker, "session_state", "ACTIVE")
-            state_row.trading_day_ist = getattr(broker, "session_ist_date", None)
-            state_row.algo_id = getattr(broker, "algo_id", settings.kotak_algo_id)
-            state_row.verified_ip = health.public_ip
-            state_row.last_auth_at = datetime.now(UTC)
-            state_row.message = health.message
-            session.add(
-                RiskAuditLog(
-                    event_type="KOTAK_SESSION_REAUTH",
-                    actor="operator",
-                    broker_id="kotak_neo",
-                    details=(
-                        f"Re-authenticated Kotak Neo session ({state_row.trading_day_ist} IST)."
-                    ),
-                )
-            )
-            await session.commit()
+        await _persist_kotak_session_state(
+            broker,
+            verified_ip=health.public_ip,
+            message=health.message,
+            audit_actor="operator",
+            audit_details=(
+                "Re-authenticated Kotak Neo session "
+                f"({getattr(broker, 'session_ist_date', '')} IST)."
+            ),
+        )
         return health
     except (StaticIpMismatchError, BrokerAuthError, BrokerError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1769,6 +1902,9 @@ async def place_live_broker_order(
         BrokerError,
     ) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if clean_id == "kotak_neo":
+        await _persist_kotak_session_state(broker)
 
     if result.status in {"OPEN", "PARTIALLY_FILLED"} and result.order_id:
         live_open_orders.append((clean_id, result.order_id, result.symbol))
@@ -2097,8 +2233,14 @@ async def get_live_execution_health() -> LiveExecutionHealthResponse:
     kotak = connected_live_brokers.get("kotak_neo")
     kotak_state = getattr(kotak, "session_state", None)
     kotak_day = getattr(kotak, "session_ist_date", None)
-    kotak_algo = getattr(kotak, "algo_id", settings.kotak_algo_id)
+    kotak_algo = getattr(kotak, "algo_id", "") or ""
     kotak_ip = getattr(kotak, "_verified_public_ip", None)
+    kotak_whitelisted_ip = getattr(kotak, "whitelisted_static_ip", None) or None
+    kotak_secondary_ip = getattr(kotak, "secondary_static_ip", None) or None
+    kotak_base_url = getattr(kotak, "session_base_url", None) or None
+    kotak_daily_orders = int(getattr(kotak, "daily_orders_count", 0) or 0)
+    kotak_daily_cap = int(getattr(kotak, "max_orders_per_day", 10000) or 10000)
+
     if kotak_state is None:
         async with paper_session_factory() as session:
             row = await session.get(BrokerSessionState, "kotak_neo")
@@ -2107,7 +2249,19 @@ async def get_live_execution_health() -> LiveExecutionHealthResponse:
                 kotak_day = row.trading_day_ist
                 kotak_algo = row.algo_id or kotak_algo
                 kotak_ip = row.verified_ip
+                kotak_base_url = row.session_base_url
+                kotak_daily_orders = int(row.daily_orders_count or 0)
+
+    if not kotak_whitelisted_ip:
+        with contextlib.suppress(Exception):
+            for item in await credential_vault.list_summaries():
+                if item.broker_id == "kotak_neo":
+                    kotak_whitelisted_ip = item.whitelisted_static_ip or kotak_whitelisted_ip
+                    kotak_secondary_ip = item.secondary_static_ip or kotak_secondary_ip
+                    break
+
     final_kotak_state = str(kotak_state or "UNAUTHENTICATED")
+    static_ip_required_for_live = not bool(kotak_whitelisted_ip or kotak_secondary_ip)
 
     return LiveExecutionHealthResponse(
         binance_ws_connected=binance_ws_connected,
@@ -2116,6 +2270,12 @@ async def get_live_execution_health() -> LiveExecutionHealthResponse:
         kotak_trading_day_ist=kotak_day,
         kotak_algo_id=str(kotak_algo),
         kotak_verified_ip=kotak_ip,
+        kotak_whitelisted_ip=kotak_whitelisted_ip,
+        kotak_secondary_ip=kotak_secondary_ip,
+        kotak_static_ip_required_for_live=static_ip_required_for_live,
+        kotak_session_base_url=kotak_base_url,
+        kotak_daily_orders_count=kotak_daily_orders,
+        kotak_daily_orders_cap=kotak_daily_cap,
         kotak_reauth_due=check_ist_morning_reauth_due(
             session_state=final_kotak_state,
             session_ist_date=kotak_day,

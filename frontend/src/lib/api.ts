@@ -4,11 +4,15 @@ import type {
   AiStrategistResponse,
   AuthSessionResponse,
   AuthStatusResponse,
+  AuthProvidersResponse,
   BacktestRunRequest,
   BacktestRunResponse,
+  BlackScholesResult,
   BrokerCredentialSummary,
+  DsrResult,
   EnvironmentMode,
   HealthResponse,
+  ImpliedVolatilityResult,
   KillSwitchResponse,
   LiveBrokerOrderResult,
   LiveExecutionHealthResponse,
@@ -37,7 +41,12 @@ import type {
   WorkspaceSnapshot,
   ManagedProject,
   ProjectFileRecord,
+  ProjectFileVersion,
   ProjectMarketPreset,
+  ProjectVisibility,
+  SharedProjectResponse,
+  ActivityEventItem,
+  EditorValidationResponse,
   OrganizationSummary,
   BacktestRunSummary,
   BacktestRunDetail,
@@ -77,20 +86,70 @@ import type {
   AdminAuditEvent,
 } from './types'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+export function resolveApiBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(
+    /\/+$/,
+    '',
+  )
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname
+    if (host === '127.0.0.1' && configured.includes('://localhost')) {
+      return configured.replace('://localhost', '://127.0.0.1')
+    }
+    if (host === 'localhost' && configured.includes('://127.0.0.1')) {
+      return configured.replace('://127.0.0.1', '://localhost')
+    }
+  }
+  return configured
+}
+
 const SESSION_STORAGE_KEY = 'quantloom_session_jwt_v1'
 const STEP_UP_HEADER = 'X-QuantLoom-Step-Up'
 
-export function fetchProjects(): Promise<ManagedProject[]> {
-  return requestJson<ManagedProject[]>('/api/projects')
+export function fetchProjects(filters?: {
+  q?: string
+  sort?: 'updated' | 'name' | 'sharpe'
+  folder?: string
+  tag?: string
+  market?: string
+}): Promise<ManagedProject[]> {
+  const params = new URLSearchParams()
+  if (filters?.q?.trim()) params.set('q', filters.q.trim())
+  if (filters?.sort) params.set('sort', filters.sort)
+  if (filters?.folder && filters.folder !== 'ALL') params.set('folder', filters.folder)
+  if (filters?.tag?.trim()) params.set('tag', filters.tag.trim())
+  if (filters?.market && filters.market !== 'ALL') params.set('market', filters.market)
+  const qs = params.toString()
+  return requestJson<ManagedProject[]>(qs ? `/api/projects?${qs}` : '/api/projects')
 }
 
 export function createProject(payload: {
   name: string
   description: string
   market_preset: ProjectMarketPreset
+  folder?: string
+  tags?: string[]
+  visibility?: ProjectVisibility
+  org_id?: string | null
 }): Promise<ManagedProject> {
   return requestJson<ManagedProject>('/api/projects', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function updateProject(
+  projectId: string,
+  payload: {
+    name?: string
+    description?: string
+    market_preset?: ProjectMarketPreset
+    folder?: string
+    tags?: string[]
+    visibility?: ProjectVisibility
+  },
+): Promise<ManagedProject> {
+  return requestJson<ManagedProject>(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
 }
 
 export function cloneProject(projectId: string): Promise<ManagedProject> {
@@ -101,12 +160,60 @@ export function deleteProject(projectId: string): Promise<{ deleted: boolean }> 
   return requestJson<{ deleted: boolean }>(`/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' })
 }
 
+export function fetchSharedProject(shareToken: string): Promise<SharedProjectResponse> {
+  return requestJson<SharedProjectResponse>(`/api/share/project/${encodeURIComponent(shareToken)}`)
+}
+
+export function cloneSharedProject(shareToken: string): Promise<ManagedProject> {
+  return requestJson<ManagedProject>(`/api/share/project/${encodeURIComponent(shareToken)}/clone`, {
+    method: 'POST',
+  })
+}
+
 export function fetchProjectFiles(projectId: string): Promise<ProjectFileRecord[]> {
   return requestJson<ProjectFileRecord[]>(`/api/projects/${encodeURIComponent(projectId)}/files`)
 }
 
-export function saveProjectFile(projectId: string, file: ProjectFileRecord): Promise<ProjectFileRecord> {
+export function saveProjectFile(
+  projectId: string,
+  file: ProjectFileRecord & { new_path?: string; commit_note?: string },
+): Promise<ProjectFileRecord> {
   return requestJson<ProjectFileRecord>(`/api/projects/${encodeURIComponent(projectId)}/files`, { method: 'PUT', body: JSON.stringify(file) })
+}
+
+export function deleteProjectFile(projectId: string, path: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/projects/${encodeURIComponent(projectId)}/files?path=${encodeURIComponent(path)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function fetchProjectFileVersions(projectId: string, fileId: string): Promise<ProjectFileVersion[]> {
+  return requestJson<ProjectFileVersion[]>(
+    `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/versions`,
+  )
+}
+
+export function restoreProjectFileVersion(
+  projectId: string,
+  fileId: string,
+  versionId: string,
+): Promise<ProjectFileRecord & { restored_from: number }> {
+  return requestJson<ProjectFileRecord & { restored_from: number }>(
+    `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/restore/${encodeURIComponent(versionId)}`,
+    { method: 'POST' },
+  )
+}
+
+export function validateEditorCode(code: string, path = 'strategy.py'): Promise<EditorValidationResponse> {
+  return requestJson<EditorValidationResponse>('/api/editor/validate', {
+    method: 'POST',
+    body: JSON.stringify({ code, path }),
+  })
+}
+
+export function fetchRecentActivity(limit = 30): Promise<ActivityEventItem[]> {
+  return requestJson<ActivityEventItem[]>(`/api/activity/recent?limit=${limit}`)
 }
 
 export function fetchOnboardingChecklist(): Promise<{ steps: Record<string, boolean> }> {
@@ -131,6 +238,10 @@ export function fetchOrganization(orgId: string): Promise<OrganizationSummary> {
 
 export function updateOrganization(orgId: string, name: string): Promise<{ id: string; name: string }> {
   return requestJson(`/api/orgs/${encodeURIComponent(orgId)}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+}
+
+export function deleteOrganization(orgId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/orgs/${encodeURIComponent(orgId)}`, { method: 'DELETE' })
 }
 
 export interface OrganizationMember {
@@ -211,7 +322,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     mergedHeaders.set('Authorization', `Bearer ${sessionToken}`)
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${resolveApiBaseUrl()}${path}`, {
     ...init,
     headers: mergedHeaders,
     cache: 'no-store',
@@ -343,7 +454,7 @@ export async function issueStepUpToken(
 }
 
 export function getQuotesWebSocketUrl(symbols: string[]): string {
-  const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const wsBase = resolveApiBaseUrl().replace(/^http/i, 'ws').replace(/\/+$/, '')
   const params = new URLSearchParams({ symbols: symbols.join(',') })
   const token = getStoredSessionToken()
   if (token) params.set('token', token)
@@ -475,7 +586,7 @@ export function stopPaperStrategy(runId: string): Promise<PaperStrategyRun> {
 }
 
 export function getStrategyLogsWebSocketUrl(runId: string): string {
-  const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const wsBase = resolveApiBaseUrl().replace(/^http/i, 'ws').replace(/\/+$/, '')
   const token = getStoredSessionToken()
   const qs = token ? `?token=${encodeURIComponent(token)}` : ''
   return `${wsBase}/ws/logs/${encodeURIComponent(runId)}${qs}`
@@ -536,7 +647,13 @@ export function saveBrokerCredentials(
     api_secret?: string
     consumer_key?: string
     access_token?: string
+    mobile_number?: string
+    ucc?: string
+    totp_secret?: string
+    totp_code?: string
+    mpin?: string
     whitelisted_static_ip?: string | null
+    secondary_static_ip?: string | null
   },
   stepUpToken: string,
 ): Promise<BrokerCredentialSummary> {
@@ -645,7 +762,7 @@ export async function streamAiStrategist(
   onProgress: (evt: AiStrategistProgressEvent) => void,
   signal?: AbortSignal,
 ): Promise<AiStrategistResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ai-strategist/stream`, {
+  const response = await fetch(`${resolveApiBaseUrl()}/api/v1/ai-strategist/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -740,7 +857,7 @@ export async function downloadBacktestReport(
     headers.set('Authorization', `Bearer ${sessionToken}`)
   }
   const effectiveTheme = format === 'pdf' ? 'print' : theme
-  const url = `${API_BASE_URL}/api/backtests/${encodeURIComponent(runId)}/report?format=${format}&theme=${effectiveTheme}`
+  const url = `${resolveApiBaseUrl()}/api/backtests/${encodeURIComponent(runId)}/report?format=${format}&theme=${effectiveTheme}`
   const response = await fetch(url, {
     headers,
     cache: 'no-store',
@@ -812,7 +929,7 @@ export function cancelOptimizationJob(jobId: string): Promise<OptimizationJobSum
 }
 
 export function getOptimizationWebSocketUrl(jobId: string): string {
-  const wsBase = API_BASE_URL.replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const wsBase = resolveApiBaseUrl().replace(/^http/i, 'ws').replace(/\/+$/, '')
   const token = getStoredSessionToken()
   const qs = token ? `?token=${encodeURIComponent(token)}` : ''
   return `${wsBase}/ws/optimizations/${encodeURIComponent(jobId)}${qs}`
@@ -1007,7 +1124,7 @@ export function getDatasetExportUrl(
   timeframe: string,
 ): string {
   const qs = new URLSearchParams({ format, symbol, timeframe, limit: '200' })
-  return `${API_BASE_URL}/api/datasets/${encodeURIComponent(datasetId)}/export?${qs.toString()}`
+  return `${resolveApiBaseUrl()}/api/datasets/${encodeURIComponent(datasetId)}/export?${qs.toString()}`
 }
 
 export function fetchPublicStrategies(params?: {
@@ -1238,6 +1355,71 @@ export function runLoomAgent(payload: {
   provider?: 'offline' | 'gemini' | 'openrouter' | 'ollama'
 }): Promise<LoomAgentResponse> {
   return requestJson<LoomAgentResponse>('/api/ai/loom-agent/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchOAuthProviders(): Promise<AuthProvidersResponse> {
+  return requestJson<AuthProvidersResponse>('/api/v1/auth/providers')
+}
+
+export function devMockLogin(): Promise<{
+  access_token: string
+  token_type: string
+  user: AccountUser
+}> {
+  return requestJson('/api/v1/auth/dev-login', {
+    method: 'POST',
+    body: JSON.stringify({ issue_cli_token: false }),
+  })
+}
+
+export function fetchV1CurrentUser(): Promise<{ user: AccountUser }> {
+  return requestJson<{ user: AccountUser }>('/api/v1/auth/me')
+}
+
+export function oauthLogout(): Promise<{ logged_out: boolean }> {
+  return requestJson<{ logged_out: boolean }>('/api/v1/auth/logout', { method: 'POST' })
+}
+
+export function calculateDsr(payload: {
+  returns: number[]
+  n_trials?: number
+  trial_sharpe_variance?: number | null
+  periods_per_year?: number
+}): Promise<DsrResult> {
+  return requestJson<DsrResult>('/api/v1/quant/dsr', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function calculateOptionsGreeks(payload: {
+  option_type: 'call' | 'put'
+  spot: number
+  strike: number
+  rate: number
+  dividend_yield?: number
+  volatility: number
+  days_to_expiry: number
+}): Promise<BlackScholesResult> {
+  return requestJson<BlackScholesResult>('/api/v1/quant/options/greeks', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function calculateOptionsIv(payload: {
+  option_type: 'call' | 'put'
+  market_price: number
+  spot: number
+  strike: number
+  rate: number
+  dividend_yield?: number
+  days_to_expiry: number
+}): Promise<ImpliedVolatilityResult> {
+  return requestJson<ImpliedVolatilityResult>('/api/v1/quant/options/iv', {
     method: 'POST',
     body: JSON.stringify(payload),
   })

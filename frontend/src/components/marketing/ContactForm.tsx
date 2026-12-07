@@ -1,8 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+import { resolveApiBaseUrl } from '@/lib/api'
 
 export function ContactForm() {
   const [busy, setBusy] = useState(false)
@@ -14,7 +13,7 @@ export function ContactForm() {
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form).entries())
     try {
-      const response = await fetch(`${API_URL}/api/public/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })
+      const response = await fetch(`${resolveApiBaseUrl()}/api/public/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })
       const body = await response.json().catch(() => ({})) as { detail?: string }
       if (!response.ok) throw new Error(response.status === 429 ? 'Too many requests. Please try again later.' : body.detail || 'Message could not be sent.')
       form.reset()

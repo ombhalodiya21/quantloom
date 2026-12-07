@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from ..market_data.base import OHLCVBar
 from .strategy import BacktestResult
@@ -20,6 +21,7 @@ class StrategyTimeoutError(TimeoutError):
 ALLOWED_IMPORT_MODULES = {
     "math",
     "statistics",
+    "decimal",
     "dataclasses",
     "typing",
     "collections",
@@ -101,6 +103,168 @@ FORBIDDEN_ATTRIBUTES = {
 }
 
 
+def _make_marker(
+    node: ast.AST | None,
+    severity: str,
+    message: str,
+    *,
+    line: int = 1,
+    col: int = 1,
+    end_line: int | None = None,
+    end_col: int | None = None,
+) -> dict[str, Any]:
+    start_line = getattr(node, "lineno", None) or line
+    start_col = (getattr(node, "col_offset", 0) + 1) if node is not None else col
+    stop_line = getattr(node, "end_lineno", None) or end_line or start_line
+    raw_end_col = getattr(node, "end_col_offset", None)
+    stop_col = (raw_end_col + 1) if raw_end_col is not None else (end_col or start_col + 1)
+    return {
+        "line": int(start_line),
+        "col": int(start_col),
+        "endLine": int(stop_line),
+        "endCol": int(max(stop_col, start_col + 1)),
+        "severity": severity,
+        "message": message,
+    }
+
+
+def _collect_ast_security_markers(tree: ast.Module) -> list[dict[str, Any]]:
+    markers: list[dict[str, Any]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in FORBIDDEN_IMPORT_ROOTS or alias.name not in ALLOWED_IMPORT_MODULES:
+                    markers.append(
+                        _make_marker(
+                            node,
+                            "error",
+                            (
+                                f"Blocked import '{alias.name}': "
+                                "only safe quantitative modules are allowed."
+                            ),
+                        )
+                    )
+        elif isinstance(node, ast.ImportFrom):
+            module_name = node.module or ""
+            root = module_name.split(".")[0]
+            if root in FORBIDDEN_IMPORT_ROOTS or module_name not in ALLOWED_IMPORT_MODULES:
+                markers.append(
+                    _make_marker(
+                        node,
+                        "error",
+                        f"Blocked import from '{module_name}': forbidden in strategy sandbox.",
+                    )
+                )
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+                markers.append(
+                    _make_marker(
+                        node,
+                        "error",
+                        f"Blocked call '{node.func.id}()': forbidden in strategy sandbox.",
+                    )
+                )
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_CALLS:
+            markers.append(
+                _make_marker(
+                    node,
+                    "error",
+                    f"Blocked symbol '{node.id}': forbidden in strategy sandbox.",
+                )
+            )
+        elif isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRIBUTES:
+            markers.append(
+                _make_marker(
+                    node,
+                    "error",
+                    f"Blocked attribute access '.{node.attr}': forbidden in strategy sandbox.",
+                )
+            )
+    return markers
+
+
+def collect_strategy_markers(code: str, path: str = "strategy.py") -> list[dict[str, Any]]:
+    """Collect 1-based editor markers (errors + warnings) for strategy code."""
+    if not code or not code.strip():
+        return [_make_marker(None, "error", "File content cannot be empty.")]
+    if len(code) > 65000:
+        return [_make_marker(None, "error", "Strategy code exceeds 65,000 character limit.")]
+
+    clean_path = path.strip().lower()
+    if clean_path.endswith(".json"):
+        try:
+            json.loads(code)
+        except json.JSONDecodeError as exc:
+            return [
+                _make_marker(
+                    None,
+                    "error",
+                    f"Invalid JSON: {exc.msg}",
+                    line=max(1, exc.lineno),
+                    col=max(1, exc.colno),
+                )
+            ]
+        return []
+
+    if not clean_path.endswith(".py"):
+        return []
+
+    try:
+        tree = ast.parse(code, mode="exec")
+    except SyntaxError as exc:
+        lineno = max(1, exc.lineno or 1)
+        col = max(1, exc.offset or 1)
+        end_line = getattr(exc, "end_lineno", None) or lineno
+        end_col = getattr(exc, "end_offset", None) or (col + 1)
+        return [
+            _make_marker(
+                None,
+                "error",
+                f"SyntaxError: {exc.msg}",
+                line=lineno,
+                col=col,
+                end_line=end_line,
+                end_col=max(end_col, col + 1),
+            )
+        ]
+
+    markers = _collect_ast_security_markers(tree)
+
+    # Helpful structural warnings for strategy entrypoints
+    strategy_classes: list[ast.ClassDef] = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            base_names = {
+                b.id
+                if isinstance(b, ast.Name)
+                else (b.attr if isinstance(b, ast.Attribute) else "")
+                for b in node.bases
+            }
+            if "Strategy" in base_names:
+                strategy_classes.append(node)
+                methods = {
+                    item.name for item in node.body if isinstance(item, ast.FunctionDef)
+                }
+                if "on_bar" not in methods:
+                    markers.append(
+                        _make_marker(
+                            node,
+                            "warning",
+                            f"Strategy '{node.name}' should implement on_bar(self, context, bar).",
+                        )
+                    )
+    if clean_path.endswith("strategy.py") and not strategy_classes:
+        markers.append(
+            _make_marker(
+                None,
+                "warning",
+                "Define a class inheriting Strategy with an on_bar(self, context, bar) method.",
+            )
+        )
+    return markers
+
+
 def validate_strategy_ast(code: str) -> ast.Module:
     """Validate user strategy code via AST before sandbox execution."""
     if not code or not code.strip():
@@ -123,35 +287,9 @@ def validate_strategy_ast(code: str) -> ast.Module:
             f"SyntaxError: {exc.msg}"
         ) from exc
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root in FORBIDDEN_IMPORT_ROOTS or alias.name not in ALLOWED_IMPORT_MODULES:
-                    raise StrategyValidationError(
-                        f"Blocked import '{alias.name}': "
-                        "only safe quantitative modules are allowed."
-                    )
-        elif isinstance(node, ast.ImportFrom):
-            module_name = node.module or ""
-            root = module_name.split(".")[0]
-            if root in FORBIDDEN_IMPORT_ROOTS or module_name not in ALLOWED_IMPORT_MODULES:
-                raise StrategyValidationError(
-                    f"Blocked import from '{module_name}': forbidden in strategy sandbox."
-                )
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
-                raise StrategyValidationError(
-                    f"Blocked call '{node.func.id}()': forbidden in strategy sandbox."
-                )
-        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_CALLS:
-            raise StrategyValidationError(
-                f"Blocked symbol '{node.id}': forbidden in strategy sandbox."
-            )
-        elif isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRIBUTES:
-            raise StrategyValidationError(
-                f"Blocked attribute access '.{node.attr}': forbidden in strategy sandbox."
-            )
+    errors = [m for m in _collect_ast_security_markers(tree) if m["severity"] == "error"]
+    if errors:
+        raise StrategyValidationError(errors[0]["message"])
 
     return tree
 

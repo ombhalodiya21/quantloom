@@ -136,6 +136,7 @@ class BacktestRunRequest(BaseModel):
         pattern="^(NSE_EQ_CNC|NSE_EQ_MIS|NFO_FUT|NFO_OPT)$",
     )
     limit: int = Field(default=250, ge=20, le=500)
+    trials: int = Field(default=1, ge=1, le=100_000)
     code: str = Field(..., min_length=10, max_length=50_000)
 
 
@@ -144,6 +145,7 @@ class BacktestRunResponse(BacktestResult):
     provider: str
     fallback: bool = False
     bars: list[OHLCVBar]
+    dsr: dict[str, Any] | None = None
 
 
 class PaperBrokerStatusItem(BaseModel):
@@ -300,8 +302,10 @@ class BrokerCredentialSaveRequest(BaseModel):
     mobile_number: str = Field(default="")
     ucc: str = Field(default="")
     totp_secret: str = Field(default="")
+    totp_code: str = Field(default="")
     mpin: str = Field(default="")
     whitelisted_static_ip: str | None = Field(default=None)
+    secondary_static_ip: str | None = Field(default=None)
 
 
 class BrokerConnectRequest(BaseModel):
@@ -312,7 +316,7 @@ class BrokerConnectRequest(BaseModel):
 class LiveOrderCreateRequest(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=40)
     side: str = Field(..., pattern="^(BUY|SELL)$")
-    order_type: str = Field(default="MARKET")
+    order_type: str = Field(default="LIMIT")
     qty: float = Field(..., gt=0.0)
     price: float | None = Field(default=None, gt=0.0)
     trigger_price: float | None = Field(default=None, gt=0.0)
@@ -451,6 +455,9 @@ class AiStrategistResponse(BaseModel):
     windows: list[AiWindowResultSchema]
     gates: list[AiGateCheckSchema]
     suggestions: list[str]
+    oos_deflated_sharpe_ratio: float = 0.0
+    oos_dsr_passes_95: bool = False
+    dsr_trials_evaluated: int = 1
     disclaimer: str
 
 
@@ -571,8 +578,14 @@ class LiveExecutionHealthResponse(BaseModel):
     binance_environment: str
     kotak_session_state: str
     kotak_trading_day_ist: str | None = None
-    kotak_algo_id: str
+    kotak_algo_id: str = ""
     kotak_verified_ip: str | None = None
+    kotak_whitelisted_ip: str | None = None
+    kotak_secondary_ip: str | None = None
+    kotak_static_ip_required_for_live: bool = True
+    kotak_session_base_url: str | None = None
+    kotak_daily_orders_count: int = 0
+    kotak_daily_orders_cap: int = 10000
     kotak_reauth_due: bool
     reconciler_state: str
     reconciler_drifted: bool

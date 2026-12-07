@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { RiskLedPill } from '@/components/ui/RiskLedPill'
+import { resolveApiBaseUrl } from '@/lib/api'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 type StatusPayload = {
   api: { status: string }
   database: { status: string }
@@ -25,7 +25,7 @@ export function PublicStatusPanel() {
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    const refresh = () => fetch(`${API_URL}/api/public/status`, { cache: 'no-store', signal: controller.signal })
+    const refresh = () => fetch(`${resolveApiBaseUrl()}/api/public/status`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('status request failed')
         return await response.json() as StatusPayload

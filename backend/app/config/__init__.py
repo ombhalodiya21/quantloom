@@ -74,6 +74,14 @@ class Settings(BaseSettings):
     quantloom_api_token: str = Field(default="")
     jwt_secret_key: str = Field(default="")
     jwt_session_ttl_seconds: int = Field(default=900)
+    session_secret_key: str = Field(default="")
+    auth_dev_mock: bool = Field(default=True)
+    google_client_id: str = Field(default="")
+    google_client_secret: str = Field(default="")
+    github_client_id: str = Field(default="")
+    github_client_secret: str = Field(default="")
+    telegram_bot_token: str = Field(default="")
+    telegram_chat_id: str = Field(default="")
     auth_public_url: str = Field(default="http://localhost:3000")
     auth_smtp_host: str = Field(default="")
     auth_smtp_port: int = Field(default=587)
@@ -132,6 +140,16 @@ class Settings(BaseSettings):
         if self.strategy_runner_enabled or self.sandbox_mode.strip().upper() == "CONTAINER":
             return "CONTAINER"
         return "DEV_SUBPROCESS_MODE"
+
+    @property
+    def resolved_cors_origins(self) -> list[str]:
+        origins = list(self.cors_origins)
+        if self.environment.strip().lower() != "production":
+            if "http://localhost:3000" in origins and "http://127.0.0.1:3000" not in origins:
+                origins.append("http://127.0.0.1:3000")
+            if "http://127.0.0.1:3000" in origins and "http://localhost:3000" not in origins:
+                origins.append("http://localhost:3000")
+        return origins
 
 
 settings = Settings()

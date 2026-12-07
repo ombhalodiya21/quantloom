@@ -47,7 +47,8 @@ class KotakNeoDataProvider(MarketDataProvider):
         }
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=10.0, transport=self._transport)
+        transport = self._transport or httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+        return httpx.AsyncClient(timeout=10.0, transport=transport)
 
     async def get_candles(
         self,

@@ -62,6 +62,15 @@ services:
     command: ["python", "-m", "app.backtest.worker"]
     restart: "no"
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: quantloom-mailpit-dev
+    profiles: ["dev", "mailpit"]
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+
 volumes:
   quantloom_dev_data:
   quantloom_dev_logs:

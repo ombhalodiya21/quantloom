@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   cancelPaperOrder,
+  deleteProjectFile,
   deployPaperStrategy,
   fetchHealth,
   fetchMarketCandles,
@@ -68,6 +69,7 @@ import type {
   StepUpAction,
   SystemTelemetryResponse,
   ProjectFileRecord,
+  EditorValidationMarker,
 } from '@/lib/types'
 import { AiStrategistPanel } from './ai-strategist/AiStrategistPanel'
 import { LoomAgentDrawer } from './ai-strategist/LoomAgentDrawer'
@@ -142,7 +144,7 @@ function buildOfflineBars(symbol: string, timeframe: MarketTimeframe): OHLCVBar[
 }
 
 type SplitViewMode = 'split' | 'chart' | 'code' | 'tearsheet' | 'ai'
-type BottomDockTab = 'positions' | 'open_orders' | 'fills' | 'logs' | 'tracebacks'
+type BottomDockTab = 'positions' | 'open_orders' | 'fills' | 'logs' | 'tracebacks' | 'console'
 
 function readByokCredentials(brokerMode: PaperBrokerMode): { apiKey: string; apiSecret: string } {
   if (typeof window === 'undefined') return { apiKey: '', apiSecret: '' }
@@ -198,6 +200,7 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
   const [activeProjectFile, setActiveProjectFile] = useState('strategy.py')
   const [dirtyProjectFiles, setDirtyProjectFiles] = useState<Set<string>>(() => new Set())
   const [projectFileNotice, setProjectFileNotice] = useState('')
+  const [editorMarkers, setEditorMarkers] = useState<EditorValidationMarker[]>([])
 
   const handleEditorCode = useCallback((value: string) => {
     setCode(value)
@@ -1538,9 +1541,11 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
                           onSelectTemplate={handleSelectTemplate}
                           projectId={projectId}
                           projectFiles={projectFiles.map((file) => file.path)}
+                          projectFileRecords={projectFiles}
                           activeProjectFile={activeProjectFile}
                           dirtyProjectFiles={dirtyProjectFiles}
                           projectFileNotice={projectFileNotice}
+                          onMarkersChange={setEditorMarkers}
                           onSelectProjectFile={(path) => {
                             if (dirtyProjectFiles.has(activeProjectFile) && !window.confirm('Discard unsaved edits to the current file?')) return
                             const selected = projectFiles.find((file) => file.path === path)
@@ -1551,10 +1556,64 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
                             const path = window.prompt('New project file path', 'strategies/new_strategy.py')
                             if (!path || !projectId) return
                             try {
-                              const file = await saveProjectFile(projectId, { path, content: '' })
+                              const file = await saveProjectFile(projectId, { path, content: '', commit_note: 'Create file' })
                               setProjectFiles((files) => [...files.filter((item) => item.path !== file.path), file])
                               setActiveProjectFile(file.path); setCode(''); setProjectFileNotice(`Created ${file.path}`)
                             } catch (error) { setProjectFileNotice(error instanceof Error ? error.message : 'Could not create file.') }
+                          }}
+                          onRenameProjectFile={async (oldPath) => {
+                            if (!projectId) return
+                            const nextPath = window.prompt('Rename project file to:', oldPath)
+                            if (!nextPath || nextPath === oldPath) return
+                            const existing = projectFiles.find((item) => item.path === oldPath)
+                            if (!existing) return
+                            try {
+                              const saved = await saveProjectFile(projectId, {
+                                path: oldPath,
+                                new_path: nextPath,
+                                content: oldPath === activeProjectFile ? code : existing.content,
+                                commit_note: `Rename ${oldPath} -> ${nextPath}`,
+                              })
+                              setProjectFiles((files) =>
+                                files.map((item) => (item.path === oldPath ? saved : item)),
+                              )
+                              setDirtyProjectFiles((dirty) => {
+                                const next = new Set(dirty)
+                                if (next.delete(oldPath)) next.add(saved.path)
+                                return next
+                              })
+                              if (activeProjectFile === oldPath) setActiveProjectFile(saved.path)
+                              setProjectFileNotice(`Renamed to ${saved.path}`)
+                            } catch (error) {
+                              setProjectFileNotice(error instanceof Error ? error.message : 'Rename failed.')
+                            }
+                          }}
+                          onDeleteProjectFile={async (path) => {
+                            if (!projectId || !window.confirm(`Delete ${path}?`)) return
+                            try {
+                              await deleteProjectFile(projectId, path)
+                              const remaining = projectFiles.filter((item) => item.path !== path)
+                              setProjectFiles(remaining)
+                              if (activeProjectFile === path && remaining.length > 0) {
+                                setActiveProjectFile(remaining[0].path)
+                                setCode(remaining[0].content)
+                              }
+                              setProjectFileNotice(`Deleted ${path}`)
+                            } catch (error) {
+                              setProjectFileNotice(error instanceof Error ? error.message : 'Delete failed.')
+                            }
+                          }}
+                          onRestoreVersionContent={(restored) => {
+                            setProjectFiles((files) =>
+                              files.map((item) => (item.path === restored.path ? restored : item)),
+                            )
+                            if (activeProjectFile === restored.path) setCode(restored.content)
+                            setDirtyProjectFiles((dirty) => {
+                              const next = new Set(dirty)
+                              next.delete(restored.path)
+                              return next
+                            })
+                            setProjectFileNotice(`Restored ${restored.path}`)
                           }}
                         />
                       </PanelErrorBoundary>
@@ -1631,6 +1690,7 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
                       icon: History,
                     },
                     { id: 'tracebacks', label: 'Backtest Tracebacks', icon: BookOpen },
+                    { id: 'console', label: `Console & CLI (${editorMarkers.length})`, icon: Code2 },
                     { id: 'logs', label: 'Live Logs (/ws/logs)', icon: TerminalIcon },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => (
@@ -1701,6 +1761,74 @@ export function IdeWorkspace({ projectId }: { projectId?: string } = {}) {
                 ))}
 
               {bottomTab === 'tracebacks' && (backtestResult?.logs?.length ? <div className="space-y-1">{backtestResult.logs.map((line, index) => <pre key={`${index}-${line}`} className="whitespace-pre-wrap text-[var(--text-muted)]">{line}</pre>)}</div> : <p className="text-xs text-[var(--text-muted)]">No backtest tracebacks or diagnostics are available.</p>)}
+              {bottomTab === 'console' && (
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  <div className="rounded-lg border border-[var(--ql-border)] bg-[var(--ql-bg)] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-sans text-xs font-semibold text-[var(--ql-text)]">
+                        AST &amp; Sandbox Diagnostics
+                      </span>
+                      <span className="text-[11px] text-[var(--ql-muted)]">
+                        {editorMarkers.length === 0 ? 'Clean' : `${editorMarkers.length} issues`}
+                      </span>
+                    </div>
+                    {editorMarkers.length === 0 ? (
+                      <p className="text-[11px] text-emerald-400">
+                        ✓ Zero AST security or syntax errors in {activeProjectFile || 'strategy.py'}.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {editorMarkers.map((m, idx) => (
+                          <div
+                            key={`${m.line}-${m.col}-${idx}`}
+                            className={`rounded border px-2 py-1 text-[11px] ${
+                              m.severity === 'error'
+                                ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                                : 'border-amber-500/40 bg-amber-500/10 text-[var(--accent-amber)]'
+                            }`}
+                          >
+                            <span className="font-semibold uppercase">[{m.severity}]</span>{' '}
+                            L{m.line}:{m.col} — {m.message}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {backtestResult?.logs?.length ? (
+                      <div className="mt-3 border-t border-[var(--ql-border)] pt-2">
+                        <p className="mb-1 text-[11px] font-semibold text-[var(--ql-muted)]">
+                          Latest Backtest Output
+                        </p>
+                        {backtestResult.logs.slice(-6).map((line, idx) => (
+                          <p key={idx} className="truncate text-[11px] text-[var(--ql-text)]">
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="rounded-lg border border-[var(--ql-border)] bg-[var(--ql-bg)] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="font-sans text-xs font-semibold text-[var(--ql-text)]">
+                        quantloom-cli (`ql`) Local Sync
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRunBacktest}
+                        className="rounded bg-[var(--accent-blue)] px-2 py-0.5 font-sans text-[11px] font-semibold text-white"
+                      >
+                        Run Backtest
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] p-2.5 text-[11px] text-[var(--accent-cyan)]">
+{`ql login --url http://127.0.0.1:8000
+ql projects list
+ql pull ${projectId ?? '<project_id>'} --dir ./my-strat
+ql watch ./my-strat
+ql backtest ./my-strat --symbol ${activeSymbol} --timeframe ${timeframe}`}
+                    </pre>
+                  </div>
+                </div>
+              )}
               {bottomTab === 'positions' &&
                 (environment === 'paper' ? (
                   <PaperPositionsTable

@@ -517,7 +517,7 @@ async def enforce_step_up_rate_limit(request: Request) -> None:
 async def verify_websocket_security(websocket: WebSocket) -> bool:
     """Verify WebSocket Origin allow-list and optional QUANTLOOM_API_TOKEN or session JWT."""
     origin = (websocket.headers.get("origin") or "").strip().rstrip("/")
-    allowed_origins = {o.strip().rstrip("/") for o in settings.cors_origins if o.strip()}
+    allowed_origins = {o.strip().rstrip("/") for o in settings.resolved_cors_origins if o.strip()}
     if origin and allowed_origins and origin not in allowed_origins and "*" not in allowed_origins:
         await websocket.close(code=1008)
         return False

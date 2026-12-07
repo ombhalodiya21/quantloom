@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { streamAiStrategist } from '@/lib/api'
+import { OptionsDsrPanel } from '../quant/OptionsDsrPanel'
 import type {
   AiLlmProvider,
   AiStrategistProgressEvent,
@@ -394,6 +395,16 @@ export function AiStrategistPanel({
               },
               { label: 'Profit Factor', val: report.oos_profit_factor.toFixed(2) },
               { label: 'OOS Sharpe / Sortino', val: `${report.oos_sharpe_ratio.toFixed(2)} / ${report.oos_sortino_ratio.toFixed(2)}` },
+              ...(typeof report.oos_deflated_sharpe_ratio === 'number'
+                ? [
+                    {
+                      label: 'Deflated Sharpe (DSR)',
+                      val: `${(report.oos_deflated_sharpe_ratio * 100).toFixed(1)}% (${
+                        report.oos_dsr_passes_95 ? 'PASS >= 95%' : 'BIAS RISK'
+                      })`,
+                    },
+                  ]
+                : []),
               { label: 'OOS Trades', val: String(report.oos_trade_count) },
               { label: 'WFO Efficiency', val: report.wfo_efficiency.toFixed(2) },
               { label: 'OOS Stressed Return', val: `${report.oos_total_return_pct >= 0 ? '+' : ''}${report.oos_total_return_pct.toFixed(2)}%` },
@@ -520,6 +531,26 @@ export function AiStrategistPanel({
               </tbody>
             </table>
           </div>
+
+          <OptionsDsrPanel
+            symbol={symbol}
+            initialDsr={
+              typeof report.oos_deflated_sharpe_ratio === 'number'
+                ? {
+                    observed_sharpe: report.oos_sharpe_ratio / Math.sqrt(252),
+                    annualized_sharpe: report.oos_sharpe_ratio,
+                    expected_max_sharpe_sr0: 0,
+                    deflated_sharpe_ratio: report.oos_deflated_sharpe_ratio,
+                    p_value: Math.max(0, 1 - report.oos_deflated_sharpe_ratio),
+                    skewness: 0,
+                    kurtosis: 3,
+                    n_trials: report.dsr_trials_evaluated ?? 1,
+                    sample_size: report.oos_trade_count,
+                    passes_95_threshold: Boolean(report.oos_dsr_passes_95),
+                  }
+                : null
+            }
+          />
 
           {/* Mandatory Non-Predictive Disclaimer */}
           <p className="rounded border border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-2 text-center text-[11px] text-[var(--ql-muted)]">

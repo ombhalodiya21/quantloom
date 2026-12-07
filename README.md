@@ -321,6 +321,29 @@ broker_plugin_registry.register(
 
 ---
 
+## Local CLI (`ql`)
+
+QuantLoom ships a clean-room Typer + Rich terminal workflow in `cli/`:
+
+```bash
+pip install -e ./cli
+ql init my-momentum-bot --symbol BTCUSDT --timeframe 1h
+ql login --url http://127.0.0.1:8000
+ql push my-momentum-bot
+ql backtest my-momentum-bot/strategy.py --symbol BTCUSDT --timeframe 1h --trials 10
+ql greeks --spot 100 --strike 105 --rate 0.05 --vol 0.25 --days 30 --type call
+ql status
+```
+
+## Optional Free Accounts (Zero Credit Card Required)
+
+Every integration works 100% locally out of the box with built-in dev mocks (`/api/v1/auth/dev-login`, Dev Mock Alert Inbox `/api/v1/notifications/inbox`, and optional Docker `mailpit` on ports `1025`/`8025`). Optional free credentials can be added in `.env` anytime:
+
+- **Google Cloud OAuth2 Client** & **GitHub OAuth App** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`)
+- **Telegram Bot** via `@BotFather` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`)
+
+---
+
 ## Contributing & Changelog
 
 - **Contributing Guide:** See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, backend/frontend quality checks, and the Broker Plugin PR checklist.

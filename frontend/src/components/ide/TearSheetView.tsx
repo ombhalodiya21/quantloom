@@ -7,9 +7,10 @@ import {
   createChart,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import { BarChart3, Camera, Download, FileText, TrendingDown, TrendingUp } from 'lucide-react'
+import { BarChart3, Camera, Copy, Download, FileText, TrendingDown, TrendingUp } from 'lucide-react'
 import { downloadBacktestReport } from '@/lib/api'
 import type { BacktestRunResponse, CurvePoint } from '@/lib/types'
+import { OptionsDsrPanel } from '../quant/OptionsDsrPanel'
 import { useTheme } from '../ThemeProvider'
 
 interface TearSheetViewProps {
@@ -137,6 +138,7 @@ export function TearSheetView({
   const { theme } = useTheme()
   const [exportingFormat, setExportingFormat] = useState<'html' | 'pdf' | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [copiedOgLink, setCopiedOgLink] = useState(false)
   const [tableMode, setTableMode] = useState<'fills' | 'trades'>('fills')
 
   if (loading) {
@@ -225,7 +227,28 @@ export function TearSheetView({
       value: `${metrics.total_trades} / ${metrics.total_commission.toFixed(2)}`,
       accent: 'text-[var(--ql-text)]',
     },
+    ...(typeof metrics.deflated_sharpe_ratio === 'number'
+      ? [
+          {
+            label: `DSR (N=${metrics.n_trials ?? 1})`,
+            value: `${(metrics.deflated_sharpe_ratio * 100).toFixed(1)}%`,
+            accent: metrics.dsr_passes_95
+              ? 'text-[var(--accent-cyan)]'
+              : 'text-[var(--accent-amber)]',
+          },
+        ]
+      : []),
   ]
+
+  const ogQuery = new URLSearchParams({
+    title: `${result.symbol} Strategy`,
+    symbol: result.symbol,
+    sharpe: metrics.sharpe_ratio.toFixed(2),
+    dsr: (metrics.deflated_sharpe_ratio ?? result.dsr?.deflated_sharpe_ratio ?? 0).toFixed(2),
+    winRate: metrics.win_rate_pct.toFixed(1),
+    drawdown: (-Math.abs(metrics.max_drawdown_pct)).toFixed(1),
+    mode: 'backtest',
+  }).toString()
 
   return (
     <div className="space-y-3">
@@ -303,6 +326,19 @@ export function TearSheetView({
               Share Snapshot
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              const url = `${window.location.origin}/api/og?${ogQuery}`
+              void navigator.clipboard?.writeText(url).catch(() => {})
+              setCopiedOgLink(true)
+              window.setTimeout(() => setCopiedOgLink(false), 2500)
+            }}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-cyan)]"
+          >
+            <Copy className="h-3 w-3 text-[var(--accent-cyan)]" />
+            <span>{copiedOgLink ? 'Copied Share Card Link' : 'Copy Share Card Link'}</span>
+          </button>
         </div>
       </div>
       {exportError && (
@@ -312,7 +348,7 @@ export function TearSheetView({
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-9">
         {kpiCards.map((card) => (
           <div
             key={card.label}
@@ -473,6 +509,12 @@ export function TearSheetView({
           )}
         </div>
       </div>
+
+      <OptionsDsrPanel
+        symbol={result.symbol}
+        initialDsr={result.dsr ?? null}
+        equityCurve={result.equity_curve}
+      />
     </div>
   )
 }

@@ -13,11 +13,18 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'QuantLoom — Institutional Quantitative IDE',
     description:
-      'BYOK quantitative trading IDE with 4-gate Walk-Forward AI validation, paper trading, and institutional risk controls.',
+      'BYOK quantitative trading IDE with 4-gate Walk-Forward AI validation, Deflated Sharpe Ratio, Black-Scholes Greeks, and institutional risk controls.',
     url: 'https://github.com/ombhalodiya21/quantloom',
     siteName: 'QuantLoom',
-    images: ['/brand/quantloom-banner-dark.png'],
+    images: ['/opengraph-image'],
     type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'QuantLoom — Institutional Quantitative IDE',
+    description:
+      'Clean-room algorithmic research, Deflated Sharpe Ratio, Black-Scholes Greeks, and risk-guarded live execution.',
+    images: ['/twitter-image'],
   },
 }
 

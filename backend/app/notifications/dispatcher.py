@@ -13,9 +13,12 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..config import settings
 from ..logging_security import scrub_secrets
 from ..risk.models import NotificationConfig
 from ..risk.vault import FernetCredentialVault
+from .inbox import record_dev_inbox_message
+from .telegram import send_telegram_alert
 
 logger = logging.getLogger("quantloom.notifications")
 IST_ZONE = ZoneInfo("Asia/Kolkata")
@@ -167,16 +170,18 @@ class NotificationDispatcher:
 
         async with self.session_factory() as session:
             row = await session.get(NotificationConfig, "default")
-            if row is None:
-                return {"sent": False, "skipped_reason": "unconfigured", "deliveries": []}
-            tg_on = bool(row.telegram_enabled)
-            wh_on = bool(row.webhook_enabled)
+            tg_on = bool(row.telegram_enabled) if row is not None else False
+            wh_on = bool(row.webhook_enabled) if row is not None else False
             secrets_map = (
-                self.vault.decrypt_dict(row.encrypted_secrets) if row.encrypted_secrets else {}
+                self.vault.decrypt_dict(row.encrypted_secrets)
+                if (row is not None and row.encrypted_secrets)
+                else {}
             )
 
         deliveries: list[dict[str, Any]] = []
         clean_msg = scrub_secrets(f"[{severity}] [{event_type}] {message}")
+        env_tg_tok = settings.telegram_bot_token.strip()
+        env_tg_chat = settings.telegram_chat_id.strip()
 
         async with httpx.AsyncClient(timeout=5.0) as client:
             if (
@@ -200,6 +205,17 @@ class NotificationDispatcher:
                     deliveries.append(
                         {"channel": "telegram", "ok": False, "error": scrub_secrets(str(exc))}
                     )
+            elif env_tg_tok and env_tg_chat:
+                deliveries.append(
+                    await send_telegram_alert(
+                        event_type=event_type,
+                        message=message,
+                        severity=severity,
+                        bot_token=env_tg_tok,
+                        chat_id=env_tg_chat,
+                        session_factory=self.session_factory,
+                    )
+                )
 
             if wh_on and secrets_map.get("webhook_url"):
                 wh_url = secrets_map["webhook_url"]
@@ -224,6 +240,20 @@ class NotificationDispatcher:
                     deliveries.append(
                         {"channel": "webhook", "ok": False, "error": scrub_secrets(str(exc))}
                     )
+
+        if not deliveries:
+            await record_dev_inbox_message(
+                channel="telegram_dev_mock",
+                event_type=event_type,
+                severity=severity,
+                recipient="dev_mock_chat",
+                subject=f"Alert {event_type}",
+                body=clean_msg,
+                delivered_live=False,
+                session_factory=self.session_factory,
+            )
+            if row is None:
+                return {"sent": False, "skipped_reason": "unconfigured", "deliveries": []}
 
         record = {
             "event_type": event_type,

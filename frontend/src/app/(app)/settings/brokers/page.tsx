@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   Bell,
   CheckCircle2,
   Download,
@@ -21,6 +22,7 @@ import {
   fetchAuthStatus,
   fetchLiveExecutionHealth,
   fetchNotificationConfig,
+  fetchSystemTelemetry,
   reauthKotakNeo,
   revokeAuthSession,
   saveBrokerCredentials,
@@ -113,8 +115,13 @@ export default function BrokerSettingsPage() {
   const [dbDialect, setDbDialect] = useState<string>('sqlite')
   const [pendingStepUp, setPendingStepUp] = useState<PendingModalState | null>(null)
   const [execHealth, setExecHealth] = useState<LiveExecutionHealthResponse | null>(null)
+  const [detectedIpv4, setDetectedIpv4] = useState<string | null>(null)
   const [kotakStaticIp, setKotakStaticIp] = useState('')
-  const [kotakAlgoId, setKotakAlgoId] = useState('QL-ALGO-01')
+  const [kotakSecondaryIp, setKotakSecondaryIp] = useState('')
+  const [kotakMobile, setKotakMobile] = useState('')
+  const [kotakUcc, setKotakUcc] = useState('')
+  const [kotakTotpSecret, setKotakTotpSecret] = useState('')
+  const [kotakAlgoId, setKotakAlgoId] = useState('')
   const [kotakMppPct, setKotakMppPct] = useState('1.5')
   const [kotakMisCutoff, setKotakMisCutoff] = useState('15:10')
   const [kotakTotp, setKotakTotp] = useState('')
@@ -155,7 +162,14 @@ export default function BrokerSettingsPage() {
       .then((h) => {
         setExecHealth(h)
         if (h.kotak_algo_id) setKotakAlgoId(h.kotak_algo_id)
-        if (h.kotak_verified_ip) setKotakStaticIp(h.kotak_verified_ip)
+        if (h.kotak_whitelisted_ip) setKotakStaticIp(h.kotak_whitelisted_ip)
+        else if (h.kotak_verified_ip) setKotakStaticIp(h.kotak_verified_ip)
+        if (h.kotak_secondary_ip) setKotakSecondaryIp(h.kotak_secondary_ip)
+      })
+      .catch(() => {})
+    fetchSystemTelemetry(true)
+      .then((t) => {
+        if (t.outbound_ip) setDetectedIpv4(t.outbound_ip)
       })
       .catch(() => {})
     fetchNotificationConfig()
@@ -230,13 +244,20 @@ export default function BrokerSettingsPage() {
           api_secret: broker.apiSecret.trim(),
           consumer_key: mappedId === 'kotak_neo' ? broker.apiKey.trim() : '',
           access_token: mappedId === 'kotak_neo' ? broker.apiSecret.trim() : '',
+          mobile_number: mappedId === 'kotak_neo' ? kotakMobile.trim() : '',
+          ucc: mappedId === 'kotak_neo' ? kotakUcc.trim() : '',
+          totp_secret: mappedId === 'kotak_neo' ? kotakTotpSecret.trim() : '',
+          totp_code: mappedId === 'kotak_neo' ? kotakTotp.trim() : '',
+          mpin: mappedId === 'kotak_neo' ? kotakMpin.trim() : '',
           whitelisted_static_ip: mappedId === 'kotak_neo' ? kotakStaticIp.trim() || null : null,
+          secondary_static_ip: mappedId === 'kotak_neo' ? kotakSecondaryIp.trim() || null : null,
         },
         stepUpToken,
       )
       setStatusMessage(
         `Saved & encrypted ${broker.name} (${res.api_key_masked || 'stored'}) in MultiFernet vault.`,
       )
+      fetchLiveExecutionHealth().then(setExecHealth).catch(() => {})
     } else if (pendingStepUp.action === 'kotak_reauth') {
       const res = await reauthKotakNeo(
         { totp_code: kotakTotp.trim(), mpin: kotakMpin.trim() },
@@ -343,7 +364,11 @@ export default function BrokerSettingsPage() {
         <div className="grid gap-5 md:grid-cols-2">
           {brokers.map((broker) => {
             const isRevealed = Boolean(revealed[broker.id])
-            const configured = Boolean(broker.apiKey.trim())
+            const configured = Boolean(
+              broker.apiKey.trim() || (broker.id === 'kotak_neo' && broker.apiSecret.trim()),
+            )
+            const kotakNeedsStaticIp =
+              broker.id === 'kotak_neo' && !kotakStaticIp.trim() && !kotakSecondaryIp.trim()
             return (
               <section
                 key={broker.id}
@@ -355,27 +380,40 @@ export default function BrokerSettingsPage() {
                       <h2 className="font-display text-base font-bold">{broker.name}</h2>
                       <p className="text-xs text-[var(--ql-muted)]">{broker.role}</p>
                     </div>
-                    <span
-                      className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                        configured
-                          ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
-                          : 'bg-[var(--ql-bg)] text-[var(--ql-muted)]'
-                      }`}
-                    >
-                      {configured ? 'CONFIGURED' : 'UNSET'}
-                    </span>
+                    <div className="flex flex-col items-end gap-1">
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          configured
+                            ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
+                            : 'bg-[var(--ql-bg)] text-[var(--ql-muted)]'
+                        }`}
+                      >
+                        {configured ? 'CONFIGURED' : 'UNSET'}
+                      </span>
+                      {kotakNeedsStaticIp && (
+                        <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_12%,transparent)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+                          Static IP Required for Live Orders
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-3">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
-                        API Key / Client ID
+                        {broker.id === 'kotak_neo'
+                          ? 'Consumer Key (Optional in Trade API v2)'
+                          : 'API Key / Client ID'}
                       </label>
                       <input
                         type={isRevealed ? 'text' : 'password'}
                         value={broker.apiKey}
                         onChange={(e) => updateBrokerField(broker.id, 'apiKey', e.target.value)}
-                        placeholder="Enter local API key"
+                        placeholder={
+                          broker.id === 'kotak_neo'
+                            ? 'Optional legacy consumer key'
+                            : 'Enter local API key'
+                        }
                         autoComplete="off"
                         className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
                       />
@@ -383,17 +421,54 @@ export default function BrokerSettingsPage() {
 
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
-                        API Secret / Token
+                        {broker.id === 'kotak_neo'
+                          ? 'Trade API Access Token (Encrypted)'
+                          : 'API Secret / Token'}
                       </label>
                       <input
                         type={isRevealed ? 'text' : 'password'}
                         value={broker.apiSecret}
                         onChange={(e) => updateBrokerField(broker.id, 'apiSecret', e.target.value)}
-                        placeholder="Enter local API secret"
+                        placeholder={
+                          broker.id === 'kotak_neo'
+                            ? 'Enter Kotak Neo Trade API access_token'
+                            : 'Enter local API secret'
+                        }
                         autoComplete="off"
                         className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
                       />
                     </div>
+
+                    {broker.id === 'kotak_neo' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
+                            Mobile (+91)
+                          </label>
+                          <input
+                            type="text"
+                            value={kotakMobile}
+                            onChange={(e) => setKotakMobile(e.target.value)}
+                            placeholder="+919876543210"
+                            autoComplete="off"
+                            className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
+                            UCC (Client Code)
+                          </label>
+                          <input
+                            type="text"
+                            value={kotakUcc}
+                            onChange={(e) => setKotakUcc(e.target.value)}
+                            placeholder="UCC123"
+                            autoComplete="off"
+                            className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
@@ -451,55 +526,77 @@ export default function BrokerSettingsPage() {
           <section className="space-y-4 rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-bold">SEBI Apr 2026 &amp; Kotak Neo Session</h2>
+                <h2 className="font-display text-base font-bold">Kotak Neo 2026 &amp; Daily Session</h2>
                 <p className="text-xs text-[var(--ql-muted)]">
-                  Static IP whitelist, Algo ID, MPP collar %, MIS square-off cutoff &amp; live TOTP re-auth
+                  IPv4-only egress, 2-step TOTP+MPIN auth, MPP collar &amp; daily cap (8/s • 10,000/day)
                 </p>
               </div>
-              <span
-                className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                  execHealth?.kotak_session_state === 'ACTIVE'
-                    ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
-                    : 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
-                }`}
-              >
-                {execHealth?.kotak_session_state ?? 'UNAUTHENTICATED'}
-              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {!kotakStaticIp.trim() && !kotakSecondaryIp.trim() && (
+                  <span className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent-amber)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_12%,transparent)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>Static IP Required for Live Orders</span>
+                  </span>
+                )}
+                <span
+                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    execHealth?.kotak_session_state === 'ACTIVE'
+                      ? 'bg-[color-mix(in_srgb,var(--accent-cyan)_15%,transparent)] text-[var(--accent-cyan)]'
+                      : 'bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] text-[var(--accent-amber)]'
+                  }`}
+                >
+                  {execHealth?.kotak_session_state ?? 'UNAUTHENTICATED'}
+                </span>
+              </div>
             </div>
+
+            {detectedIpv4 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-2 text-[11px]">
+                <span className="text-[var(--ql-muted)]">
+                  Active Egress IPv4:{' '}
+                  <strong className="font-mono tabular-nums text-[var(--ql-text)]">{detectedIpv4}</strong>
+                </span>
+                <span className="font-mono tabular-nums text-[var(--ql-muted)]">
+                  Orders today: {execHealth?.kotak_daily_orders_count ?? 0} /{' '}
+                  {execHealth?.kotak_daily_orders_cap ?? 10000}
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
-                  Algo ID (SEBI Tag)
-                </label>
-                <input
-                  type="text"
-                  value={kotakAlgoId}
-                  onChange={(e) => setKotakAlgoId(e.target.value)}
-                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
-                  Whitelisted Static IP
+                  Primary Static IPv4
                 </label>
                 <input
                   type="text"
                   value={kotakStaticIp}
                   onChange={(e) => setKotakStaticIp(e.target.value)}
                   placeholder="203.0.113.10"
-                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
+                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
-                  MPP Collar %
+                  Secondary IPv4 (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={kotakSecondaryIp}
+                  onChange={(e) => setKotakSecondaryIp(e.target.value)}
+                  placeholder="Optional backup static IPv4"
+                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
+                  MPP Collar % (MARKET)
                 </label>
                 <input
                   type="text"
                   value={kotakMppPct}
                   onChange={(e) => setKotakMppPct(e.target.value)}
-                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
+                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]"
                 />
               </div>
               <div>
@@ -510,6 +607,31 @@ export default function BrokerSettingsPage() {
                   type="text"
                   value={kotakMisCutoff}
                   onChange={(e) => setKotakMisCutoff(e.target.value)}
+                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
+                  Auto-TOTP Secret (Optional)
+                </label>
+                <input
+                  type="password"
+                  value={kotakTotpSecret}
+                  onChange={(e) => setKotakTotpSecret(e.target.value)}
+                  placeholder="Base32 TOTP secret (optional)"
+                  autoComplete="off"
+                  className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ql-muted)]">
+                  Audit Tag (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={kotakAlgoId}
+                  onChange={(e) => setKotakAlgoId(e.target.value)}
+                  placeholder="Kotak auto-assigns retail ID"
                   className="w-full rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
                 />
               </div>
@@ -520,8 +642,8 @@ export default function BrokerSettingsPage() {
                 type="text"
                 value={kotakTotp}
                 onChange={(e) => setKotakTotp(e.target.value)}
-                placeholder="6-digit TOTP"
-                className="rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs text-[var(--ql-text)]"
+                placeholder="One-time 6-digit TOTP"
+                className="rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]"
               />
               <input
                 type="password"

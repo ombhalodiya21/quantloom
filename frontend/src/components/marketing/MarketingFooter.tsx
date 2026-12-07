@@ -3,14 +3,13 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { QuantLoomMark } from '@/components/brand/QuantLoomMark'
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+import { resolveApiBaseUrl } from '@/lib/api'
 
 export function MarketingFooter() {
   const [healthy, setHealthy] = useState<boolean | null>(null)
   useEffect(() => {
     let active = true
-    const refresh = () => fetch(`${API_URL}/api/public/status`, { cache: 'no-store' })
+    const refresh = () => fetch(`${resolveApiBaseUrl()}/api/public/status`, { cache: 'no-store' })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('status unavailable')))
       .then((body: { api?: { status?: string }; database?: { status?: string } }) => { if (active) setHealthy(body.api?.status === 'operational' && body.database?.status === 'operational') })
       .catch(() => { if (active) setHealthy(false) })

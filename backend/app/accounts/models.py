@@ -44,6 +44,9 @@ class User(Base):
         Boolean, nullable=False, default=False, server_default="false", index=True
     )
     theme_pref: Mapped[str] = mapped_column(String(12), nullable=False, default="system")
+    oauth_provider: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    oauth_subject: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     auth_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(

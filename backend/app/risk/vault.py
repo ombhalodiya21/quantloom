@@ -52,6 +52,7 @@ class CredentialSummary(BaseModel):
     configured: bool
     api_key_masked: str
     whitelisted_static_ip: str | None = None
+    secondary_static_ip: str | None = None
     updated_at: str
 
 
@@ -61,6 +62,7 @@ class EncryptedCredentialExportItem(BaseModel):
     api_key_masked: str
     encrypted_payload: str
     whitelisted_static_ip: str | None = None
+    secondary_static_ip: str | None = None
     updated_at: str
 
 
@@ -103,12 +105,16 @@ class FernetCredentialVault:
         environment: str,
         secrets_payload: dict[str, str],
         whitelisted_static_ip: str | None = None,
+        secondary_static_ip: str | None = None,
     ) -> CredentialSummary:
         clean_id = broker_id.strip().lower()
+        clean_primary_ip = (whitelisted_static_ip or "").strip() or None
+        clean_secondary_ip = (secondary_static_ip or "").strip() or None
         primary_key = (
             secrets_payload.get("api_key")
             or secrets_payload.get("consumer_key")
             or secrets_payload.get("access_token")
+            or secrets_payload.get("ucc")
             or ""
         )
         masked = mask_secret(primary_key)
@@ -122,14 +128,16 @@ class FernetCredentialVault:
                     environment=environment,
                     encrypted_payload=ciphertext,
                     api_key_masked=masked,
-                    whitelisted_static_ip=whitelisted_static_ip,
+                    whitelisted_static_ip=clean_primary_ip,
+                    secondary_static_ip=clean_secondary_ip,
                 )
                 session.add(row)
             else:
                 row.environment = environment
                 row.encrypted_payload = ciphertext
                 row.api_key_masked = masked
-                row.whitelisted_static_ip = whitelisted_static_ip
+                row.whitelisted_static_ip = clean_primary_ip
+                row.secondary_static_ip = clean_secondary_ip
             await session.commit()
             await session.refresh(row)
 
@@ -139,6 +147,7 @@ class FernetCredentialVault:
                 configured=True,
                 api_key_masked=row.api_key_masked,
                 whitelisted_static_ip=row.whitelisted_static_ip,
+                secondary_static_ip=row.secondary_static_ip,
                 updated_at=row.updated_at.isoformat(),
             )
 
@@ -152,6 +161,7 @@ class FernetCredentialVault:
                     configured=bool(row.encrypted_payload),
                     api_key_masked=row.api_key_masked,
                     whitelisted_static_ip=row.whitelisted_static_ip,
+                    secondary_static_ip=row.secondary_static_ip,
                     updated_at=row.updated_at.isoformat(),
                 )
                 for row in rows
@@ -168,6 +178,7 @@ class FernetCredentialVault:
                     api_key_masked=row.api_key_masked,
                     encrypted_payload=row.encrypted_payload,
                     whitelisted_static_ip=row.whitelisted_static_ip,
+                    secondary_static_ip=row.secondary_static_ip,
                     updated_at=row.updated_at.isoformat(),
                 )
                 for row in rows
@@ -183,6 +194,8 @@ class FernetCredentialVault:
                 return None
             decoded = self.decrypt_dict(row.encrypted_payload)
             clean_map = {str(k): str(v) for k, v in decoded.items()}
+            if row.secondary_static_ip and not clean_map.get("secondary_static_ip"):
+                clean_map["secondary_static_ip"] = row.secondary_static_ip
             return clean_map, row.environment, row.whitelisted_static_ip
 
     async def rotate_all_credentials(self) -> int:

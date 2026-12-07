@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantloom-cli"
+version = "0.1.0"
+description = "Local CLI workflow (init, login, pull, push, backtest, greeks, status, kill) for QuantLoom"
+authors = [{ name = "Om Bhalodiya", email = "ombhalodiya1177@gmail.com" }]
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.9.0",
+    "httpx>=0.27.0",
+    "watchdog>=4.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/ombhalodiya21/quantloom"
+Repository = "https://github.com/ombhalodiya21/quantloom.git"
+
+[project.scripts]
+ql = "quantloom_cli.main:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["quantloom_cli*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

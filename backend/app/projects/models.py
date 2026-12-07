@@ -65,6 +65,12 @@ class Project(Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    folder: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    tags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    visibility: Mapped[str] = mapped_column(String(24), nullable=False, default="PRIVATE")
+    share_token: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
     market_preset: Mapped[str] = mapped_column(String(24), nullable=False, default="CRYPTO")
     language: Mapped[str] = mapped_column(String(24), nullable=False, default="python")
     last_sharpe: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -90,6 +96,40 @@ class ProjectFile(Base):
     )
 
 
+class ProjectFileVersion(Base):
+    __tablename__ = "project_file_versions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("project_files.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version_num: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    commit_note: Mapped[str] = mapped_column(String(255), nullable=False, default="Saved snapshot")
+    author_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+
+
+class ActivityEvent(Base):
+    __tablename__ = "activity_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    org_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, index=True
+    )
+
+
 class OnboardingProgress(Base):
     __tablename__ = "onboarding_progress"
 
@@ -100,6 +140,9 @@ class OnboardingProgress(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, onupdate=_utc_now
     )
+
+
+OnboardingChecklist = OnboardingProgress
 
 
 class BacktestRun(Base):

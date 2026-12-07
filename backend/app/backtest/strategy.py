@@ -74,6 +74,11 @@ class BacktestMetrics(BaseModel):
     total_trades: int
     total_fills: int
     total_commission: float
+    deflated_sharpe_ratio: float | None = None
+    dsr_p_value: float | None = None
+    dsr_expected_max_sharpe: float | None = None
+    dsr_passes_95: bool | None = None
+    n_trials: int = 1
 
 
 class BacktestResult(BaseModel):

@@ -20,6 +20,7 @@ class EncryptedBrokerCredential(Base):
     encrypted_payload: Mapped[str] = mapped_column(Text)
     api_key_masked: Mapped[str] = mapped_column(String(64), default="")
     whitelisted_static_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    secondary_static_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utc_now,
@@ -109,6 +110,10 @@ class BrokerSessionState(Base):
     trading_day_ist: Mapped[str | None] = mapped_column(String(16), nullable=True)
     algo_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     verified_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    session_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    encrypted_session_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    daily_orders_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    daily_orders_count: Mapped[int] = mapped_column(Integer, default=0)
     last_auth_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     message: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(
@@ -132,3 +137,19 @@ class NotificationConfig(Base):
         default=_utc_now,
         onupdate=_utc_now,
     )
+
+
+class DevNotificationInbox(Base):
+    """Local dev mock inbox recording Telegram and email notifications when creds are unset."""
+
+    __tablename__ = "dev_notification_inbox"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(24), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="INFO")
+    recipient: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    subject: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    delivered_live: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)

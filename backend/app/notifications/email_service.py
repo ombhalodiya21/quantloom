@@ -11,6 +11,7 @@ from pathlib import Path
 from ssl import create_default_context
 
 from ..config import settings
+from .email import send_notification_email
 
 logger = logging.getLogger("quantloom.email")
 _LOCAL_PREVIEW_PATH = Path(__file__).resolve().parents[3] / ".local_dev_emails.log"
@@ -49,6 +50,14 @@ async def send_account_email(*, kind: str, email: str, full_name: str, link: str
     if not settings.smtp_host:
         with _LOCAL_PREVIEW_PATH.open("a", encoding="utf-8") as preview:
             preview.write(f"To: {email}\nSubject: {subject}\n\n{plain}\n\n")
+        await send_notification_email(
+            to_email=email,
+            subject=subject,
+            plain_body=plain,
+            html_body=html,
+            event_type=f"ACCOUNT_{kind.upper()}",
+            severity="INFO",
+        )
         logger.info("verification email preview saved to a private local file")
         return
 
@@ -61,7 +70,10 @@ async def send_account_email(*, kind: str, email: str, full_name: str, link: str
 
     def deliver() -> None:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as client:
-            if settings.smtp_use_tls:
+            if settings.smtp_use_tls and not (
+                settings.smtp_host in {"localhost", "127.0.0.1", "mailpit"}
+                and not settings.smtp_user
+            ):
                 client.starttls(context=create_default_context())
             if settings.smtp_user:
                 client.login(settings.smtp_user, settings.smtp_password)

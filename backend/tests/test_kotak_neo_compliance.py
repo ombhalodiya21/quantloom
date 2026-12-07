@@ -20,9 +20,12 @@ from app.brokers import (
     BrokerOrderRequest,
     BrokerPluginSpec,
     KotakNeoBroker,
+    RateLimitExceededError,
     ScripMasterEntry,
     StaticIpMismatchError,
+    TokenBucketRateLimiter,
 )
+from app.brokers.kotak_neo_adapter import resolve_ipv4_addresses
 from app.paper import create_paper_engine, create_paper_session_factory
 from app.risk import FernetCredentialVault, RiskManager
 
@@ -36,10 +39,17 @@ class MockKotakSDK:
         self.subscribed = False
 
     def totp_login(self, **kwargs: Any) -> dict[str, Any]:
-        return {"data": {"sid": "sid-kotak-1"}}
+        return {"data": {"sid": "sid-view-1", "token": "tok-view-1"}}
 
     def totp_validate(self, **kwargs: Any) -> dict[str, Any]:
-        return {"data": {"ok": True}}
+        return {
+            "data": {
+                "ok": True,
+                "sid": "sid-trade-2",
+                "token": "tok-trade-2",
+                "baseUrl": "https://mis.kotaksecurities.com",
+            }
+        }
 
     def limits(self) -> dict[str, Any]:
         if self.expire_on_limits:
@@ -332,5 +342,249 @@ def test_kotak_reauth_endpoint_live_without_restart(
         assert reauth_resp.status_code == 200
         assert reauth_resp.json()["connected"] is True
         assert "ACTIVE" in reauth_resp.json()["message"]
+
+    asyncio.run(db_engine.dispose())
+
+
+def test_kotak_2026_ipv4_egress_stcode_errors_rate_caps_and_session_persistence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    # 1. Force IPv4 socket.AF_INET resolution & AsyncHTTPTransport(local_address="0.0.0.0")
+    seen_families: list[Any] = []
+
+    def fake_getaddrinfo(
+        host: str, port: Any, family: int = 0, type: int = 0, proto: int = 0, flags: int = 0
+    ) -> list[Any]:
+        seen_families.append(family)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("104.26.10.1", int(port or 443)))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    resolved = resolve_ipv4_addresses("gw-napi.kotaksecurities.com", 443)
+    assert resolved == ["104.26.10.1"]
+    assert seen_families == [socket.AF_INET]
+
+    seen_transports: list[Any] = []
+
+    class CaptureTransportClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            seen_transports.append(kwargs.get("transport"))
+
+        async def __aenter__(self) -> CaptureTransportClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def get(self, url: str) -> httpx.Response:
+            return httpx.Response(200, json={"ip": "198.51.100.44"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", CaptureTransportClient)
+    broker_no_ip = KotakNeoBroker(
+        access_token="trade-api-v2-token",
+        mobile_number="9876543210",
+        ucc="UCC9988",
+        totp_secret=pyotp.random_base32(),
+        mpin="654321",
+        sdk_client=MockKotakSDK(),
+    )
+
+    async def _run_2026() -> None:
+        # 2. Login, Portfolio & Health succeed WITHOUT whitelisted_static_ip set,
+        # while LIVE order placement blocks with "Static IP Required for Live Orders"
+        health = await broker_no_ip.connect()
+        assert health.connected is True
+        assert health.static_ip_verified is False
+        assert "Static IP Required for Live Orders" in health.message
+        assert seen_transports and isinstance(seen_transports[0], httpx.AsyncHTTPTransport)
+        assert broker_no_ip.mobile_number == "+919876543210"
+        assert broker_no_ip.session_base_url == "https://mis.kotaksecurities.com"
+        assert broker_no_ip.session_sid == "sid-trade-2"
+        assert broker_no_ip.session_token == "tok-trade-2"
+        assert broker_no_ip.session_ip == "198.51.100.44"
+        assert len(await broker_no_ip.get_balances()) == 1
+
+        with pytest.raises(StaticIpMismatchError, match="Static IP Required for Live Orders"):
+            await broker_no_ip.place_order(
+                BrokerOrderRequest(
+                    symbol="RELIANCE-EQ",
+                    side="BUY",
+                    order_type="LIMIT",
+                    qty=1,
+                    price=1300.0,
+                )
+            )
+
+        # 3. Secondary static IP matches current egress IPv4 and optional algo_id is not required
+        sdk2 = MockKotakSDK()
+        broker_sec = KotakNeoBroker(
+            access_token="trade-api-v2-token",
+            ucc="UCC9988",
+            totp_secret=pyotp.random_base32(),
+            mpin="654321",
+            whitelisted_static_ip="203.0.113.10",
+            secondary_static_ip="198.51.100.44",
+            algo_id="",
+            sdk_client=sdk2,
+        )
+        h2 = await broker_sec.connect()
+        assert h2.static_ip_verified is True
+        ok_res = await broker_sec.place_order(
+            BrokerOrderRequest(
+                symbol="INFY-EQ",
+                side="BUY",
+                order_type="LIMIT",
+                qty=2,
+                price=1500.0,
+                client_order_id="QL_CID_1",
+            )
+        )
+        assert ok_res.status == "OPEN"
+        assert "algo_id" not in ok_res.raw
+        assert sdk2.placed_payloads[-1]["tag"] == "QL_CID_1"
+
+        # 4. Daily cap <= 10,000 orders/day & rate limit strictly < 10/s
+        broker_sec._daily_orders_count = 10_000
+        with pytest.raises(RateLimitExceededError, match="10000 orders/day"):
+            await broker_sec.place_order(
+                BrokerOrderRequest(
+                    symbol="INFY-EQ",
+                    side="BUY",
+                    order_type="LIMIT",
+                    qty=1,
+                    price=1500.0,
+                )
+            )
+        broker_sec._daily_orders_count = 1
+
+        # 5. Map stCode 100008 (unauthorized egress IPv4) and stCode 1037 (session IP mismatch)
+        def _err_100008(**_kwargs: Any) -> dict[str, Any]:
+            return {"stat": "Not_Ok", "stCode": 100008, "errMsg": "unauthorized"}
+
+        sdk2.place_order = _err_100008  # type: ignore[method-assign]
+        with pytest.raises(
+            StaticIpMismatchError,
+            match="Current egress IPv4 is not whitelisted in Kotak Neo Trade API",
+        ):
+            await broker_sec.place_order(
+                BrokerOrderRequest(
+                    symbol="INFY-EQ",
+                    side="BUY",
+                    order_type="LIMIT",
+                    qty=1,
+                    price=1500.0,
+                )
+            )
+
+        expired_events: list[str] = []
+        broker_sec.register_session_expired_callback(
+            lambda reason: asyncio.sleep(0, result=expired_events.append(reason))
+        )
+
+        def _err_1037(**_kwargs: Any) -> dict[str, Any]:
+            return {"stat": "Not_Ok", "stCode": 1037, "errMsg": "session ip doesnt match"}
+
+        sdk2.place_order = _err_1037  # type: ignore[method-assign]
+        with pytest.raises(StaticIpMismatchError, match="Session IP mismatch"):
+            await broker_sec.place_order(
+                BrokerOrderRequest(
+                    symbol="INFY-EQ",
+                    side="BUY",
+                    order_type="LIMIT",
+                    qty=1,
+                    price=1500.0,
+                )
+            )
+        assert broker_sec.session_state == "EXPIRED_NEEDS_TOTP"
+        assert len(expired_events) == 1
+
+    asyncio.run(_run_2026())
+
+    # Reject invalid >=10/s rate or >10,000/day cap
+    with pytest.raises(ValueError, match="10 orders/second"):
+        TokenBucketRateLimiter(rate_per_sec=10.0)
+    with pytest.raises(ValueError, match="10000/day"):
+        KotakNeoBroker(access_token="at", max_orders_per_day=10_001)
+
+    # 6. Persist secondary_static_ip + Trade API v2 session (baseUrl/sid/token) across restart
+    _mock_ip_client(monkeypatch, "198.51.100.44")
+    db_engine = create_paper_engine(f"sqlite+aiosqlite:///{(tmp_path / 'p2026.db').as_posix()}")
+    session_factory = create_paper_session_factory(db_engine)
+    vault = FernetCredentialVault(
+        session_factory=session_factory,
+        master_key=Fernet.generate_key().decode("utf-8"),
+    )
+    monkeypatch.setattr(main_mod, "paper_db_engine", db_engine)
+    monkeypatch.setattr(main_mod, "paper_session_factory", session_factory)
+    monkeypatch.setattr(main_mod, "credential_vault", vault)
+    monkeypatch.setattr(main_mod, "risk_manager", RiskManager(session_factory=session_factory))
+    monkeypatch.setattr(main_mod, "_paper_db_initialized", False)
+    main_mod.connected_live_brokers.clear()
+
+    sdk_persist = MockKotakSDK()
+    monkeypatch.setitem(
+        main_mod.broker_plugin_registry._plugins,
+        "kotak_neo",
+        BrokerPluginSpec(
+            broker_id="kotak_neo",
+            display_name="Kotak Neo Mock 2026",
+            asset_classes=("IN_EQUITY", "IN_FNO"),
+            supports_testnet=False,
+            requires_static_ip=True,
+            factory=lambda **kw: KotakNeoBroker(
+                consumer_key=kw.get("consumer_key", ""),
+                access_token=kw.get("access_token", ""),
+                mobile_number=kw.get("mobile_number", ""),
+                ucc=kw.get("ucc", ""),
+                totp_secret=kw.get("totp_secret", ""),
+                mpin=kw.get("mpin", ""),
+                whitelisted_static_ip=kw.get("whitelisted_static_ip", ""),
+                secondary_static_ip=kw.get("secondary_static_ip", ""),
+                sdk_client=sdk_persist,
+            ),
+        ),
+    )
+
+    with TestClient(main_mod.app) as client:
+        su1 = client.post("/api/auth/step-up", json={"action": "vault_update"}).json()[
+            "step_up_token"
+        ]
+        save_resp = client.post(
+            "/api/v1/brokers/credentials",
+            headers={"X-Step-Up-Token": su1},
+            json={
+                "broker_id": "kotak_neo",
+                "environment": "prod",
+                "access_token": "kn-trade-api-v2",
+                "mobile_number": "9876543210",
+                "ucc": "UCC2026",
+                "totp_secret": pyotp.random_base32(),
+                "mpin": "123456",
+                "whitelisted_static_ip": "203.0.113.10",
+                "secondary_static_ip": "198.51.100.44",
+            },
+        )
+        assert save_resp.status_code == 200
+        assert save_resp.json()["secondary_static_ip"] == "198.51.100.44"
+
+        connect_resp = client.post("/api/v1/brokers/kotak_neo/connect", json={"mpin": "123456"})
+        assert connect_resp.status_code == 200
+        assert connect_resp.json()["static_ip_verified"] is True
+
+        exec_health = client.get("/api/execution/health").json()
+        assert exec_health["kotak_session_base_url"] == "https://mis.kotaksecurities.com"
+        assert exec_health["kotak_secondary_ip"] == "198.51.100.44"
+        assert exec_health["kotak_static_ip_required_for_live"] is False
+
+        # Simulate server restart by clearing in-memory broker cache and rebuilding from DB
+        main_mod.connected_live_brokers.clear()
+        restored = asyncio.run(main_mod._get_or_build_live_broker("kotak_neo"))
+        assert isinstance(restored, KotakNeoBroker)
+        assert restored.session_base_url == "https://mis.kotaksecurities.com"
+        assert restored.session_sid == "sid-trade-2"
+        assert restored.session_token == "tok-trade-2"
+        assert restored.session_ip == "198.51.100.44"
 
     asyncio.run(db_engine.dispose())

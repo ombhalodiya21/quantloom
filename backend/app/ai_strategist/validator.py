@@ -11,10 +11,11 @@ from typing import Literal
 
 import numpy as np
 
-from ..backtest.engine import run_event_driven_backtest
+from ..backtest.engine import _PERIODS_PER_YEAR, run_event_driven_backtest
 from ..backtest.sandbox import ALLOWED_IMPORT_MODULES, validate_strategy_ast
 from ..backtest.strategy import BarEvent, CurvePoint, Strategy, StrategyContext, TradeRecord
 from ..market_data.base import OHLCVBar
+from ..quant_math.dsr import compute_deflated_sharpe_ratio
 from .synthesizer import StrategyCandidate
 
 GateStatus = Literal["PASS", "FAIL"]
@@ -67,6 +68,9 @@ class ValidationReport:
     windows: list[WindowResult]
     gates: list[GateCheck]
     suggestions: list[str]
+    oos_deflated_sharpe_ratio: float = 0.0
+    oos_dsr_passes_95: bool = False
+    dsr_trials_evaluated: int = 1
     disclaimer: str = (
         "Historical and out-of-sample backtest metrics "
         "do not guarantee future live trading results."
@@ -549,6 +553,22 @@ async def run_validation_pipeline(
     max_dd = stressed_metrics["max_drawdown_pct"]
     oos_count = int(stressed_metrics["trade_count"])
 
+    oos_returns_list: list[float] = []
+    for curve in stressed_curves:
+        if len(curve) >= 2:
+            for j in range(1, len(curve)):
+                prev_v = float(curve[j - 1].value)
+                cur_v = float(curve[j].value)
+                if prev_v > 0:
+                    oos_returns_list.append((cur_v - prev_v) / prev_v)
+
+    n_trials = max(1, len(candidates))
+    dsr_res = compute_deflated_sharpe_ratio(
+        oos_returns_list,
+        n_trials=n_trials,
+        periods_per_year=_PERIODS_PER_YEAR.get(timeframe, 252.0),
+    )
+
     edge_ok = win_rate >= 51.0 or (expectancy > 0.0 and pf >= 1.35)
     sharpe_ok = sharpe >= 1.25
     sample_ok = oos_count >= 50
@@ -570,12 +590,13 @@ async def run_validation_pipeline(
         ),
         GateCheck(
             gate_id="oos_sharpe",
-            label="OOS Annualized Sharpe Ratio",
+            label="OOS Annualized Sharpe Ratio & Deflated Sharpe (DSR)",
             status="PASS" if sharpe_ok else "FAIL",
-            observed=f"{sharpe:.2f}",
-            threshold=">= 1.25",
+            observed=f"{sharpe:.2f} (DSR {dsr_res.deflated_sharpe_ratio:.1%})",
+            threshold=">= 1.25 (DSR >= 95% recommended)",
             explanation=(
-                "Risk-adjusted OOS return clears the 1.25 institutional Sharpe hurdle."
+                "Risk-adjusted OOS return clears the 1.25 institutional Sharpe hurdle "
+                f"(DSR={dsr_res.deflated_sharpe_ratio:.1%} across {n_trials} trials)."
                 if sharpe_ok
                 else f"Observed OOS Sharpe ({sharpe:.2f}) trails the 1.25 volatility threshold."
             ),
@@ -636,6 +657,11 @@ async def run_validation_pipeline(
         )
     if not dd_ok:
         suggestions.append("Lower Risk per Trade % (e.g. 0.5%) or tighten ATR stop-loss multiple.")
+    if not dsr_res.passes_95_threshold:
+        suggestions.append(
+            f"Selection bias warning: Deflated Sharpe Ratio is "
+            f"{dsr_res.deflated_sharpe_ratio:.1%} (< 95.0% confidence across {n_trials} trials)."
+        )
 
     await notify("complete", 100, f"Validation completed: {verdict}")
 
@@ -662,4 +688,7 @@ async def run_validation_pipeline(
         windows=win_summaries,
         gates=gates,
         suggestions=suggestions,
+        oos_deflated_sharpe_ratio=dsr_res.deflated_sharpe_ratio,
+        oos_dsr_passes_95=dsr_res.passes_95_threshold,
+        dsr_trials_evaluated=n_trials,
     )

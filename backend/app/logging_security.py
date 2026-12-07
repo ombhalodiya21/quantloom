@@ -11,22 +11,29 @@ from .config import settings
 
 _KV_SECRET_RE = re.compile(
     r"(?P<prefix>(?:api[_-]?key|api[_-]?secret|secret[_-]?key|master[_-]?encryption[_-]?key|"
-    r"quantloom[_-]?api[_-]?token|consumer[_-]?key|access[_-]?token|totp(?:[_-]?secret)?|"
-    r"mpin|password|private[_-]?key|x-api-key|token)"
+    r"quantloom[_-]?api[_-]?token|session[_-]?secret[_-]?key|client[_-]?secret|"
+    r"consumer[_-]?key|access[_-]?token|totp(?:[_-]?secret)?|"
+    r"mpin|password|private[_-]?key|x-api-key|quantloom_session|session|cookie|token)"
     r"\s*[:=]\s*['\"]?)"
-    r"(?P<val>[A-Za-z0-9_+=/.\-]{4,})"
+    r"(?P<val>[A-Za-z0-9_+=/.;:\-]{4,})"
     r"(?P<suffix>['\"]?)",
     re.IGNORECASE,
 )
 _BEARER_RE = re.compile(r"(Bearer\s+)([A-Za-z0-9._\-+/=]{6,})", re.IGNORECASE)
 _KEY_PREFIX_RE = re.compile(
-    r"\b(AIza[0-9A-Za-z\-_]{12,}|sk-or-v1-[0-9A-Za-z\-]{12,}|gAAAA[A-Za-z0-9_\-=]{16,})\b"
+    r"\b(AIza[0-9A-Za-z\-_]{12,}|sk-or-v1-[0-9A-Za-z\-]{12,}|gAAAA[A-Za-z0-9_\-=]{16,}|"
+    r"ql_[A-Za-z0-9_\-]{12,}|gho_[A-Za-z0-9]{12,}|GOCSPX-[A-Za-z0-9_\-]{12,}|"
+    r"\d{6,}:[A-Za-z0-9_\-]{10,})\b"
 )
 
 _SENSITIVE_FIELDS = (
     "master_encryption_key",
     "quantloom_api_token",
     "jwt_secret_key",
+    "session_secret_key",
+    "google_client_secret",
+    "github_client_secret",
+    "telegram_bot_token",
     "alpaca_api_key",
     "alpaca_api_secret",
     "finnhub_api_key",
@@ -46,10 +53,7 @@ def scrub_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
     if not text:
         return text
 
-    redacted = _BEARER_RE.sub(r"\1[REDACTED]", text)
-    redacted = _KV_SECRET_RE.sub(r"\g<prefix>[REDACTED]\g<suffix>", redacted)
-    redacted = _KEY_PREFIX_RE.sub("[REDACTED]", redacted)
-
+    redacted = text
     for attr in _SENSITIVE_FIELDS:
         val = str(getattr(settings, attr, "") or "").strip()
         if len(val) >= 4 and val in redacted:
@@ -63,6 +67,10 @@ def scrub_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
         token = str(raw or "").strip()
         if len(token) >= 4 and token in redacted:
             redacted = redacted.replace(token, "[REDACTED]")
+
+    redacted = _BEARER_RE.sub(r"\1[REDACTED]", redacted)
+    redacted = _KV_SECRET_RE.sub(r"\g<prefix>[REDACTED]\g<suffix>", redacted)
+    redacted = _KEY_PREFIX_RE.sub("[REDACTED]", redacted)
 
     return redacted
 

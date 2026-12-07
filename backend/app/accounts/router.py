@@ -337,6 +337,8 @@ def _user_view(user: User) -> dict[str, object]:
         "role": user.role,
         "is_global_admin": user.is_global_admin,
         "theme_pref": user.theme_pref,
+        "oauth_provider": user.oauth_provider,
+        "avatar_url": user.avatar_url,
     }
 
 

@@ -145,6 +145,64 @@ interface BacktestTradeRecord {
   return_pct: number
 }
 
+export interface DsrResult {
+  observed_sharpe: number
+  annualized_sharpe: number
+  expected_max_sharpe_sr0: number
+  deflated_sharpe_ratio: number
+  p_value: number
+  skewness: number
+  kurtosis: number
+  n_trials: number
+  sample_size: number
+  passes_95_threshold: boolean
+}
+
+export interface BlackScholesResult {
+  option_type: 'call' | 'put'
+  spot: number
+  strike: number
+  rate: number
+  dividend_yield: number
+  volatility: number
+  time_to_expiry_years: number
+  days_to_expiry: number
+  price: number
+  delta: number
+  gamma: number
+  vega: number
+  theta: number
+  rho: number
+  intrinsic_value: number
+  time_value: number
+}
+
+export interface ImpliedVolatilityResult {
+  option_type: 'call' | 'put'
+  spot: number
+  strike: number
+  rate: number
+  dividend_yield: number
+  time_to_expiry_years: number
+  market_price: number
+  implied_volatility: number
+  theoretical_price: number
+  pricing_error: number
+  converged: boolean
+}
+
+export interface AuthProvidersResponse {
+  google: boolean
+  github: boolean
+  dev_mock: boolean
+  providers: Array<{
+    id: 'google' | 'github'
+    label: string
+    configured: boolean
+    hint?: string | null
+  }>
+}
+
 interface BacktestMetrics {
   initial_capital: number
   final_equity: number
@@ -159,6 +217,11 @@ interface BacktestMetrics {
   total_trades: number
   total_fills: number
   total_commission: number
+  deflated_sharpe_ratio?: number | null
+  dsr_p_value?: number | null
+  dsr_expected_max_sharpe?: number | null
+  dsr_passes_95?: boolean | null
+  n_trials?: number
 }
 
 export interface BacktestRunRequest {
@@ -177,6 +240,7 @@ export interface BacktestRunRequest {
 }
 
 export type ProjectMarketPreset = 'CRYPTO' | 'INDIA_NSE_NFO' | 'US_EQUITIES'
+export type ProjectVisibility = 'PRIVATE' | 'UNLISTED_LINK' | 'PUBLIC'
 
 export interface ManagedProject {
   id: string
@@ -184,6 +248,10 @@ export interface ManagedProject {
   owner_id: string
   name: string
   description: string
+  folder?: string
+  tags?: string[]
+  visibility?: ProjectVisibility
+  share_token?: string | null
   market_preset: ProjectMarketPreset
   language: 'python'
   last_sharpe: number | null
@@ -192,9 +260,52 @@ export interface ManagedProject {
 }
 
 export interface ProjectFileRecord {
+  id?: string
   path: string
   content: string
   updated_at?: string
+  version_num?: number | null
+}
+
+export interface ProjectFileVersion {
+  id: string
+  file_id: string
+  project_id: string
+  version_num: number
+  content: string
+  commit_note: string
+  author_id: string | null
+  created_at: string
+}
+
+export interface SharedProjectResponse {
+  project: ManagedProject
+  files: ProjectFileRecord[]
+}
+
+export interface ActivityEventItem {
+  id: string
+  user_id: string | null
+  org_id: string | null
+  action: string
+  target_type: string
+  target_id: string
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
+export interface EditorValidationMarker {
+  line: number
+  col: number
+  endLine: number
+  endCol: number
+  severity: 'error' | 'warning'
+  message: string
+}
+
+export interface EditorValidationResponse {
+  valid: boolean
+  markers: EditorValidationMarker[]
 }
 
 export interface OrganizationSummary {
@@ -218,6 +329,7 @@ export interface BacktestRunResponse {
   fills: BacktestFillRecord[]
   logs: string[]
   bars: OHLCVBar[]
+  dsr?: DsrResult | null
 }
 
 export type PaperBrokerMode = 'quantloom_local' | 'binance_testnet' | 'alpaca_paper'
@@ -348,6 +460,7 @@ export interface BrokerCredentialSummary {
   configured: boolean
   api_key_masked: string
   whitelisted_static_ip?: string | null
+  secondary_static_ip?: string | null
   updated_at: string
 }
 
@@ -444,6 +557,9 @@ export interface AiStrategistResponse {
   windows: AiWindowResult[]
   gates: AiGateCheck[]
   suggestions: string[]
+  oos_deflated_sharpe_ratio?: number
+  oos_dsr_passes_95?: boolean
+  dsr_trials_evaluated?: number
   disclaimer: string
 }
 
@@ -484,6 +600,8 @@ export interface AccountUser {
   role: 'USER' | 'GLOBAL_ADMIN'
   is_global_admin: boolean
   theme_pref: 'light' | 'dark' | 'system'
+  oauth_provider?: string | null
+  avatar_url?: string | null
 }
 
 export interface AdminOverview {
@@ -608,6 +726,12 @@ export interface LiveExecutionHealthResponse {
   kotak_trading_day_ist?: string | null
   kotak_algo_id: string
   kotak_verified_ip?: string | null
+  kotak_whitelisted_ip?: string | null
+  kotak_secondary_ip?: string | null
+  kotak_static_ip_required_for_live?: boolean
+  kotak_session_base_url?: string | null
+  kotak_daily_orders_count?: number
+  kotak_daily_orders_cap?: number
   kotak_reauth_due: boolean
   reconciler_state: string
   reconciler_drifted: boolean

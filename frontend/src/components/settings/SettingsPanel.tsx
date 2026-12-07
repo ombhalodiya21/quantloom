@@ -1,9 +1,9 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
+import { resolveApiBaseUrl } from '@/lib/api'
 
 type Tab = 'profile' | 'tokens' | 'billing'
-const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export function SettingsPanel({ tab }: { tab: Tab }) {
   const [data, setData] = useState<Record<string, unknown> | null>(null)
@@ -12,7 +12,7 @@ export function SettingsPanel({ tab }: { tab: Tab }) {
   const [message, setMessage] = useState('')
   async function call(path: string, init?: RequestInit) {
     const jwt = typeof window === 'undefined' ? '' : sessionStorage.getItem('quantloom_session_jwt_v1') || ''
-    const response = await fetch(`${api}${path}`, { ...init, credentials: 'include', headers: { 'Content-Type': 'application/json', ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}), ...init?.headers } })
+    const response = await fetch(`${resolveApiBaseUrl()}${path}`, { ...init, credentials: 'include', headers: { 'Content-Type': 'application/json', ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}), ...init?.headers } })
     const body = await response.json()
     if (!response.ok) {
       const msg = typeof body.detail === 'string'

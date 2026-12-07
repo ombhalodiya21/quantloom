@@ -25,7 +25,13 @@ QuantLoom is clean-room open-source software built on top of open-source librari
 | **SQLAlchemy** (`sqlalchemy`) | MIT License | Michael Bayer & SQLAlchemy Contributors — async ORM persistence. |
 | **aiosqlite** (`aiosqlite`) | MIT License | Amethyst Reese — async SQLite driver. |
 | **NumPy** (`numpy`) | BSD-3-Clause | NumPy Developers — numerical analytics. |
+| **SciPy** (`scipy`) | BSD-3-Clause | SciPy Developers — exact statistical distributions & optimization for Deflated Sharpe Ratio and Black-Scholes Greeks / IV. |
 | **Pandas** (`pandas`) | BSD-3-Clause | PyData Development Team — time-series tear-sheet analytics. |
+| **Authlib** (`authlib`) | BSD-3-Clause | Hsiaoming Yang / Authlib — Starlette/FastAPI OAuth2 & OpenID Connect client. |
+| **ItsDangerous** (`itsdangerous`) | BSD-3-Clause | Pallets Projects — cryptographically signed Starlette session cookies. |
+| **Typer** (`typer`) | MIT License | Sebastián Ramírez (`tiangolo`) — local `ql` command-line workflow. |
+| **Rich** (`rich`) | MIT License | Will McGugan / Textualize — terminal tables, progress bars, and formatted diagnostics. |
+| **Watchdog** (`watchdog`) | Apache License 2.0 | Yesudeep Mangalapilly & Watchdog Contributors — local filesystem watcher for `ql watch`. |
 | **HTTPX** (`httpx`) | BSD-3-Clause | Encode OSS — async HTTP client. |
 | **websockets** (`websockets`) | BSD-3-Clause | Aymeric Augustin — async WebSocket client/server library. |
 | **cryptography** (`cryptography`) | Apache-2.0 / BSD-3-Clause | PyCA — Fernet symmetric encryption for BYOK vault. |

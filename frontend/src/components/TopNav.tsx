@@ -1,11 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { AlertOctagon, Github, KeyRound, RotateCcw, Search } from 'lucide-react'
-import { fetchCurrentUser } from '@/lib/api'
-import type { EnvironmentMode } from '@/lib/types'
+import { AlertOctagon, Github, KeyRound, LogOut, RotateCcw, Search } from 'lucide-react'
+import { fetchCurrentUser, oauthLogout } from '@/lib/api'
+import type { AccountUser, EnvironmentMode } from '@/lib/types'
 import { QuantLoomLockupPro } from './brand/QuantLoomLockupPro'
 import { ThemeToggle } from './ui/ThemeToggle'
 
@@ -56,12 +56,40 @@ export function TopNav({
   onOpenCommandPalette,
 }: TopNavProps) {
   const pathname = usePathname()
-  const [globalAdmin, setGlobalAdmin] = useState(false)
+  const router = useRouter()
+  const [currentUser, setCurrentUser] = useState<AccountUser | null>(null)
   useEffect(() => {
     let active = true
-    void fetchCurrentUser().then((user) => active && setGlobalAdmin(user.is_global_admin)).catch(() => {})
-    return () => { active = false }
+    void fetchCurrentUser()
+      .then((user) => {
+        if (active) setCurrentUser(user)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
   }, [])
+  const globalAdmin = Boolean(currentUser?.is_global_admin)
+  const initials = (currentUser?.full_name || currentUser?.email || 'QL')
+    .split(/\s+/)
+    .map((p) => p[0] || '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+  const handleLogout = async () => {
+    try {
+      await oauthLogout()
+    } catch {
+      // Ignore network errors when clearing client state
+    }
+    try {
+      window.sessionStorage.removeItem('quantloom_session_jwt_v1')
+    } catch {
+      // Ignore storage failures
+    }
+    setCurrentUser(null)
+    router.push('/login')
+  }
   return (
     <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
       <div className="flex items-center gap-5">
@@ -203,6 +231,35 @@ export function TopNav({
         )}
 
         <ThemeToggle compact />
+        {currentUser ? (
+          <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-1 text-xs">
+            <span
+              title={`${currentUser.full_name} (${currentUser.email})`}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-blue)] font-mono text-[10px] font-semibold text-white"
+            >
+              {initials}
+            </span>
+            <span className="hidden max-w-[110px] truncate text-[11px] font-medium text-[var(--ql-text)] sm:inline">
+              {currentUser.full_name}
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Log out"
+              aria-label="Log out"
+              className="inline-flex items-center rounded p-1 text-[var(--ql-muted)] transition hover:text-[var(--accent-amber)]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : (
+          <Link
+            href="/login"
+            className="rounded-md border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--ql-text)] transition hover:border-[var(--accent-blue)]"
+          >
+            Sign in
+          </Link>
+        )}
       </div>
     </header>
   )

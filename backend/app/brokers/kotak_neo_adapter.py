@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
+import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -39,8 +41,10 @@ IST_ZONE = ZoneInfo("Asia/Kolkata")
 SUPPORTED_KOTAK_PRODUCTS = {"CNC", "MIS", "NRML"}
 SUPPORTED_KOTAK_ORDER_TYPES = {"L", "MKT", "SL", "SL-M"}
 SUPPORTED_SCRIP_SEGMENTS = {"NSE_CM", "BSE_CM", "NSE_FO", "BSE_FO"}
+MAX_KOTAK_DAILY_ORDERS = 10_000
 
 _ORDER_TYPE_ALIAS = {
+    "": "L",
     "LIMIT": "L",
     "L": "L",
     "MARKET": "MKT",
@@ -50,6 +54,52 @@ _ORDER_TYPE_ALIAS = {
     "SL-M": "SL-M",
     "STOP_LOSS_MARKET": "SL-M",
 }
+
+
+def resolve_ipv4_addresses(host: str, port: int = 443) -> list[str]:
+    """Resolve host strictly using socket.AF_INET (IPv4-only, never IPv6)."""
+    records = socket.getaddrinfo(host, port, family=socket.AF_INET, type=socket.SOCK_STREAM)
+    ips: list[str] = []
+    for _, _, _, _, sockaddr in records:
+        ip_str = str(sockaddr[0]).strip()
+        if ip_str and ip_str not in ips:
+            ips.append(ip_str)
+    return ips
+
+
+def _build_ipv4_async_client(timeout: float = 8.0) -> httpx.AsyncClient:
+    """Create an httpx AsyncClient bound to 0.0.0.0 so OS sockets strictly use AF_INET IPv4."""
+    transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+    return httpx.AsyncClient(timeout=timeout, transport=transport)
+
+
+def _normalize_ipv4_address(raw_ip: str) -> str:
+    candidate = raw_ip.strip()
+    if not candidate:
+        return ""
+    try:
+        parsed = ipaddress.ip_address(candidate)
+    except ValueError as exc:
+        raise BrokerError(f"Invalid IP address '{candidate}': must be an IPv4 address.") from exc
+    if parsed.version != 4:
+        raise StaticIpMismatchError(
+            f"Dual-stack/IPv6 egress '{candidate}' rejected: Kotak Neo requires IPv4."
+        )
+    return str(parsed)
+
+
+def _normalize_indian_mobile(mobile: str) -> str:
+    clean = mobile.strip()
+    if not clean:
+        return ""
+    if clean.startswith("+"):
+        return clean
+    digits = "".join(ch for ch in clean if ch.isdigit())
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    return clean
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,11 +198,13 @@ class KotakNeoBroker(BaseBroker):
         totp_code: str = "",
         mpin: str = "",
         whitelisted_static_ip: str = "",
+        secondary_static_ip: str = "",
         public_ip_lookup_url: str = "https://api.ipify.org?format=json",
         environment: str = "prod",
         rate_limit_per_sec: float = 8.0,
+        max_orders_per_day: int = MAX_KOTAK_DAILY_ORDERS,
         fail_fast_rate_limit: bool = False,
-        algo_id: str = "QL-ALGO-01",
+        algo_id: str = "",
         mpp_pct: float = 1.5,
         allow_unprotected_market: bool = False,
         enforce_market_hours: bool = False,
@@ -160,19 +212,26 @@ class KotakNeoBroker(BaseBroker):
         static_ip_recheck_seconds: float = 300.0,
         sdk_client: Any | None = None,
     ) -> None:
+        if max_orders_per_day < 1 or max_orders_per_day > MAX_KOTAK_DAILY_ORDERS:
+            raise ValueError(
+                f"Kotak Neo daily order cap must be between 1 and {MAX_KOTAK_DAILY_ORDERS}/day."
+            )
         self.consumer_key = consumer_key.strip()
         self.access_token = access_token.strip()
-        self.mobile_number = mobile_number.strip()
+        self.mobile_number = _normalize_indian_mobile(mobile_number)
         self.ucc = ucc.strip()
         self.totp_secret = totp_secret.strip()
         self.totp_code = totp_code.strip()
         self.mpin = mpin.strip()
-        self.whitelisted_static_ip = whitelisted_static_ip.strip()
+        self.whitelisted_static_ip = _normalize_ipv4_address(whitelisted_static_ip)
+        self.secondary_static_ip = _normalize_ipv4_address(secondary_static_ip)
         self.public_ip_lookup_url = public_ip_lookup_url
         self.environment = environment
         self.fail_fast_rate_limit = fail_fast_rate_limit
         self.rate_limit_per_sec = float(rate_limit_per_sec)
-        self.algo_id = algo_id.strip() or "QL-ALGO-01"
+        self.max_orders_per_day = int(max_orders_per_day)
+        # Optional internal audit label; never mandatory for Kotak API order placement.
+        self.algo_id = algo_id.strip()
         self.mpp_pct = Decimal(str(mpp_pct))
         self.allow_unprotected_market = allow_unprotected_market
         self.enforce_market_hours = enforce_market_hours
@@ -187,15 +246,65 @@ class KotakNeoBroker(BaseBroker):
         self._connected = False
         self.session_state: str = "UNAUTHENTICATED"
         self.session_ist_date: str | None = None
+        self.session_base_url: str = ""
+        self.session_sid: str = ""
+        self.session_token: str = ""
+        self.session_ip: str = ""
         self.last_auth_at: datetime | None = None
         self._verified_public_ip: str | None = None
         self._verified_ip_mono: float = 0.0
+        self._daily_orders_date: str = self._today_ist_str()
+        self._daily_orders_count: int = 0
         self._sfeed_stop: asyncio.Event | None = None
         self._sfeed_task: asyncio.Task[None] | None = None
         self._scrip_master: dict[tuple[str, str], ScripMasterEntry] = {}
         self._scrip_master_ist_date: str | None = None
         self._nse_holidays = load_nse_holidays_2026()
         self._session_expired_callbacks: list[Callable[[str], Awaitable[Any]]] = []
+
+    @property
+    def allowed_static_ips(self) -> set[str]:
+        return {ip for ip in (self.whitelisted_static_ip, self.secondary_static_ip) if ip}
+
+    @property
+    def has_whitelisted_ip(self) -> bool:
+        return bool(self.allowed_static_ips)
+
+    @property
+    def daily_orders_count(self) -> int:
+        today = self._today_ist_str()
+        if self._daily_orders_date != today:
+            return 0
+        return self._daily_orders_count
+
+    def restore_session(
+        self,
+        *,
+        session_state: str,
+        session_ist_date: str | None,
+        verified_ip: str | None = None,
+        session_base_url: str = "",
+        session_sid: str = "",
+        session_token: str = "",
+        session_ip: str = "",
+        daily_orders_date: str | None = None,
+        daily_orders_count: int = 0,
+    ) -> None:
+        """Hydrate persisted daily IST Trade API v2 session metadata after restart."""
+        self.session_state = session_state
+        self.session_ist_date = session_ist_date
+        self.session_base_url = session_base_url.strip()
+        self.session_sid = session_sid.strip()
+        self.session_token = session_token.strip()
+        self.session_ip = session_ip.strip() or (verified_ip or "").strip()
+        if verified_ip:
+            self._verified_public_ip = verified_ip.strip()
+            self._verified_ip_mono = time.monotonic()
+        if daily_orders_date:
+            self._daily_orders_date = daily_orders_date
+            self._daily_orders_count = max(0, int(daily_orders_count))
+        today = self._today_ist_str()
+        self._connected = self.session_state == "ACTIVE" and self.session_ist_date == today
 
     def register_session_expired_callback(self, cb: Callable[[str], Awaitable[Any]]) -> None:
         if cb not in self._session_expired_callbacks:
@@ -226,18 +335,19 @@ class KotakNeoBroker(BaseBroker):
                 "kotakneoapi (neo_api_client) is not installed in this environment."
             ) from exc
 
-        if not self.consumer_key:
-            raise BrokerAuthError("Kotak Neo consumer_key is required.")
+        effective_consumer_key = self.consumer_key or self.access_token
+        if not effective_consumer_key:
+            raise BrokerAuthError("Kotak Neo access_token or consumer_key is required.")
         self._client = NeoAPI(
-            consumer_key=self.consumer_key,
+            consumer_key=effective_consumer_key,
             environment=self.environment,
             access_token=self.access_token or None,
         )
         return self._client
 
     async def fetch_outbound_public_ip(self) -> str:
-        """Detect the server's outbound public IPv4 address for SEBI static IP compliance."""
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        """Detect the server's outbound public IPv4 address strictly over AF_INET IPv4."""
+        async with _build_ipv4_async_client(timeout=8.0) as client:
             resp = await client.get(self.public_ip_lookup_url)
         if resp.status_code >= 400:
             raise BrokerError(
@@ -246,28 +356,46 @@ class KotakNeoBroker(BaseBroker):
         ip_addr = str(resp.json().get("ip", "")).strip()
         if not ip_addr:
             raise BrokerError("Public IP lookup returned an empty IPv4 address.")
-        return ip_addr
+        return _normalize_ipv4_address(ip_addr)
 
-    async def verify_static_ip(self, *, force: bool = False) -> str:
-        """Enforce SEBI 2026 retail algo static IP whitelisting before live execution."""
-        if not self.whitelisted_static_ip:
+    async def verify_static_ip(
+        self,
+        *,
+        force: bool = False,
+        require_whitelist: bool = True,
+    ) -> str:
+        """Enforce static IPv4 whitelisting before live execution while allowing non-live reads."""
+        allowed = self.allowed_static_ips
+        if not allowed and require_whitelist:
             raise StaticIpMismatchError(
-                "SEBI 2026 static IP pre-flight check failed: whitelisted_static_ip is not set."
+                "Static IP Required for Live Orders: configure whitelisted_static_ip "
+                "(primary or secondary IPv4) in /settings/brokers before placing live orders."
             )
         now_mono = time.monotonic()
-        if (
+        ip_fresh = bool(
             not force
-            and self._verified_public_ip == self.whitelisted_static_ip
+            and self._verified_public_ip
             and (now_mono - self._verified_ip_mono) < self.static_ip_recheck_seconds
-        ):
+        )
+        ip_whitelisted = not allowed or self._verified_public_ip in allowed
+        session_ip_ok = not (
+            require_whitelist and self.session_ip and self._verified_public_ip != self.session_ip
+        )
+        if ip_fresh and ip_whitelisted and session_ip_ok and self._verified_public_ip:
             return self._verified_public_ip
 
         outbound_ip = await self.fetch_outbound_public_ip()
-        if outbound_ip != self.whitelisted_static_ip:
+        if allowed and outbound_ip not in allowed:
             self.session_state = "ERROR"
             raise StaticIpMismatchError(
-                f"Static IP mismatch: server outbound IP {outbound_ip} "
-                f"does not match whitelisted IP {self.whitelisted_static_ip}."
+                f"Order rejected: Current egress IPv4 ({outbound_ip}) does not match "
+                f"whitelisted static IP ({', '.join(sorted(allowed))})."
+            )
+        if require_whitelist and self.session_ip and outbound_ip != self.session_ip:
+            await self._trigger_session_expired("Order rejected: Session IP mismatch.")
+            raise StaticIpMismatchError(
+                "Order rejected: Session IP mismatch. "
+                "Re-authenticate Kotak Neo from your whitelisted static IPv4."
             )
         self._verified_public_ip = outbound_ip
         self._verified_ip_mono = now_mono
@@ -308,9 +436,91 @@ class KotakNeoBroker(BaseBroker):
             for marker in ("401", "invalid jwt", "session expired", "token expired", "unauthorized")
         )
 
+    @staticmethod
+    def _extract_kotak_st_code(payload: Any) -> int | None:
+        if not isinstance(payload, dict):
+            return None
+        for key in ("stCode", "st_code", "code"):
+            raw = payload.get(key)
+            if raw is not None and str(raw).strip().isdigit():
+                return int(str(raw).strip())
+        data = payload.get("data")
+        if isinstance(data, dict):
+            for key in ("stCode", "st_code", "code"):
+                raw = data.get(key)
+                if raw is not None and str(raw).strip().isdigit():
+                    return int(str(raw).strip())
+        return None
+
+    async def _raise_if_kotak_error(
+        self,
+        payload: Any,
+        *,
+        context_label: str = "request",
+        trigger_expiry: bool = True,
+    ) -> None:
+        st_code = self._extract_kotak_st_code(payload)
+        txt = str(payload).lower()
+        if st_code == 100008 or ("100008" in txt and "unauthoriz" in txt):
+            raise StaticIpMismatchError(
+                "Order rejected: Current egress IPv4 is not whitelisted in Kotak Neo Trade API."
+            )
+        if (
+            st_code == 1037
+            or "session ip doesnt match" in txt
+            or "session ip doesn't match" in txt
+            or "session ip mismatch" in txt
+        ):
+            if trigger_expiry:
+                await self._trigger_session_expired(
+                    f"Kotak Neo {context_label} rejected with stCode 1037 (session IP mismatch)."
+                )
+            raise StaticIpMismatchError(
+                "Order rejected: Session IP mismatch. "
+                "Re-authenticate Kotak Neo from your whitelisted static IPv4."
+            )
+        if self._looks_like_session_error(payload):
+            if trigger_expiry:
+                await self._trigger_session_expired(
+                    f"Kotak Neo {context_label} returned unauthorized/expired session."
+                )
+            raise BrokerAuthError(
+                f"[SESSION_EXPIRED] Kotak Neo session expired during {context_label}."
+            )
+        if isinstance(payload, dict) and (
+            payload.get("error") or str(payload.get("stat", "")).lower() == "not_ok"
+        ):
+            detail = (
+                payload.get("errMsg")
+                or payload.get("message")
+                or payload.get("error")
+                or payload
+            )
+            raise BrokerError(f"Kotak Neo {context_label} rejected: {detail}")
+
+    @staticmethod
+    def _extract_session_artifacts(payload: Any) -> tuple[str, str, str]:
+        if not isinstance(payload, dict):
+            return "", "", ""
+        raw_data = payload.get("data")
+        data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else payload
+        sid = str(data.get("sid") or payload.get("sid") or "").strip()
+        token = str(data.get("token") or payload.get("token") or "").strip()
+        base_url = str(
+            data.get("baseUrl")
+            or data.get("base_url")
+            or payload.get("baseUrl")
+            or payload.get("base_url")
+            or ""
+        ).strip()
+        return base_url, sid, token
+
     async def connect(self, *, totp_code: str = "", mpin: str = "") -> BrokerHealth:
         start = time.perf_counter()
-        outbound_ip = await self.verify_static_ip(force=True)
+        outbound_ip = await self.verify_static_ip(
+            force=True,
+            require_whitelist=self.has_whitelisted_ip,
+        )
         client = self._build_sdk_client()
 
         use_mpin = (mpin or self.mpin).strip()
@@ -328,31 +538,53 @@ class KotakNeoBroker(BaseBroker):
             ucc=self.ucc or None,
             totp=resolved_totp,
         )
-        if isinstance(login_resp, dict) and login_resp.get("error"):
+        try:
+            await self._raise_if_kotak_error(
+                login_resp, context_label="TOTP login", trigger_expiry=False
+            )
+        except BrokerAuthError:
             self.session_state = "EXPIRED_NEEDS_TOTP"
-            raise BrokerAuthError(f"Kotak Neo TOTP login failed: {login_resp['error']}")
+            raise
 
         validate_resp = await asyncio.to_thread(client.totp_validate, mpin=use_mpin)
-        if isinstance(validate_resp, dict) and validate_resp.get("error"):
+        try:
+            await self._raise_if_kotak_error(
+                validate_resp, context_label="MPIN validation", trigger_expiry=False
+            )
+        except BrokerAuthError:
             self.session_state = "EXPIRED_NEEDS_TOTP"
-            raise BrokerAuthError(f"Kotak Neo MPIN validation failed: {validate_resp['error']}")
+            raise
+
+        login_base, login_sid, login_tok = self._extract_session_artifacts(login_resp)
+        val_base, val_sid, val_tok = self._extract_session_artifacts(validate_resp)
+        self.session_base_url = val_base or login_base or self.session_base_url
+        self.session_sid = val_sid or login_sid or self.session_sid
+        self.session_token = val_tok or login_tok or self.session_token
+        self.session_ip = outbound_ip
 
         now_utc = datetime.now(UTC)
         self._connected = True
         self.session_state = "ACTIVE"
         self.session_ist_date = self._today_ist_str()
         self.last_auth_at = now_utc
+        static_verified = bool(self.has_whitelisted_ip and outbound_ip in self.allowed_static_ips)
         latency = round((time.perf_counter() - start) * 1000.0, 2)
+        audit_note = f", algo={self.algo_id}" if self.algo_id else ""
+        static_note = (
+            f"IP={outbound_ip}"
+            if static_verified
+            else f"IP={outbound_ip} — Static IP Required for Live Orders"
+        )
         return BrokerHealth(
             broker=self.broker_id,
             connected=True,
             environment=self.environment,
             latency_ms=latency,
-            static_ip_verified=True,
+            static_ip_verified=static_verified,
             public_ip=outbound_ip,
             message=(
-                f"Kotak Neo ACTIVE ({self.session_ist_date} IST, "
-                f"algo={self.algo_id}, IP={outbound_ip})."
+                f"Kotak Neo ACTIVE ({self.session_ist_date} IST"
+                f"{audit_note}, {static_note})."
             ),
             checked_at=now_utc,
         )
@@ -527,11 +759,7 @@ class KotakNeoBroker(BaseBroker):
     async def get_balances(self) -> list[BrokerBalance]:
         client = self._build_sdk_client()
         raw = await asyncio.to_thread(client.limits)
-        if self._looks_like_session_error(raw):
-            await self._trigger_session_expired(
-                "Kotak Neo limits returned unauthorized/expired session."
-            )
-            raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired.")
+        await self._raise_if_kotak_error(raw, context_label="limits")
         data = raw.get("data", raw) if isinstance(raw, dict) else {}
         net_cash = float(data.get("Net", data.get("cash", data.get("AvailableMargin", 0.0))) or 0.0)
         utilized = float(data.get("MarginUsed", data.get("collateral", 0.0)) or 0.0)
@@ -547,11 +775,7 @@ class KotakNeoBroker(BaseBroker):
     async def get_positions(self) -> list[BrokerPosition]:
         client = self._build_sdk_client()
         raw = await asyncio.to_thread(client.positions)
-        if self._looks_like_session_error(raw):
-            await self._trigger_session_expired(
-                "Kotak Neo positions returned unauthorized/expired session."
-            )
-            raise BrokerAuthError("[SESSION_EXPIRED] Kotak Neo session expired.")
+        await self._raise_if_kotak_error(raw, context_label="positions")
         rows = raw.get("data", []) if isinstance(raw, dict) else []
         positions: list[BrokerPosition] = []
         for row in rows:
@@ -635,13 +859,14 @@ class KotakNeoBroker(BaseBroker):
         *,
         now_ist: datetime | None = None,
     ) -> BrokerOrderResult:
-        await self.verify_static_ip()
+        await self.verify_static_ip(require_whitelist=True)
         await self.ensure_active_session(now_ist=now_ist)
         kotak_product = self._normalize_product(order.product)
         self.check_market_schedule(product=kotak_product, now_ist=now_ist)
 
         client = self._build_sdk_client()
-        kotak_type = self._normalize_order_type(order.order_type)
+        requested_type = order.order_type or "LIMIT"
+        kotak_type = self._normalize_order_type(requested_type)
         tx_type = "B" if order.side == "BUY" else "S"
 
         if kotak_type in {"L", "SL"} and order.price is None:
@@ -654,6 +879,7 @@ class KotakNeoBroker(BaseBroker):
         tick_size = scrip.tick_size if scrip is not None else Decimal("0.05")
         freeze_qty = scrip.freeze_qty if scrip is not None else Decimal("0")
 
+        mpp_warning: str | None = None
         if kotak_type == "MKT" and (
             not self.allow_unprotected_market or order.reference_price is not None
         ):
@@ -661,6 +887,11 @@ class KotakNeoBroker(BaseBroker):
                 order=order,
                 kotak_type=kotak_type,
                 tick_size=tick_size,
+            )
+            mpp_warning = (
+                f"MARKET converted to LTP-collared LIMIT ({self.mpp_pct}% MPP collar)."
+                if kotak_type == "L"
+                else "Unprotected MARKET order placed explicitly."
             )
         elif kotak_type in {"L", "SL"} and order.price is not None:
             q_price_dec = _quantize_floor(Decimal(str(order.price)), tick_size)
@@ -676,6 +907,16 @@ class KotakNeoBroker(BaseBroker):
             base_client_order_id=base_cid,
         )
 
+        # Enforce Kotak Neo <= 10,000 orders/day rule per IST trading day
+        today_ist = self._today_ist_str(now_ist)
+        if self._daily_orders_date != today_ist:
+            self._daily_orders_date = today_ist
+            self._daily_orders_count = 0
+        if self._daily_orders_count + len(slices) > self.max_orders_per_day:
+            raise RateLimitExceededError(
+                f"Kotak Neo daily order cap reached (<= {self.max_orders_per_day} orders/day)."
+            )
+
         # Preserve decimal price precision cleanly ("100.0" when input was 100.0)
         if kotak_type in {"MKT", "SL-M"} or q_price_dec is None:
             price_str = "0"
@@ -685,7 +926,8 @@ class KotakNeoBroker(BaseBroker):
             norm_px = q_price_dec.normalize()
             price_str = f"{norm_px:f}".rstrip("0").rstrip(".") or "0"
         trigger_str = str(order.trigger_price or 0)
-        algo_tag = (order.algo_id or self.algo_id).strip() or self.algo_id
+        # Retail Algo ID is appended by Kotak automatically; keep algo_id for internal audit only.
+        audit_algo_id = (order.algo_id or self.algo_id or "").strip()
         seg_limiter = self._get_segment_limiter(order.exchange_segment)
 
         last_resp: Any = {}
@@ -712,27 +954,26 @@ class KotakNeoBroker(BaseBroker):
                 amo=order.amo,
                 disclosed_quantity=str(int(order.disclosed_qty)),
                 trigger_price=trigger_str,
-                tag=slice_cid or algo_tag,
+                tag=slice_cid,
             )
-            if self._looks_like_session_error(resp):
-                await self._trigger_session_expired(
-                    "Kotak Neo place_order rejected with session expiry."
-                )
-                raise BrokerAuthError(
-                    "[SESSION_EXPIRED] Kotak Neo session expired during order placement."
-                )
-            if isinstance(resp, dict) and str(resp.get("stat", "")).lower() == "not_ok":
-                raise BrokerError(f"Kotak Neo order rejected: {resp.get('errMsg', resp)}")
+            await self._raise_if_kotak_error(resp, context_label="place_order")
+            self._daily_orders_count += 1
             last_resp = resp
             oid = str(resp.get("nOrdNo", resp.get("orderId", ""))) if isinstance(resp, dict) else ""
             if oid:
                 child_order_ids.append(oid)
 
         raw_payload = dict(last_resp) if isinstance(last_resp, dict) else {"raw": last_resp}
-        raw_payload["algo_id"] = algo_tag
+        if audit_algo_id:
+            raw_payload["algo_id"] = audit_algo_id
+        if mpp_warning:
+            raw_payload["mpp_warning"] = mpp_warning
+        raw_payload["daily_orders_count"] = self._daily_orders_count
         raw_payload["child_order_ids"] = child_order_ids
         raw_payload["sliced"] = len(slices) > 1
 
+        audit_suffix = f", algo={audit_algo_id}" if audit_algo_id else ""
+        warning_suffix = f" [{mpp_warning}]" if mpp_warning else ""
         return BrokerOrderResult(
             broker=self.broker_id,
             order_id=child_order_ids[-1] if child_order_ids else "",
@@ -742,7 +983,9 @@ class KotakNeoBroker(BaseBroker):
             order_type=kotak_type,
             status="OPEN",
             qty=float(qty_dec),
-            message=(f"Kotak Neo order accepted ({len(slices)} slice(s), algo={algo_tag})."),
+            message=(
+                f"Kotak Neo order accepted ({len(slices)} slice(s){audit_suffix}).{warning_suffix}"
+            ),
             raw=raw_payload,
         )
 
@@ -900,7 +1143,7 @@ class KotakNeoBroker(BaseBroker):
     async def health_check(self) -> BrokerHealth:
         start = time.perf_counter()
         try:
-            ip = await self.verify_static_ip()
+            ip = await self.verify_static_ip(require_whitelist=False)
             latency = round((time.perf_counter() - start) * 1000.0, 2)
             today = self._today_ist_str()
             active_today = (
@@ -908,16 +1151,23 @@ class KotakNeoBroker(BaseBroker):
                 and self.session_state == "ACTIVE"
                 and self.session_ist_date == today
             )
+            static_verified = bool(self.has_whitelisted_ip and ip in self.allowed_static_ips)
+            ip_note = (
+                f"Static IP {ip} verified."
+                if static_verified
+                else f"Egress IP {ip} — Static IP Required for Live Orders."
+            )
+            algo_note = f"algo={self.algo_id}, " if self.algo_id else ""
             return BrokerHealth(
                 broker=self.broker_id,
                 connected=active_today,
                 environment=self.environment,
                 latency_ms=latency,
-                static_ip_verified=True,
+                static_ip_verified=static_verified,
                 public_ip=ip,
                 message=(
                     f"Session={self.session_state} ({self.session_ist_date or 'none'} IST), "
-                    f"algo={self.algo_id}, Static IP {ip} verified."
+                    f"{algo_note}{ip_note}"
                 ),
                 checked_at=datetime.now(UTC),
             )
