@@ -28,13 +28,13 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+.local_dev_emails.log
 
 # Local databases
 *.db
 *.db-wal
 *.db-shm
-*.sqlite
-*.sqlite3
+*.sqlite*
 
 # Logs and temporary files
 *.log
@@ -67,3 +67,32 @@ mcp_server/build/
 mcp_server/dist/
 mcp_server/.smoketest/
 mcp_server/src/quantloom_mcp.egg-info/
+
+# Workspace AI tools & local agent artifacts
+AGENTS.md
+GEMINI.md
+CLAUDE.md
+CODEX.md
+.cursorrules
+.windsurfrules
+.clinerules
+.agents/
+.agent/
+.gemini/
+.codex/
+.cursor/
+.claude/
+.windsurf/
+.trae/
+.opencode/
+.kiro/
+.antigravity/
+.github/copilot-instructions.md
+.github/instructions/
+HANDOFF*.md
+PROMPT*.md
+PROMPTS*.md
+WALKTHROUGH*.md
+TASK*.md
+PLAN*.md
+*.prompt.md

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const protectedPaths = ['/lab', '/projects', '/settings', '/live', '/org', '/pipeline', '/resources']
+const protectedPaths = ['/lab', '/projects', '/settings', '/live', '/org', '/pipeline', '/resources', '/admin']
 
 export function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname

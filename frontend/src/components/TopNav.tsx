@@ -2,7 +2,9 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useEffect, useState } from 'react'
 import { AlertOctagon, Github, KeyRound, RotateCcw, Search } from 'lucide-react'
+import { fetchCurrentUser } from '@/lib/api'
 import type { EnvironmentMode } from '@/lib/types'
 import { QuantLoomLockupPro } from './brand/QuantLoomLockupPro'
 import { ThemeToggle } from './ui/ThemeToggle'
@@ -54,6 +56,12 @@ export function TopNav({
   onOpenCommandPalette,
 }: TopNavProps) {
   const pathname = usePathname()
+  const [globalAdmin, setGlobalAdmin] = useState(false)
+  useEffect(() => {
+    let active = true
+    void fetchCurrentUser().then((user) => active && setGlobalAdmin(user.is_global_admin)).catch(() => {})
+    return () => { active = false }
+  }, [])
   return (
     <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
       <div className="flex items-center gap-5">
@@ -95,6 +103,9 @@ export function TopNav({
             <KeyRound className="h-3.5 w-3.5" />
             <span>Brokers</span>
           </Link>
+          {globalAdmin && <Link href="/admin" aria-current={pathname.startsWith('/admin') ? 'page' : undefined} className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold ${pathname.startsWith('/admin') ? 'bg-[color-mix(in_srgb,var(--accent-amber)_16%,transparent)] text-[var(--accent-amber)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}>
+            <span>Admin</span><span className="rounded border border-[var(--accent-amber)]/50 px-1 font-mono text-[9px]">GLOBAL ADMIN</span>
+          </Link>}
         </nav>
       </div>
 

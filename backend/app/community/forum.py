@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..accounts.dependencies import has_global_admin_role
 from ..accounts.models import User
 from ..accounts.router import db_session, require_user
 from ..projects.models import (
@@ -284,7 +285,7 @@ async def delete_forum_post(
     post = await session.get(ForumPost, post_id)
     if post is None:
         raise HTTPException(status_code=404, detail="Forum discussion not found.")
-    if post.author_id != user_id:
+    if post.author_id != user_id and not await has_global_admin_role(session, user_id):
         raise HTTPException(status_code=403, detail="Only the post author can delete this thread.")
     await session.delete(post)
     await session.commit()
@@ -340,7 +341,7 @@ async def accept_forum_reply(
     post = await session.get(ForumPost, post_id)
     if post is None:
         raise HTTPException(status_code=404, detail="Forum discussion not found.")
-    if post.author_id != user_id:
+    if post.author_id != user_id and not await has_global_admin_role(session, user_id):
         raise HTTPException(
             status_code=403, detail="Only the question author can mark an accepted answer."
         )

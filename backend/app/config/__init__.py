@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +47,7 @@ class Settings(BaseSettings):
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     environment: str = Field(default="development")
@@ -79,6 +80,30 @@ class Settings(BaseSettings):
     auth_smtp_username: str = Field(default="")
     auth_smtp_password: str = Field(default="")
     auth_email_from: str = Field(default="QuantLoom <noreply@localhost>")
+    smtp_host: str = Field(
+        default="", validation_alias=AliasChoices("SMTP_HOST", "AUTH_SMTP_HOST")
+    )
+    smtp_port: int = Field(
+        default=587, validation_alias=AliasChoices("SMTP_PORT", "AUTH_SMTP_PORT")
+    )
+    smtp_user: str = Field(
+        default="", validation_alias=AliasChoices("SMTP_USER", "AUTH_SMTP_USERNAME")
+    )
+    smtp_password: str = Field(
+        default="", validation_alias=AliasChoices("SMTP_PASSWORD", "AUTH_SMTP_PASSWORD")
+    )
+    smtp_from: str = Field(
+        default="QuantLoom <noreply@localhost>",
+        validation_alias=AliasChoices("SMTP_FROM", "AUTH_EMAIL_FROM"),
+    )
+    smtp_use_tls: bool = Field(default=True, validation_alias="SMTP_USE_TLS")
+    app_public_url: str = Field(
+        default="http://localhost:3000",
+        validation_alias=AliasChoices("APP_PUBLIC_URL", "AUTH_PUBLIC_URL"),
+    )
+    quantloom_admin_name: str = Field(default="")
+    quantloom_admin_email: str = Field(default="")
+    quantloom_admin_password: str = Field(default="")
     step_up_ttl_seconds: int = Field(default=120)
     broker_api_rate_limit_per_min: int = Field(default=60)
     kill_switch_rate_limit_per_min: int = Field(default=30)

@@ -31,7 +31,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(values),
       })
       const result = await response.json()
-      if (!response.ok) throw new Error(result.detail || 'Could not complete the request.')
+      if (!response.ok) {
+        const detail = typeof result.detail === 'string'
+          ? result.detail
+          : result.detail?.code === 'EMAIL_NOT_VERIFIED'
+            ? 'Verify your email at /verify-email to continue.'
+            : result.detail?.detail || 'Could not complete the request.'
+        throw new Error(detail)
+      }
       if (mode === 'login') {
         sessionStorage.setItem('quantloom_session_jwt_v1', result.access_token)
         const next = search.get('next') || '/lab'
@@ -46,6 +53,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
     <section className="flex items-center justify-center p-6"><div className="w-full max-w-md"><div className="mb-8 lg:hidden"><QuantLoomLockup size={34} /></div><h1 className="text-3xl font-semibold">{copy[mode].title}</h1><p className="mt-2 text-sm text-[var(--text-muted)]">{copy[mode].description}</p>
       <form className="mt-8 space-y-4" onSubmit={submit}>{fields.map((name) => <label key={name} className="block text-sm capitalize text-[var(--text-muted)]">{name.replace('_', ' ')}<input name={name} required type={name === 'password' ? 'password' : name === 'email' ? 'email' : 'text'} defaultValue={name === 'token' ? search.get('token') || '' : undefined} minLength={name === 'password' ? 12 : undefined} autoComplete={name === 'password' ? (mode === 'login' ? 'current-password' : 'new-password') : name === 'email' ? 'email' : undefined} className="mt-1 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-3 text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]" /></label>)}
         {error && <p role="alert" className="text-sm text-[var(--accent-crimson)]">{error}</p>}{done && <p role="status" className="text-sm text-[var(--accent-emerald)]">{done}</p>}<button disabled={busy} className="w-full rounded-md bg-[var(--accent-blue)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Working…' : copy[mode].action}</button></form>
-      <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm text-[var(--text-muted)]">{mode !== 'login' && <Link href="/login">Sign in</Link>}{mode === 'login' && <><Link href="/signup">Create account</Link><Link href="/forgot-password">Forgot password?</Link></>}{mode === 'signup' && <Link href="/verify-email">Verify email</Link>}</div>
+      <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm text-[var(--text-muted)]">{mode !== 'login' && <Link href="/login">Sign in</Link>}{mode === 'login' && <><Link href="/signup">Create account</Link><Link href="/forgot-password">Forgot password?</Link><Link href="/verify-email">Verify email</Link></>}{mode === 'signup' && <Link href="/verify-email">Verify email</Link>}</div>
     </div></section></main>
 }

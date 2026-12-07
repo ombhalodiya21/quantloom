@@ -29,8 +29,18 @@ def test_account_lifecycle_scoped_tokens_and_protection(monkeypatch: pytest.Monk
             json={"email": email, "password": password, "full_name": "Om Bhalodiya"},
         )
         assert response.status_code == 202
+        unverified_login = client.post(
+            "/api/auth/login", json={"email": email, "password": password}
+        )
+        assert unverified_login.status_code == 200
+        assert unverified_login.json()["user"]["email_verified"] is False
+        unverified_headers = {"Authorization": f"Bearer {unverified_login.json()['access_token']}"}
         assert (
-            client.post("/api/auth/login", json={"email": email, "password": password}).status_code
+            client.post(
+                "/api/account/tokens",
+                headers=unverified_headers,
+                json={"name": "blocked", "scopes": ["read"]},
+            ).status_code
             == 403
         )
         verification = parse_qs(urlparse(links[-1][1]).query)["token"][0]

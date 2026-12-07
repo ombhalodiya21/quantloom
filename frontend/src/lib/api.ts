@@ -71,6 +71,10 @@ import type {
   LiveDeploymentRiskNewsResponse,
   LoomAgentAction,
   LoomAgentResponse,
+  AccountUser,
+  AdminOverview,
+  AdminUser,
+  AdminAuditEvent,
 } from './types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -220,8 +224,13 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     }
     let detail = `API ${response.status}: ${response.statusText}`
     try {
-      const payload = (await response.json()) as { detail?: string }
-      if (payload?.detail) detail = payload.detail
+      const payload = (await response.json()) as {
+        detail?: string | { code?: string; detail?: string }
+      }
+      if (typeof payload?.detail === 'string') detail = payload.detail
+      else if (payload?.detail?.code === 'EMAIL_NOT_VERIFIED') {
+        detail = 'Verify your email at /verify-email to use this feature.'
+      } else if (payload?.detail?.detail) detail = payload.detail.detail
     } catch {
       // Ignore non-JSON error body
     }
@@ -233,6 +242,54 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchAuthStatus(): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>('/api/auth/status')
+}
+
+export function fetchCurrentUser(): Promise<AccountUser> {
+  return requestJson<AccountUser>('/api/auth/me')
+}
+
+export function verifyEmailToken(token: string): Promise<{ verified: boolean }> {
+  return requestJson<{ verified: boolean }>('/api/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  })
+}
+
+export function resendVerificationEmail(email: string): Promise<{ message: string }> {
+  return requestJson<{ message: string }>('/api/auth/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
+}
+
+export function fetchAdminOverview(): Promise<AdminOverview> {
+  return requestJson<AdminOverview>('/api/admin/overview')
+}
+
+export function fetchAdminUsers(query = ''): Promise<{ items: AdminUser[]; total: number }> {
+  const params = new URLSearchParams({ limit: '100' })
+  if (query.trim()) params.set('q', query.trim())
+  return requestJson(`/api/admin/users?${params.toString()}`)
+}
+
+export function updateAdminUser(
+  userId: string,
+  update: Partial<Pick<AdminUser, 'email_verified' | 'is_active' | 'role' | 'is_global_admin'>>,
+): Promise<AdminUser> {
+  return requestJson<AdminUser>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(update),
+  })
+}
+
+export function resendAdminVerification(userId: string): Promise<{ message: string }> {
+  return requestJson(`/api/admin/users/${encodeURIComponent(userId)}/resend-verification`, {
+    method: 'POST',
+  })
+}
+
+export function fetchAdminAuditLogs(): Promise<{ items: AdminAuditEvent[]; total: number }> {
+  return requestJson('/api/admin/audit-logs?limit=100')
 }
 
 export async function createAuthSession(

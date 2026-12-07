@@ -473,6 +473,52 @@ export interface AuthSessionResponse {
   auth_required: boolean
 }
 
+export interface AccountUser {
+  id: string
+  email: string
+  full_name: string
+  timezone: string
+  email_verified: boolean
+  email_verified_at: string | null
+  is_active: boolean
+  role: 'USER' | 'GLOBAL_ADMIN'
+  is_global_admin: boolean
+  theme_pref: 'light' | 'dark' | 'system'
+}
+
+export interface AdminOverview {
+  users_total: number
+  users_verified: number
+  users_unverified: number
+  projects_active: number
+  active_paper_runs: number
+  active_live_runs: number
+  sandbox_mode: string
+  broker_health: { provider: string; configured: boolean; badge: string | null }[]
+}
+
+export interface AdminUser {
+  id: string
+  full_name: string
+  email: string
+  role: 'USER' | 'GLOBAL_ADMIN'
+  is_global_admin: boolean
+  email_verified: boolean
+  email_verified_at: string | null
+  is_active: boolean
+  created_at: string
+}
+
+export interface AdminAuditEvent {
+  id: string
+  actor_user_id: string | null
+  event_type: string
+  target_type: string | null
+  target_id: string | null
+  details: Record<string, string | number | boolean | null>
+  created_at: string
+}
+
 export interface StepUpResponse {
   step_up_token: string
   action: string

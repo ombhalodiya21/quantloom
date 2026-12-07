@@ -2,39 +2,41 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
+import hashlib
+import hmac
 import secrets
-import smtplib
 import uuid
 from datetime import UTC, datetime, timedelta
-from email.message import EmailMessage
-from ssl import create_default_context
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
+from ..notifications.email_service import send_account_email
 from ..security import (
     SlidingWindowRateLimiter,
     auth_session_store,
     hash_credential_token,
     require_api_auth,
+    require_verified_email,
 )
+from .audit import append_audit_event
 from .models import ApiToken, EmailVerificationToken, PasswordResetToken, Subscription, User
 
 router = APIRouter(tags=["accounts"])
-logger = logging.getLogger("quantloom.accounts")
 password_hasher = PasswordHasher()
 SCOPES = {"read", "backtest", "paper", "live"}
 COOKIE = "quantloom_session"
 auth_rate_limiter = SlidingWindowRateLimiter(max_requests=12, window_seconds=900)
+verification_resend_limiter = SlidingWindowRateLimiter(max_requests=1, window_seconds=60)
+GENERIC_RESEND_MESSAGE = "If the account needs verification, a new link will be sent."
 
 
 async def _rate_limit(request: Request, event: str) -> None:
@@ -96,7 +98,7 @@ async def require_user(request: Request) -> str:
     await require_api_auth(request)
     user_id = getattr(request.state, "user_id", None)
     if not user_id:
-        raise HTTPException(status_code=401, detail="A verified account session is required.")
+        raise HTTPException(status_code=401, detail="A signed-in account session is required.")
     return str(user_id)
 
 
@@ -109,37 +111,30 @@ def _aware(value: datetime) -> datetime:
 
 
 async def _dispatch_link(kind: str, email: str, link: str) -> None:
-    """Deliver through configured SMTP, or emit a redacted structured development event."""
-    if settings.auth_smtp_host:
-        message = EmailMessage()
-        message["Subject"] = (
-            "QuantLoom email verification" if kind == "verify" else "QuantLoom password reset"
-        )
-        message["From"] = settings.auth_email_from
-        message["To"] = email
-        message.set_content(f"Use this one-time link within the allowed period: {link}")
-
-        def send() -> None:
-            with smtplib.SMTP(
-                settings.auth_smtp_host, settings.auth_smtp_port, timeout=10
-            ) as client:
-                client.starttls(context=create_default_context())
-                if settings.auth_smtp_username:
-                    client.login(settings.auth_smtp_username, settings.auth_smtp_password)
-                client.send_message(message)
-
-        await asyncio.to_thread(send)
-        logger.info("auth_email_sent event=%s recipient_hash=%s", kind, token_hash(email)[:12])
-        return
-    logger.info("auth_dev_link event=%s url=%s", kind, link)
+    """Dispatch without including the one-time link in public logs or responses."""
+    await send_account_email(kind=kind, email=email, full_name=email.split("@", 1)[0], link=link)
 
 
-async def _issue_link(session: AsyncSession, user: User, kind: str) -> str:
+async def _issue_link(session: AsyncSession, user: User, kind: str) -> None:
     raw = secrets.token_urlsafe(32)
-    digest = token_hash(raw)
+    digest = (
+        hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        if kind == "verify"
+        else token_hash(raw)
+    )
     model = EmailVerificationToken if kind == "verify" else PasswordResetToken
+    if kind == "verify":
+        await session.execute(
+            update(EmailVerificationToken)
+            .where(
+                EmailVerificationToken.user_id == user.id,
+                EmailVerificationToken.used_at.is_(None),
+            )
+            .values(used_at=datetime.now(UTC))
+        )
     session.add(
         model(
+            **({"id": str(uuid.uuid4())} if kind == "verify" else {}),
             token_hash=digest,
             user_id=user.id,
             expires_at=datetime.now(UTC) + timedelta(hours=24 if kind == "verify" else 1),
@@ -147,9 +142,8 @@ async def _issue_link(session: AsyncSession, user: User, kind: str) -> str:
     )
     await session.commit()
     route = "verify-email" if kind == "verify" else "reset-password"
-    link = f"{settings.auth_public_url.rstrip('/')}/{route}?token={raw}"
+    link = f"{settings.app_public_url.rstrip('/')}/{route}?token={raw}"
     await _dispatch_link(kind, user.email, link)
-    return raw
 
 
 @router.post("/api/auth/signup", status_code=202)
@@ -168,11 +162,63 @@ async def signup(
         email=email,
         password_hash=password_hasher.hash(payload.password),
         full_name=payload.full_name.strip(),
+        role="USER",
+        is_global_admin=False,
+        email_verified=False,
+        is_active=True,
     )
     session.add(user)
+    await append_audit_event(
+        session,
+        "AUTH_SIGNUP",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
+    )
     await session.commit()
     await _issue_link(session, user, "verify")
     return {"accepted": True}
+
+
+async def _verify_email_token(token: str, session: AsyncSession) -> dict[str, bool]:
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    row = await session.scalar(
+        select(EmailVerificationToken).where(EmailVerificationToken.token_hash == digest)
+    )
+    now = datetime.now(UTC)
+    if (
+        row is None
+        or not hmac.compare_digest(row.token_hash, digest)
+        or row.used_at is not None
+        or _aware(row.expires_at) <= now
+    ):
+        raise HTTPException(status_code=400, detail="Verification link is invalid or expired.")
+    user = await session.get(User, row.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="Verification link is invalid or expired.")
+    consumed = await session.execute(
+        update(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.id == row.id,
+            EmailVerificationToken.token_hash == digest,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if cast(CursorResult[Any], consumed).rowcount != 1:
+        raise HTTPException(status_code=400, detail="Verification link is invalid or expired.")
+    user.email_verified = True
+    user.email_verified_at = now
+    await append_audit_event(
+        session,
+        "AUTH_EMAIL_VERIFIED",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
+    )
+    await session.commit()
+    return {"verified": True}
 
 
 @router.post("/api/auth/verify-email")
@@ -182,29 +228,45 @@ async def verify_email(
     session: Annotated[AsyncSession, Depends(db_session)],
 ):
     await _rate_limit(request, "verify")
-    row = await session.get(EmailVerificationToken, token_hash(payload.token))
-    if row is None or row.used_at is not None or _aware(row.expires_at) <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="Verification link is invalid or expired.")
-    user = await session.get(User, row.user_id)
-    if user is None:
-        raise HTTPException(status_code=400, detail="Verification link is invalid or expired.")
-    row.used_at = datetime.now(UTC)
-    user.email_verified = True
-    await session.commit()
-    return {"verified": True}
+    return await _verify_email_token(payload.token, session)
 
 
-@router.post("/api/auth/resend-verification", status_code=202)
+@router.get("/api/auth/verify-email")
+async def verify_email_from_link(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    token: str = Query(min_length=20, max_length=256),
+):
+    await _rate_limit(request, "verify")
+    return await _verify_email_token(token, session)
+
+
+@router.post("/api/auth/resend-verification", status_code=200)
 async def resend_verification(
     request: Request,
     payload: EmailPayload,
     session: Annotated[AsyncSession, Depends(db_session)],
 ):
-    await _rate_limit(request, "resend")
-    user = await session.scalar(select(User).where(User.email == str(payload.email).lower()))
-    if user is not None and not user.email_verified:
+    email = str(payload.email).lower().strip()
+    client = request.client.host if request.client else "unknown"
+    limiter_key = hashlib.sha256(email.encode("utf-8")).hexdigest()
+    try:
+        await verification_resend_limiter.check(f"resend:{client}:{limiter_key}")
+        await _rate_limit(request, "resend")
+    except HTTPException:
+        return {"message": GENERIC_RESEND_MESSAGE}
+    user = await session.scalar(select(User).where(User.email == email))
+    if user is not None and user.is_active and not user.email_verified:
         await _issue_link(session, user, "verify")
-    return {"accepted": True}
+        await append_audit_event(
+            session,
+            "AUTH_VERIFICATION_RESENT",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=user.id,
+        )
+        await session.commit()
+    return {"message": GENERIC_RESEND_MESSAGE}
 
 
 @router.post("/api/auth/login")
@@ -221,9 +283,33 @@ async def login(
     except (VerificationError, VerifyMismatchError, InvalidHashError):
         valid = False
     if not valid or user is None:
+        await append_audit_event(
+            session,
+            "AUTH_LOGIN_FAILED",
+            details={"email_hash": hashlib.sha256(str(payload.email).lower().encode()).hexdigest()},
+        )
+        await session.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    if not user.email_verified:
-        raise HTTPException(status_code=403, detail="Verify your email before signing in.")
+    if not user.is_active:
+        await append_audit_event(
+            session,
+            "AUTH_LOGIN_DISABLED",
+            target_type="user",
+            target_id=user.id,
+        )
+        await session.commit()
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_DISABLED", "detail": "This account is disabled."},
+        )
+    await append_audit_event(
+        session,
+        "AUTH_LOGIN_SUCCEEDED",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
+    )
+    await session.commit()
     issued = auth_session_store.issue_session(
         subject=user.id, scope="account", auth_version=user.auth_version, scopes=sorted(SCOPES)
     )
@@ -246,6 +332,10 @@ def _user_view(user: User) -> dict[str, object]:
         "full_name": user.full_name,
         "timezone": user.timezone,
         "email_verified": user.email_verified,
+        "email_verified_at": user.email_verified_at.isoformat() if user.email_verified_at else None,
+        "is_active": user.is_active,
+        "role": user.role,
+        "is_global_admin": user.is_global_admin,
         "theme_pref": user.theme_pref,
     }
 
@@ -311,6 +401,13 @@ async def reset_password(
         .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
+    await append_audit_event(
+        session,
+        "AUTH_PASSWORD_RESET",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
+    )
     await session.commit()
     return {"reset": True}
 
@@ -332,6 +429,14 @@ async def update_profile(
             raise HTTPException(status_code=422, detail="Unknown timezone.") from None
     for key, value in updates.items():
         setattr(user, key, value.strip() if key == "full_name" and value else value)
+    await append_audit_event(
+        session,
+        "AUTH_PROFILE_UPDATED",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
+        details={"fields": ",".join(sorted(updates))},
+    )
     await session.commit()
     return _user_view(user)
 
@@ -357,6 +462,13 @@ async def change_password(
         update(ApiToken)
         .where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
+    )
+    await append_audit_event(
+        session,
+        "AUTH_PASSWORD_CHANGED",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=user.id,
     )
     await session.commit()
     return {"changed": True}
@@ -387,7 +499,7 @@ async def list_tokens(
     ]
 
 
-@router.post("/api/account/tokens")
+@router.post("/api/account/tokens", dependencies=[Depends(require_verified_email)])
 async def create_token(
     payload: TokenCreate,
     user_id: Annotated[str, Depends(require_user)],
@@ -406,6 +518,14 @@ async def create_token(
         else None,
     )
     session.add(row)
+    await append_audit_event(
+        session,
+        "AUTH_API_TOKEN_CREATED",
+        actor_user_id=user_id,
+        target_type="api_token",
+        target_id=row.id,
+        details={"scopes": ",".join(row.scopes)},
+    )
     await session.commit()
     return {
         "id": row.id,
@@ -429,6 +549,13 @@ async def revoke_token(
     if row is None:
         raise HTTPException(status_code=404, detail="Token not found.")
     row.revoked_at = datetime.now(UTC)
+    await append_audit_event(
+        session,
+        "AUTH_API_TOKEN_REVOKED",
+        actor_user_id=user_id,
+        target_type="api_token",
+        target_id=row.id,
+    )
     await session.commit()
     return {"revoked": True}
 

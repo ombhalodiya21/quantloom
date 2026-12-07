@@ -355,6 +355,7 @@ async def require_api_auth(request: Request) -> None:
 
     if provided:
         if expected and hmac.compare_digest(provided, expected):
+            request.state.auth_method = "bootstrap"
             return
         if provided.startswith("ql_"):
             factory = getattr(request.app.state, "paper_session_factory", None)
@@ -378,13 +379,14 @@ async def require_api_auth(request: Request) -> None:
                 if row.expires_at is not None and row.expires_at.replace(tzinfo=UTC) <= now:
                     raise HTTPException(status_code=401, detail="API token has expired.")
                 user = await session.get(User, row.user_id)
-                if user is None or not user.email_verified:
+                if user is None or not user.is_active:
                     raise HTTPException(status_code=401, detail="Account is unavailable.")
                 row.last_used_at = now
                 await session.commit()
                 scopes = set(row.scopes)
                 request.state.user_id = user.id
                 request.state.auth_scopes = scopes
+                request.state.auth_method = "api_token"
         else:
             decoded = await auth_session_store.verify_session_jwt(provided)
             if decoded.get("account"):
@@ -397,7 +399,7 @@ async def require_api_auth(request: Request) -> None:
                     user = await session.get(User, str(decoded.get("sub", "")))
                     if (
                         user is None
-                        or not user.email_verified
+                        or not user.is_active
                         or user.auth_version != int(decoded.get("auth_version", -1))
                     ):
                         raise HTTPException(
@@ -406,6 +408,9 @@ async def require_api_auth(request: Request) -> None:
                 scopes = set(decoded.get("scopes", []))
                 request.state.user_id = user.id
                 request.state.auth_scopes = scopes
+                request.state.auth_method = "account_session"
+            else:
+                request.state.auth_method = "operator_session"
         if getattr(request.state, "user_id", None):
             path = request.url.path
             method = request.method.upper()
@@ -440,6 +445,32 @@ async def require_api_auth(request: Request) -> None:
         status_code=401,
         detail="Invalid or missing QuantLoom API token or session JWT.",
     )
+
+
+async def require_verified_email(request: Request) -> None:
+    """Require active, verified account email for sensitive account capabilities."""
+    await require_api_auth(request)
+    user_id = getattr(request.state, "user_id", None)
+    auth_method = getattr(request.state, "auth_method", "operator_session")
+    if not user_id or auth_method in {"bootstrap", "operator_session"}:
+        return
+    factory = getattr(request.app.state, "paper_session_factory", None)
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Account storage is unavailable.")
+    from .accounts.models import User
+
+    async with factory() as session:
+        user = await session.get(User, str(user_id))
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=401, detail="Account is unavailable.")
+        if not user.email_verified:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "EMAIL_NOT_VERIFIED",
+                    "detail": "Verify your email to access this feature.",
+                },
+            )
 
 
 def require_step_up(action: str) -> Callable[[Request], Awaitable[None]]:

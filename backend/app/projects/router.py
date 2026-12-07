@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..accounts.dependencies import has_global_admin_role
 from ..accounts.models import User
 from ..accounts.router import db_session, require_user
 from ..paper.models import PaperStrategyRun
@@ -121,6 +122,8 @@ async def _org_role(session: AsyncSession, org_id: str, user_id: str) -> str | N
 async def _require_org_role(
     session: AsyncSession, org_id: str, user_id: str, roles: set[str]
 ) -> str:
+    if await has_global_admin_role(session, user_id):
+        return "OWNER"
     role = await _org_role(session, org_id, user_id)
     if role is None:
         raise HTTPException(status_code=404, detail="Organization not found.")
@@ -135,6 +138,8 @@ async def require_project_role(
     project = await session.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
+    if await has_global_admin_role(session, user_id):
+        return project
     if project.org_id is None:
         if project.owner_id != user_id:
             raise HTTPException(status_code=404, detail="Project not found.")
@@ -161,6 +166,9 @@ def _clean_project_path(raw_path: str) -> str:
 
 @router.get("/api/projects")
 async def list_projects(user_id: UserId, session: DbSession):
+    if await has_global_admin_role(session, user_id):
+        rows = (await session.scalars(select(Project).order_by(Project.updated_at.desc()))).all()
+        return [_project_view(row) for row in rows]
     org_ids = select(OrgMember.org_id).where(OrgMember.user_id == user_id)
     rows = (
         await session.scalars(
@@ -348,7 +356,10 @@ async def update_checklist(payload: OnboardingPatch, user_id: UserId, session: D
 
 @router.get("/api/orgs")
 async def list_organizations(user_id: UserId, session: DbSession):
-    rows = (
+    if await has_global_admin_role(session, user_id):
+        admin_orgs = (await session.scalars(select(Organization).order_by(Organization.name))).all()
+        return [{"id": org.id, "name": org.name, "role": "GLOBAL_ADMIN"} for org in admin_orgs]
+    member_rows = (
         await session.execute(
             select(Organization, OrgMember.role)
             .join(OrgMember, OrgMember.org_id == Organization.id)
@@ -356,7 +367,7 @@ async def list_organizations(user_id: UserId, session: DbSession):
             .order_by(Organization.name)
         )
     ).all()
-    return [{"id": org.id, "name": org.name, "role": role} for org, role in rows]
+    return [{"id": org.id, "name": org.name, "role": role} for org, role in member_rows]
 
 
 @router.post("/api/orgs", status_code=201)

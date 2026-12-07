@@ -21,6 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .accounts import models as _account_models  # noqa: F401  # Register user account tables
+from .accounts.admin_router import router as admin_router
+from .accounts.audit import append_audit_event
 from .accounts.router import router as account_router
 from .ai import loom_agent_router
 from .ai_strategist import (
@@ -152,6 +154,7 @@ from .security import (
     extract_step_up_token,
     require_api_auth,
     require_step_up,
+    require_verified_email,
     verify_bootstrap_token,
     verify_websocket_security,
 )
@@ -186,6 +189,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 app.include_router(account_router)
+app.include_router(admin_router)
 app.include_router(projects_router)
 app.include_router(reports_router)
 app.include_router(optimizer_router)
@@ -214,7 +218,55 @@ async def enforce_scoped_api_token(request: Request, call_next):
             await require_api_auth(request)
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    if _requires_verified_email(request.url.path, request.method):
+        try:
+            await require_verified_email(request)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     return await call_next(request)
+
+
+def _requires_verified_email(path: str, method: str) -> bool:
+    method = method.upper()
+    if path == "/api/account/tokens" and method == "POST":
+        return True
+    if method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return False
+    protected_prefixes = (
+        "/api/v1/brokers/",
+        "/api/v1/live/",
+        "/api/v1/paper/orders",
+        "/api/v1/paper/strategies",
+        "/api/vault/",
+        "/api/v1/vault/",
+    )
+    if path.startswith(protected_prefixes):
+        return True
+    if path in {"/api/community/strategies", "/api/community/forum", "/api/community/research"}:
+        return True
+    if path == "/api/notifications/config":
+        return method in {"PUT", "PATCH", "POST"}
+    return any(
+        path.startswith(prefix)
+        for prefix in (
+            "/api/community/forum/",
+            "/api/community/research/",
+        )
+    ) and (path.endswith("/replies") or path.endswith("/comments"))
+
+
+@app.middleware("http")
+async def redact_verification_query(request: Request, call_next):
+    """Keep one-time verification links out of access logs, caches, and referrers."""
+    is_verification_link = (
+        request.method == "GET" and request.url.path == "/api/auth/verify-email"
+    )
+    response = await call_next(request)
+    if is_verification_link and b"token=" in request.scope.get("query_string", b""):
+        request.scope["query_string"] = b"token=[redacted]"
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 market_registry = MarketDataRegistry(
@@ -366,6 +418,26 @@ async def _reconciler_loop() -> None:
 
 async def _reconciler_alert(event_type: str, msg: str) -> None:
     notification_dispatcher.emit_background(event_type=event_type, message=msg, severity="CRITICAL")
+    await _append_system_audit("RECONCILIATION_DRIFT", {"severity": "CRITICAL"})
+
+
+async def _append_system_audit(
+    event_type: str, details: dict[str, str | int | bool | None]
+) -> None:
+    """Persist safe operational events without risking the safety action itself."""
+    try:
+        await _ensure_paper_ready()
+        async with paper_session_factory() as session:
+            await append_audit_event(
+                session,
+                event_type,
+                target_type="system",
+                target_id="quantloom",
+                details=details,
+            )
+            await session.commit()
+    except Exception as exc:
+        _logger.warning("Security audit append failed (%s)", type(exc).__name__)
 
 
 async def _ensure_paper_ready() -> None:
@@ -859,6 +931,9 @@ async def trigger_kill_switch(payload: KillSwitchRequest) -> KillSwitchResponse:
         cancelled_paper = await paper_engine.cancel_all_open_orders()
         await paper_strategy_manager.stop_all()
         cancelled_count = max(cancelled_count, cancelled_paper)
+    await _append_system_audit(
+        "KILL_SWITCH_TRIGGERED", {"environment": payload.environment.value}
+    )
     return KillSwitchResponse(
         halted=True,
         environment=payload.environment,
@@ -873,9 +948,10 @@ async def trigger_kill_switch(payload: KillSwitchRequest) -> KillSwitchResponse:
     response_model=KillSwitchResponse,
     tags=["risk"],
 )
-def reset_kill_switch(environment: EnvironmentMode) -> KillSwitchResponse:
+async def reset_kill_switch(environment: EnvironmentMode) -> KillSwitchResponse:
     """Clear the emergency kill switch state for the specified environment."""
     _KILL_SWITCH_STATE[environment] = False
+    await _append_system_audit("KILL_SWITCH_RESET", {"environment": environment.value})
     return KillSwitchResponse(
         halted=False,
         environment=environment,
@@ -1905,6 +1981,13 @@ async def risk_emergency_kill_switch(
             ),
             severity="CRITICAL",
         )
+        await _append_system_audit(
+            "KILL_SWITCH_TRIGGERED",
+            {
+                "environment": payload.environment.value if payload.environment else "all",
+                "flatten_positions": payload.flatten_positions,
+            },
+        )
     except RiskViolationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1944,6 +2027,9 @@ async def flatten_all_live_positions(
         extra_cancelled_count=cancelled_paper,
     )
     live_open_orders.clear()
+    await _append_system_audit(
+        "KILL_SWITCH_TRIGGERED", {"environment": "all", "flatten_positions": True}
+    )
     return RiskKillSwitchResponse.model_validate(res)
 
 
@@ -1956,7 +2042,9 @@ async def reset_risk_kill_switch() -> dict[str, Any]:
     await _ensure_paper_ready()
     _KILL_SWITCH_STATE[EnvironmentMode.LIVE] = False
     _KILL_SWITCH_STATE[EnvironmentMode.PAPER] = False
-    return await risk_manager.reset_kill_switch()
+    result = await risk_manager.reset_kill_switch()
+    await _append_system_audit("KILL_SWITCH_RESET", {"environment": "all"})
+    return result
 
 
 @app.get(
