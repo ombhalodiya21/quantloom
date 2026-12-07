@@ -347,7 +347,7 @@ Every integration works 100% locally out of the box with built-in dev mocks (`/a
 ## Contributing & Changelog
 
 - **Contributing Guide:** See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, backend/frontend quality checks, and the Broker Plugin PR checklist.
-- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0`, `v1.1.0`, and `v2.0.0` release notes.
+- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0`, `v1.1.0`, `v2.0.0`, and `v2.1.0` release notes.
 
 ---
 

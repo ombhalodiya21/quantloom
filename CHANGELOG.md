@@ -4,6 +4,22 @@ All notable changes to **QuantLoom** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-07
+
+Production hardening and full-platform release authored solely by **Om Bhalodiya** — delivering Multi-Deployment Supervision, Crash Auto-Restart Watchdog, Multi-Channel Alerts, Institutional Data Quality & NFO Options/Parquet Marketplace, Community DSR Leaderboard & Reviews, Dynamic Docs/Changelog, Interactive Landing Demo, Legal Compliance, and SEO/OG Cards.
+
+### Added
+- **Multi-Deployment Supervisor & Drift Cone (`/live`):** Concurrent `PAPER`/`LIVE` strategy supervision (`0015_pack_a_live_data`), per-user deployment quota, crash auto-restart watchdog (`5s -> 15s -> 45s`, halting cleanly at `CRASH_LOOP_HALTED` after 3 crashes within 15 minutes with a `CRITICAL` alert), per-deployment stop/liquidate isolation, live vs baseline backtest `±1σ`/`±2σ` drift cone (`/vs-expectation`), and searchable logs.
+- **Multi-Channel Alerting & Notification Center (`/settings/notifications`):** Encrypted BYOK dispatch across Email, Telegram, `ntfy.sh`/Discord/Slack/Generic Webhooks, SMS, and In-App inbox (`NotificationBell`) with per-event toggles and timezone-aware quiet hours (`CRITICAL` overrides quiet hours cleanly).
+- **Institutional Data Marketplace & Quality Engine (`/data`):** 5-category catalog (`Spot & Equities`, `Futures & Perps`, `Options Chains & Greeks`, `Fundamentals`, `Alternative & Sentiment`), Black-Scholes NFO Options Chain with Call/Put OI & PCR, `Decimal` Data Quality Analyzer (coverage, gaps, zero-vol bars, `>15σ` outlier spikes, staleness, badge), symbol search, 1-click `ql_data` snippet copy, and Apache Parquet (`pyarrow`) exports.
+- **Community DSR Leaderboard, Star Ratings & `nh3` XSS Protection (`/strategies`, `/community/*`, `/samples`, `/changelog`):** Deduplicated 1–5 star reviews (`0016_sprint1_community_public`), anti-gaming leaderboard qualification (`>=30` trades & `PAPER-READY`), Rust-backed `nh3` sanitization across user-submitted content, 21 AST-validated smoke-tested strategy samples, 9 docs (`quantloom-cli` & Genetic DSR), and live `/changelog` parsed from `CHANGELOG.md`.
+- **Interactive Demo, 30-Day Uptime Status, Legal & SEO (`/`, `/status`, `/legal/*`):** Client interactive tear-sheet preview on `/` (zero Monaco bundle), 30-day rolling `ServiceHeartbeat` uptime bars on `/status`, `/legal/terms`, `/legal/privacy`, and `/legal/disclaimer` synced with `DISCLAIMER.md`, plus dynamic `next/og` social share cards, `sitemap.xml`, and `robots.txt`.
+
+### Security
+- Rust-backed `nh3` XSS/HTML sanitization across community posts, reviews, and public contact forms; Kotak Neo 2026 IPv4 egress binding and SEBI April 2026 static IP / MPP / freeze-qty safeguards; verified zero secret leaks across tracked files and git history.
+
+---
+
 ## [2.0.0] - 2026-12-06
 
 Major platform release authored by **Om Bhalodiya**, introducing a dual-theme terminal workstation, multi-project workspaces, persistent tear-sheet reporting, optimization sweeps, sandboxed research notebooks, interactive education/docs, community & dataset hubs, Prop-Desk Live Suite, and LoomAgent copilot.
