@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
+from deap import base, creator, tools
 from fastapi import (
     APIRouter,
     Depends,
@@ -38,6 +39,7 @@ from ..backtest import (
 from ..market_data.base import OHLCVBar
 from ..projects.models import OptimizationJob, OptimizationTrial
 from ..projects.router import require_project_role
+from ..quant_math.dsr import compute_dsr_from_equity_curve
 from ..security import require_api_auth, verify_websocket_security
 
 logger = logging.getLogger("quantloom.quant.optimizer")
@@ -93,10 +95,17 @@ class OptimizationCreateRequest(BaseModel):
     provider: str = Field(default="auto", pattern="^(auto|binance|alpaca|finnhub|kotak_neo)$")
     start_date: str | None = None
     end_date: str | None = None
-    mode: Literal["GRID", "RANDOM"] = "GRID"
-    objective: Literal["sharpe", "calmar", "total_return", "profit_factor"] = "sharpe"
+    mode: Literal["GRID", "GENETIC", "RANDOM"] = "GRID"
+    objective: Literal[
+        "sharpe", "calmar", "total_return", "profit_factor", "deflated_sharpe"
+    ] = "sharpe"
     param_space: list[ParamRangeSpec] = Field(min_length=1, max_length=5)
     max_trials: int = Field(default=36, ge=1, le=100)
+    population_size: int = Field(default=8, ge=4, le=40)
+    generations: int = Field(default=3, ge=1, le=15)
+    crossover_rate: Decimal = Field(default=Decimal("0.7"), ge=Decimal("0.1"), le=Decimal("1.0"))
+    mutation_rate: Decimal = Field(default=Decimal("0.25"), ge=Decimal("0.01"), le=Decimal("1.0"))
+    elitism: int = Field(default=1, ge=0, le=5)
     max_concurrency: int = Field(default=4, ge=1, le=6)
     seed: int = Field(default=42, ge=0, le=999_999)
     initial_capital: Decimal = Field(default=Decimal("100000"), gt=_ZERO, le=Decimal("100000000"))
@@ -130,11 +139,11 @@ def expand_param_values(spec: ParamRangeSpec) -> list[int | float]:
 def build_trial_param_sets(
     *,
     param_space: list[ParamRangeSpec],
-    mode: Literal["GRID", "RANDOM"],
+    mode: Literal["GRID", "GENETIC", "RANDOM"],
     max_trials: int = 36,
     seed: int = 42,
 ) -> tuple[list[dict[str, int | float]], int]:
-    """Build deterministic GRID or seeded RANDOM trial parameter combinations."""
+    """Build deterministic GRID, GENETIC seed, or RANDOM trial parameter combinations."""
     axes = [expand_param_values(spec) for spec in param_space]
     names = [spec.name for spec in param_space]
     total_combos = 1
@@ -245,8 +254,22 @@ def inject_strategy_params(code: str, params: dict[str, int | float]) -> str:
     return rendered
 
 
-def compute_objective_score(metrics: dict[str, Any], objective: str) -> Decimal:
+def compute_objective_score(
+    metrics: dict[str, Any],
+    objective: str,
+    *,
+    equity_curve: list[dict[str, Any]] | None = None,
+    n_trials: int = 1,
+) -> Decimal:
     """Compute optimization ranking score strictly in Decimal."""
+    if objective == "deflated_sharpe":
+        if equity_curve and len(equity_curve) >= 2:
+            dsr = compute_dsr_from_equity_curve(
+                [pt["value"] for pt in equity_curve],
+                n_trials=max(1, n_trials),
+            )
+            return _dec(dsr.deflated_sharpe_ratio).quantize(_Q4, rounding=ROUND_HALF_UP)
+        return _dec(metrics.get("deflated_sharpe_ratio")).quantize(_Q4, rounding=ROUND_HALF_UP)
     if objective == "total_return":
         return _dec(metrics.get("total_return_pct"))
     if objective == "profit_factor":
@@ -272,6 +295,7 @@ async def _broadcast_job_event(job_id: str, payload: dict[str, Any]) -> None:
 
 
 def _job_summary_dict(job: OptimizationJob) -> dict[str, Any]:
+    cfg = dict(job.config_json or {})
     return {
         "id": job.id,
         "project_id": job.project_id,
@@ -286,6 +310,9 @@ def _job_summary_dict(job: OptimizationJob) -> dict[str, Any]:
         "failed_runs": job.failed_runs,
         "status": job.status,
         "best_run_id": job.best_run_id,
+        "convergence": cfg.get("convergence", []),
+        "best_dsr": cfg.get("best_dsr"),
+        "ga_config": cfg.get("ga_config"),
         "created_at": job.created_at.isoformat(),
         "updated_at": job.updated_at.isoformat(),
     }
@@ -350,6 +377,273 @@ def _build_heatmap_2d(
     }
 
 
+def _ensure_deap_types() -> None:
+    if not hasattr(creator, "QuantLoomFitnessMax"):
+        creator.create("QuantLoomFitnessMax", base.Fitness, weights=(1.0,))
+    if not hasattr(creator, "QuantLoomIndividual"):
+        creator.create("QuantLoomIndividual", list, fitness=creator.QuantLoomFitnessMax)
+
+
+async def execute_genetic_optimization_job(
+    *,
+    job_id: str,
+    bars: list[OHLCVBar],
+    param_space: list[ParamRangeSpec],
+    session_factory: async_sessionmaker[AsyncSession],
+    population_size: int = 8,
+    generations: int = 3,
+    crossover_rate: Decimal = Decimal("0.7"),
+    mutation_rate: Decimal = Decimal("0.25"),
+    elitism: int = 1,
+    seed: int = 42,
+    max_concurrency: int = 4,
+) -> None:
+    """Execute multi-generation DEAP Genetic Algorithm search safely inside worker pool."""
+    cancel_event = _JOB_CANCEL_EVENTS.setdefault(job_id, asyncio.Event())
+    sem = asyncio.Semaphore(min(max(1, max_concurrency), 6))
+    db_lock = asyncio.Lock()
+
+    async with session_factory() as session:
+        job = await session.get(OptimizationJob, job_id)
+        if job is None:
+            return
+        if cancel_event.is_set():
+            job.status = "CANCELLED"
+            await session.commit()
+            return
+        job.status = "RUNNING"
+        await session.commit()
+        code = job.code
+        symbol = job.symbol
+        timeframe = job.timeframe
+        objective = job.objective
+        cfg = dict(job.config_json or {})
+
+    axes = [expand_param_values(spec) for spec in param_space]
+    names = [spec.name for spec in param_space]
+    max_indices = [max(0, len(ax) - 1) for ax in axes]
+    max_possible = 1
+    for ax in axes:
+        max_possible *= max(1, len(ax))
+    total_budget = min(max_possible, population_size * generations)
+
+    init_cap_val = json.loads(str(_dec(cfg.get("initial_capital"), default=Decimal("100000"))))
+    slip_val = json.loads(str(_dec(cfg.get("slippage_bps"), default=Decimal("5"))))
+    comm_pct_val = json.loads(str(_dec(cfg.get("commission_pct"), default=Decimal("0.1"))))
+    comm_model = str(cfg.get("commission_model", "binance_spot"))
+    india_seg = cfg.get("india_segment")
+    cxpb = _json_num(crossover_rate, places=_Q4)
+    mutpb = _json_num(mutation_rate, places=_Q4)
+
+    _ensure_deap_types()
+    rng = random.Random(seed)
+    toolbox = base.Toolbox()
+    toolbox.register("mate", tools.cxUniform, indpb=0.5)
+    toolbox.register("select", tools.selTournament, tournsize=min(3, population_size))
+
+    eval_cache: dict[tuple[int, ...], tuple[Decimal, dict[str, Any]]] = {}
+    best_score: Decimal | None = None
+    best_equity: list[dict[str, Any]] = []
+    trial_counter = 0
+    convergence: list[dict[str, Any]] = []
+
+    def _chromosome_to_params(chrom: list[int]) -> dict[str, int | float]:
+        return {
+            names[i]: axes[i][max(0, min(chrom[i], max_indices[i]))] for i in range(len(names))
+        }
+
+    async def _evaluate_chromosome(chrom: list[int], gen_idx: int) -> tuple[Decimal,]:
+        nonlocal best_score, best_equity, trial_counter
+        key = tuple(chrom)
+        if key in eval_cache:
+            return (eval_cache[key][0],)
+        if cancel_event.is_set():
+            return (Decimal("-9999"),)
+
+        params = _chromosome_to_params(chrom)
+        async with sem:
+            trial_id = str(uuid.uuid4())
+            status_val = "SUCCEEDED"
+            error_msg: str | None = None
+            metrics_dict: dict[str, Any] = {}
+            logs_list: list[str] = []
+            obj_dec = Decimal("-9999")
+            eq_curve: list[dict[str, Any]] = []
+
+            try:
+                mutated_code = inject_strategy_params(code, params)
+                res = await asyncio.to_thread(
+                    run_sandboxed_backtest,
+                    code=mutated_code,
+                    bars=bars,
+                    symbol=symbol,
+                    timeframe=timeframe,
+                    initial_capital=init_cap_val,
+                    slippage_bps=slip_val,
+                    commission_model=comm_model,
+                    commission_pct=comm_pct_val,
+                    india_segment=india_seg,
+                )
+                dumped = res.model_dump()
+                metrics_dict = dict(dumped.get("metrics") or {})
+                eq_curve = list(dumped.get("equity_curve") or [])
+                logs_list = [f"[GEN {gen_idx}] {line}" for line in list(dumped.get("logs") or [])]
+                obj_dec = compute_objective_score(
+                    metrics_dict,
+                    objective,
+                    equity_curve=eq_curve,
+                    n_trials=max(1, total_budget),
+                )
+            except (StrategyValidationError, StrategyTimeoutError, ValueError) as exc:
+                status_val = "FAILED"
+                error_msg = str(exc)
+            except Exception as exc:
+                status_val = "FAILED"
+                error_msg = f"{type(exc).__name__}: {exc}"
+
+            eval_cache[key] = (obj_dec, metrics_dict)
+            async with db_lock, session_factory() as session:
+                current_idx = trial_counter
+                trial_counter += 1
+                obj_num = _json_num(obj_dec) if status_val == "SUCCEEDED" else None
+                trial_row = OptimizationTrial(
+                    id=trial_id,
+                    job_id=job_id,
+                    trial_idx=current_idx,
+                    params_json=params,
+                    metrics_json=metrics_dict,
+                    objective_score=obj_num,
+                    logs_json=logs_list,
+                    status=status_val,
+                    error=error_msg,
+                )
+                session.add(trial_row)
+                job_row = await session.get(OptimizationJob, job_id)
+                if job_row is not None:
+                    job_row.completed_runs += 1
+                    job_row.total_runs = max(job_row.total_runs, job_row.completed_runs)
+                    if status_val == "FAILED":
+                        job_row.failed_runs += 1
+                    elif status_val == "SUCCEEDED" and (
+                        best_score is None or obj_dec > best_score
+                    ):
+                        best_score = obj_dec
+                        best_equity = eq_curve
+                        job_row.best_run_id = trial_id
+                    job_row.updated_at = datetime.now(UTC)
+                    snapshot = {
+                        "type": "progress",
+                        "job_id": job_id,
+                        "generation": gen_idx,
+                        "status": "CANCELLED" if cancel_event.is_set() else job_row.status,
+                        "completed_runs": job_row.completed_runs,
+                        "failed_runs": job_row.failed_runs,
+                        "total_runs": job_row.total_runs,
+                        "best_run_id": job_row.best_run_id,
+                        "trial": _trial_dict(trial_row),
+                    }
+                else:
+                    snapshot = {"type": "progress", "job_id": job_id}
+                await session.commit()
+            await _broadcast_job_event(job_id, snapshot)
+            return (obj_dec,)
+
+    try:
+        population = [
+            creator.QuantLoomIndividual(
+                [rng.randint(0, max_indices[i]) for i in range(len(names))]
+            )
+            for _ in range(population_size)
+        ]
+
+        for gen in range(1, generations + 1):
+            if cancel_event.is_set():
+                break
+            scores = await asyncio.gather(
+                *(_evaluate_chromosome(ind, gen) for ind in population),
+                return_exceptions=False,
+            )
+            valid_scores: list[Decimal] = []
+            for ind, fit in zip(population, scores, strict=True):
+                fit_dec = fit[0]
+                ind.fitness.values = (_json_num(fit_dec),)
+                if fit_dec > Decimal("-9000"):
+                    valid_scores.append(fit_dec)
+
+            gen_best = max(valid_scores) if valid_scores else _ZERO
+            gen_avg = (
+                sum(valid_scores, _ZERO) / Decimal(len(valid_scores)) if valid_scores else _ZERO
+            )
+            convergence.append(
+                {
+                    "generation": gen,
+                    "best_score": _json_num(gen_best, places=_Q4),
+                    "avg_score": _json_num(gen_avg, places=_Q4),
+                    "evaluated": len(eval_cache),
+                }
+            )
+            await _broadcast_job_event(
+                job_id,
+                {
+                    "type": "generation",
+                    "job_id": job_id,
+                    "generation": gen,
+                    "convergence": convergence,
+                },
+            )
+
+            if gen == generations or cancel_event.is_set():
+                break
+
+            elite = tools.selBest(population, min(elitism, len(population)))
+            selected = toolbox.select(population, len(population) - len(elite))
+            offspring = [toolbox.clone(ind) for ind in selected]
+            for i in range(0, len(offspring) - 1, 2):
+                if rng.random() < cxpb:
+                    toolbox.mate(offspring[i], offspring[i + 1])
+                    del offspring[i].fitness.values
+                    del offspring[i + 1].fitness.values
+            for mutant in offspring:
+                if rng.random() < mutpb:
+                    for k in range(len(mutant)):
+                        if rng.random() < mutpb and max_indices[k] > 0:
+                            mutant[k] = rng.randint(0, max_indices[k])
+                    del mutant.fitness.values
+            population = [toolbox.clone(e) for e in elite] + offspring
+    finally:
+        best_dsr_val = None
+        if best_equity and len(best_equity) >= 2:
+            dsr_res = compute_dsr_from_equity_curve(
+                [pt["value"] for pt in best_equity],
+                n_trials=max(1, len(eval_cache)),
+            )
+            best_dsr_val = dsr_res.deflated_sharpe_ratio
+
+        async with session_factory() as session:
+            job_row = await session.get(OptimizationJob, job_id)
+            if job_row is not None:
+                job_row.total_runs = max(job_row.completed_runs, 1)
+                job_row.status = "CANCELLED" if cancel_event.is_set() else "COMPLETED"
+                updated_cfg = dict(job_row.config_json or {})
+                updated_cfg["convergence"] = convergence
+                updated_cfg["best_dsr"] = best_dsr_val
+                job_row.config_json = updated_cfg
+                job_row.updated_at = datetime.now(UTC)
+                final_payload = {
+                    "type": "done",
+                    "job_id": job_id,
+                    "status": job_row.status,
+                    "completed_runs": job_row.completed_runs,
+                    "failed_runs": job_row.failed_runs,
+                    "total_runs": job_row.total_runs,
+                    "best_run_id": job_row.best_run_id,
+                    "convergence": convergence,
+                    "best_dsr": best_dsr_val,
+                }
+                await session.commit()
+                await _broadcast_job_event(job_id, final_payload)
+
+
 async def execute_optimization_job(
     *,
     job_id: str,
@@ -392,6 +686,7 @@ async def execute_optimization_job(
 
     best_score: Decimal | None = None
     best_trial_id: str | None = None
+    best_equity: list[dict[str, Any]] = []
 
     init_cap_val = json.loads(str(_dec(cfg.get("initial_capital"), default=Decimal("100000"))))
     slip_val = json.loads(str(_dec(cfg.get("slippage_bps"), default=Decimal("5"))))
@@ -400,7 +695,7 @@ async def execute_optimization_job(
     india_seg = cfg.get("india_segment")
 
     async def _run_one(trial_idx: int, params: dict[str, int | float]) -> None:
-        nonlocal best_score, best_trial_id
+        nonlocal best_score, best_trial_id, best_equity
         async with sem:
             if cancel_event.is_set():
                 return
@@ -411,6 +706,7 @@ async def execute_optimization_job(
             metrics_dict: dict[str, Any] = {}
             logs_list: list[str] = []
             obj_dec: Decimal | None = None
+            eq_curve: list[dict[str, Any]] = []
 
             try:
                 mutated_code = inject_strategy_params(code, params)
@@ -426,9 +722,16 @@ async def execute_optimization_job(
                     commission_pct=comm_pct_val,
                     india_segment=india_seg,
                 )
-                metrics_dict = res.metrics.model_dump()
+                dumped = res.model_dump()
+                metrics_dict = dict(dumped.get("metrics") or {})
+                eq_curve = list(dumped.get("equity_curve") or [])
                 logs_list = list(res.logs)
-                obj_dec = compute_objective_score(metrics_dict, objective)
+                obj_dec = compute_objective_score(
+                    metrics_dict,
+                    objective,
+                    equity_curve=eq_curve,
+                    n_trials=max(1, len(trial_param_sets)),
+                )
             except (StrategyValidationError, StrategyTimeoutError, ValueError) as exc:
                 status_val = "FAILED"
                 error_msg = str(exc)
@@ -458,6 +761,7 @@ async def execute_optimization_job(
                     elif obj_dec is not None and (best_score is None or obj_dec > best_score):
                         best_score = obj_dec
                         best_trial_id = trial_id
+                        best_equity = eq_curve
                         job_row.best_run_id = trial_id
                     job_row.updated_at = datetime.now(UTC)
                     snapshot = {
@@ -482,10 +786,20 @@ async def execute_optimization_job(
             return_exceptions=True,
         )
     finally:
+        best_dsr_val = None
+        if best_equity and len(best_equity) >= 2:
+            dsr_res = compute_dsr_from_equity_curve(
+                [pt["value"] for pt in best_equity],
+                n_trials=max(1, len(trial_param_sets)),
+            )
+            best_dsr_val = dsr_res.deflated_sharpe_ratio
         async with session_factory() as session:
             job_row = await session.get(OptimizationJob, job_id)
             if job_row is not None:
                 job_row.status = "CANCELLED" if cancel_event.is_set() else "COMPLETED"
+                updated_cfg = dict(job_row.config_json or {})
+                updated_cfg["best_dsr"] = best_dsr_val
+                job_row.config_json = updated_cfg
                 job_row.updated_at = datetime.now(UTC)
                 final_payload = {
                     "type": "done",
@@ -495,6 +809,7 @@ async def execute_optimization_job(
                     "failed_runs": job_row.failed_runs,
                     "total_runs": job_row.total_runs,
                     "best_run_id": job_row.best_run_id,
+                    "best_dsr": best_dsr_val,
                 }
                 await session.commit()
                 await _broadcast_job_event(job_id, final_payload)
@@ -575,9 +890,23 @@ async def create_optimization_job(
             "india_segment": payload.india_segment,
             "estimated_grid_size": total_combos,
             "seed": payload.seed,
+            "ga_config": {
+                "population_size": payload.population_size,
+                "generations": payload.generations,
+                "crossover_rate": str(payload.crossover_rate),
+                "mutation_rate": str(payload.mutation_rate),
+                "elitism": payload.elitism,
+            }
+            if payload.mode == "GENETIC"
+            else None,
+            "convergence": [],
         },
         code=payload.code,
-        total_runs=len(trial_sets),
+        total_runs=(
+            min(total_combos, payload.population_size * payload.generations)
+            if payload.mode == "GENETIC"
+            else len(trial_sets)
+        ),
         completed_runs=0,
         failed_runs=0,
         status="PENDING",
@@ -588,15 +917,32 @@ async def create_optimization_job(
 
     _JOB_CANCEL_EVENTS[job_id] = asyncio.Event()
     session_factory = request.app.state.paper_session_factory
-    task = asyncio.create_task(
-        execute_optimization_job(
-            job_id=job_id,
-            bars=bars,
-            trial_param_sets=trial_sets,
-            session_factory=session_factory,
-            max_concurrency=payload.max_concurrency,
+    if payload.mode == "GENETIC":
+        task = asyncio.create_task(
+            execute_genetic_optimization_job(
+                job_id=job_id,
+                bars=bars,
+                param_space=payload.param_space,
+                session_factory=session_factory,
+                population_size=payload.population_size,
+                generations=payload.generations,
+                crossover_rate=payload.crossover_rate,
+                mutation_rate=payload.mutation_rate,
+                elitism=payload.elitism,
+                seed=payload.seed,
+                max_concurrency=payload.max_concurrency,
+            )
         )
-    )
+    else:
+        task = asyncio.create_task(
+            execute_optimization_job(
+                job_id=job_id,
+                bars=bars,
+                trial_param_sets=trial_sets,
+                session_factory=session_factory,
+                max_concurrency=payload.max_concurrency,
+            )
+        )
     _JOB_TASKS[job_id] = task
 
     def _cleanup_task(_t: asyncio.Task[None], jid: str = job_id) -> None:

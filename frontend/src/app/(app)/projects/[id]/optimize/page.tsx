@@ -72,6 +72,11 @@ export default function ProjectOptimizePage() {
   const [mode, setMode] = useState<OptimizationMode>('GRID')
   const [objective, setObjective] = useState<OptimizationObjective>('sharpe')
   const [maxTrials, setMaxTrials] = useState(25)
+  const [populationSize, setPopulationSize] = useState(8)
+  const [generations, setGenerations] = useState(3)
+  const [crossoverRate, setCrossoverRate] = useState(0.7)
+  const [mutationRate, setMutationRate] = useState(0.25)
+  const [elitism, setElitism] = useState(1)
   const [initialCapital, setInitialCapital] = useState(100000)
   const [slippageBps, setSlippageBps] = useState(5)
   const [commissionModel, setCommissionModel] = useState<CommissionModel>('binance_spot')
@@ -184,6 +189,11 @@ export default function ProjectOptimizePage() {
         objective,
         param_space: paramSpecs,
         max_trials: maxTrials,
+        population_size: populationSize,
+        generations,
+        crossover_rate: crossoverRate,
+        mutation_rate: mutationRate,
+        elitism,
         initial_capital: initialCapital,
         slippage_bps: slippageBps,
         commission_model: commissionModel,
@@ -367,6 +377,7 @@ export default function ProjectOptimizePage() {
                   className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
                 >
                   <option value="GRID">GRID (Exhaustive &le; 200)</option>
+                  <option value="GENETIC">GENETIC (DEAP Evolutionary)</option>
                   <option value="RANDOM">RANDOM (Seeded Sample)</option>
                 </select>
               </label>
@@ -379,6 +390,7 @@ export default function ProjectOptimizePage() {
                 >
                   <option value="sharpe">Sharpe Ratio</option>
                   <option value="calmar">Calmar Ratio</option>
+                  <option value="deflated_sharpe">Deflated Sharpe Ratio (DSR)</option>
                   <option value="total_return">Total Return %</option>
                   <option value="profit_factor">Profit Factor</option>
                 </select>
@@ -518,6 +530,67 @@ export default function ProjectOptimizePage() {
               ))}
             </div>
 
+            {mode === 'GENETIC' && (
+              <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-[var(--accent-cyan)]/35 bg-[var(--bg-canvas)] p-3 text-xs">
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-[var(--text-muted)]">Population Size</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={40}
+                    value={populationSize}
+                    onChange={(e) => setPopulationSize(Number(e.target.value) || 8)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono tabular-nums"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-[var(--text-muted)]">Generations</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    value={generations}
+                    onChange={(e) => setGenerations(Number(e.target.value) || 3)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono tabular-nums"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-[var(--text-muted)]">Crossover Rate</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0.1}
+                    max={1}
+                    value={crossoverRate}
+                    onChange={(e) => setCrossoverRate(Number(e.target.value) || 0.7)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono tabular-nums"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[11px] text-[var(--text-muted)]">Mutation / Elitism</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      step="0.05"
+                      min={0.01}
+                      max={1}
+                      value={mutationRate}
+                      onChange={(e) => setMutationRate(Number(e.target.value) || 0.25)}
+                      className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono tabular-nums"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      value={elitism}
+                      onChange={(e) => setElitism(Number(e.target.value) || 1)}
+                      className="w-16 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono tabular-nums"
+                    />
+                  </div>
+                </label>
+              </div>
+            )}
+
             {mode === 'GRID' && estimatedGridCount > 200 && (
               <p className="rounded border border-[var(--accent-crimson)] bg-[color-mix(in_srgb,var(--accent-crimson)_10%,transparent)] p-2 text-xs text-[var(--accent-crimson)]">
                 Warning: Grid size ({estimatedGridCount}) exceeds the 200-trial safety cap. Increase step or switch to RANDOM.
@@ -595,7 +668,41 @@ export default function ProjectOptimizePage() {
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
+                  {(activeJob.best_dsr !== null && activeJob.best_dsr !== undefined) && (
+                    <div className="mt-2 font-mono text-[11px] text-[var(--accent-cyan)] tabular-nums">
+                      Overfitting-Adjusted Winning DSR (N={activeJob.completed_runs} trials):{' '}
+                      <strong>{(activeJob.best_dsr * 100).toFixed(1)}%</strong>
+                    </div>
+                  )}
                 </div>
+
+                {activeJob.convergence && activeJob.convergence.length > 0 && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                    <h2 className="text-sm font-semibold">
+                      DEAP Generation Fitness Convergence
+                    </h2>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      {activeJob.convergence.map((pt) => (
+                        <div
+                          key={pt.generation}
+                          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs tabular-nums"
+                        >
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            GEN {pt.generation} ({pt.evaluated} unique evals)
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between">
+                            <span className="text-[var(--accent-emerald)]">
+                              Best: {pt.best_score.toFixed(3)}
+                            </span>
+                            <span className="text-[var(--text-muted)]">
+                              Avg: {pt.avg_score.toFixed(3)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {activeJob.heatmap &&
                   activeJob.heatmap.x_values.length > 0 &&

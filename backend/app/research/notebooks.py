@@ -21,8 +21,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..accounts.router import db_session
 from ..backtest.sandbox import StrategyValidationError
+from ..community.forum import (
+    ALLOWED_SNAPSHOT_KEYS,
+    _author_display_name,
+    _clean_tags,
+    sanitize_markdown_text,
+)
 from ..config import settings
-from ..projects.models import ResearchNotebook
+from ..projects.models import ActivityEvent, BacktestRun, ResearchNotebook, ResearchPost
 from ..projects.router import require_project_role
 from ..security import require_api_auth
 from .sandbox_worker import NotebookSecurityError, validate_notebook_ast
@@ -97,6 +103,13 @@ class ImportIpynbRequest(BaseModel):
     ipynb: dict[str, Any]
 
 
+class PublishNotebookRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    summary: str = Field(default="", max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    linked_backtest_id: str | None = Field(default=None, max_length=64)
+
+
 def _notebook_view(nb: ResearchNotebook) -> dict[str, Any]:
     return {
         "id": nb.id,
@@ -118,7 +131,7 @@ def _extract_ohlcv_requests(
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr in {"ohlcv", "bars"}
+            and node.func.attr in {"ohlcv", "bars", "history"}
             and isinstance(node.func.value, ast.Name)
             and node.func.value.id == "ql_data"
         ):
@@ -138,7 +151,7 @@ def _extract_ohlcv_requests(
                         tf = kw.value.value.strip()
                     elif kw.arg == "source" and isinstance(kw.value.value, str):
                         src = kw.value.value.strip().lower()
-                    elif kw.arg == "limit" and isinstance(kw.value.value, int):
+                    elif kw.arg in {"limit", "bars"} and isinstance(kw.value.value, int):
                         lim = max(10, min(int(kw.value.value), 500))
             requests.append((sym, tf, src, lim))
     return list(dict.fromkeys(requests))
@@ -626,3 +639,106 @@ async def export_ipynb_notebook(
     user_id = getattr(request.state, "user_id", None)
     nb = await _get_authorized_notebook(session, notebook_id, user_id, write=False)
     return notebook_to_ipynb_v4(nb)
+
+
+@router.post(
+    "/api/notebooks/{notebook_id}/publish",
+    status_code=201,
+    dependencies=[Depends(require_api_auth)],
+)
+async def publish_notebook_as_research_post(
+    notebook_id: str,
+    payload: PublishNotebookRequest,
+    request: Request,
+    session: DbSession,
+) -> dict[str, Any]:
+    """Publish a sanitized ResearchPost built from notebook markdown & output artifacts."""
+    user_id = getattr(request.state, "user_id", None)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Sign in to publish research.")
+    nb = await _get_authorized_notebook(session, notebook_id, str(user_id), write=True)
+
+    title = sanitize_markdown_text(payload.title or nb.title)[:200] or "Research Study"
+    sections: list[str] = []
+    chart_titles: list[str] = []
+    for idx, raw_cell in enumerate(nb.cells_json or [], start=1):
+        ctype = raw_cell.get("cell_type")
+        src = sanitize_markdown_text(str(raw_cell.get("source") or ""))
+        if ctype == "markdown" and src:
+            sections.append(src)
+        elif ctype == "code":
+            for out in raw_cell.get("outputs") or []:
+                otype = out.get("output_type")
+                if otype == "stream" and out.get("text"):
+                    cleaned_stream = sanitize_markdown_text(str(out["text"]))[:1500]
+                    sections.append(f"### Cell [{idx}] Output\n```\n{cleaned_stream}\n```")
+                elif otype in {"chart", "chart_json"}:
+                    ctitle = sanitize_markdown_text(str(out.get("title") or "Chart"))
+                    chart_titles.append(ctitle)
+                    sections.append(f"- Rendered interactive chart: **{ctitle}**")
+                elif otype == "dataframe":
+                    shape = out.get("shape") or [0, 0]
+                    sections.append(
+                        f"- Computed research table ({shape[0]} rows x {shape[1]} cols): "
+                        + ", ".join(str(c) for c in (out.get("columns") or [])[:8])
+                    )
+
+    if not sections:
+        sections.append(sanitize_markdown_text(payload.summary or title))
+
+    body = "\n\n".join(sections)[:20000]
+    summary = sanitize_markdown_text(payload.summary)[:2000] or (
+        f"Published from notebook '{title}'"
+        + (f" with {len(chart_titles)} chart(s)." if chart_titles else ".")
+    )
+
+    snap_metrics: dict[str, Any] = {}
+    if payload.linked_backtest_id:
+        run = await session.get(BacktestRun, payload.linked_backtest_id)
+        if run is not None and (run.user_id is None or run.user_id == str(user_id)):
+            raw_m = dict(run.metrics_json or {})
+            snap_metrics = {k: raw_m[k] for k in ALLOWED_SNAPSHOT_KEYS if k in raw_m}
+
+    post = ResearchPost(
+        id=str(uuid.uuid4()),
+        author_id=str(user_id),
+        author_name=await _author_display_name(session, str(user_id)),
+        title=title,
+        summary=summary,
+        body=body,
+        tags_json=_clean_tags(payload.tags),
+        linked_backtest_id=payload.linked_backtest_id,
+        linked_notebook_id=nb.id,
+        snapshot_metrics_json=snap_metrics,
+        upvotes=0,
+    )
+    session.add(post)
+    session.add(
+        ActivityEvent(
+            id=str(uuid.uuid4()),
+            user_id=str(user_id),
+            org_id=None,
+            action="RESEARCH_PUBLISHED",
+            target_type="research_post",
+            target_id=post.id,
+            metadata_json={"title": post.title, "notebook_id": nb.id},
+            created_at=datetime.now(UTC),
+        )
+    )
+    await session.commit()
+    await session.refresh(post)
+    return {
+        "id": post.id,
+        "author_id": post.author_id,
+        "author_name": post.author_name,
+        "title": post.title,
+        "summary": post.summary,
+        "body": post.body,
+        "tags": post.tags_json or [],
+        "linked_backtest_id": post.linked_backtest_id,
+        "linked_notebook_id": post.linked_notebook_id,
+        "snapshot_metrics": post.snapshot_metrics_json or {},
+        "charts_included": chart_titles,
+        "upvotes": post.upvotes,
+        "created_at": post.created_at.isoformat(),
+    }

@@ -835,8 +835,74 @@ export function fetchBacktestHistory(params?: {
   return requestJson<BacktestRunSummary[]>(`/api/backtests${suffix}`)
 }
 
-export function fetchBacktestRun(runId: string): Promise<BacktestRunDetail> {
-  return requestJson<BacktestRunDetail>(`/api/backtests/${encodeURIComponent(runId)}`)
+export function fetchProjectBacktests(projectId: string, limit = 100): Promise<BacktestRunSummary[]> {
+  return requestJson<BacktestRunSummary[]>(
+    `/api/projects/${encodeURIComponent(projectId)}/backtests?limit=${limit}`,
+  )
+}
+
+export function fetchBacktestRun(runId: string, benchmark?: string): Promise<BacktestRunDetail> {
+  const qs = benchmark ? `?benchmark=${encodeURIComponent(benchmark)}` : ''
+  return requestJson<BacktestRunDetail>(`/api/backtests/${encodeURIComponent(runId)}${qs}`)
+}
+
+export function updateBacktestRun(
+  runId: string,
+  payload: { name?: string; notes?: string; benchmark_symbol?: string },
+): Promise<BacktestRunDetail> {
+  return requestJson<BacktestRunDetail>(`/api/backtests/${encodeURIComponent(runId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteBacktestRun(runId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/backtests/${encodeURIComponent(runId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function shareBacktestRun(
+  runId: string,
+  enabled?: boolean,
+): Promise<{ id: string; is_shared: boolean; share_token: string | null }> {
+  return requestJson(`/api/backtests/${encodeURIComponent(runId)}/share`, {
+    method: 'POST',
+    body: JSON.stringify(enabled === undefined ? {} : { enabled }),
+  })
+}
+
+export function fetchSharedBacktest(shareToken: string): Promise<BacktestRunDetail> {
+  return requestJson<BacktestRunDetail>(`/api/share/backtest/${encodeURIComponent(shareToken)}`)
+}
+
+export async function downloadBacktestTradesCsv(
+  runId: string,
+  filters?: { symbol?: string; side?: 'ALL' | 'LONG' | 'SHORT'; outcome?: 'all' | 'win' | 'loss' },
+): Promise<void> {
+  const sessionToken = getStoredSessionToken()
+  const headers = new Headers()
+  if (sessionToken) {
+    headers.set('Authorization', `Bearer ${sessionToken}`)
+  }
+  const qs = new URLSearchParams({ format: 'csv' })
+  if (filters?.symbol?.trim()) qs.set('symbol', filters.symbol.trim())
+  if (filters?.side) qs.set('side', filters.side)
+  if (filters?.outcome) qs.set('outcome', filters.outcome)
+  const url = `${resolveApiBaseUrl()}/api/backtests/${encodeURIComponent(runId)}/trades/export?${qs.toString()}`
+  const response = await fetch(url, { headers, cache: 'no-store', credentials: 'include' })
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, `Trades CSV export failed (${response.status}).`)
+  }
+  const csvText = await response.text()
+  const blobUrl = URL.createObjectURL(new Blob([csvText], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = `quantloom-trades-${runId.slice(0, 8)}.csv`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000)
 }
 
 export function compareBacktestRuns(runIds: string[]): Promise<BacktestCompareResponse> {
@@ -898,6 +964,11 @@ export function createOptimizationJob(payload: {
   objective: OptimizationObjective
   param_space: ParamRangeSpec[]
   max_trials: number
+  population_size?: number
+  generations?: number
+  crossover_rate?: number
+  mutation_rate?: number
+  elitism?: number
   max_concurrency?: number
   seed?: number
   initial_capital: number
@@ -1001,6 +1072,24 @@ export function importNotebookIpynb(
 export function exportNotebookIpynb(notebookId: string): Promise<Record<string, unknown>> {
   return requestJson<Record<string, unknown>>(
     `/api/notebooks/${encodeURIComponent(notebookId)}/export-ipynb`,
+  )
+}
+
+export function publishNotebookAsResearchPost(
+  notebookId: string,
+  payload: {
+    title?: string
+    summary?: string
+    tags?: string[]
+    linked_backtest_id?: string | null
+  },
+): Promise<ResearchPostItem> {
+  return requestJson<ResearchPostItem>(
+    `/api/notebooks/${encodeURIComponent(notebookId)}/publish`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
   )
 }
 

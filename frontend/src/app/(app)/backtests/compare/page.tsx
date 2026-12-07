@@ -50,6 +50,7 @@ function CompareViewInner() {
   const [history, setHistory] = useState<BacktestRunSummary[]>([])
   const [selectedIds, setSelectedIds] = useState<string[]>(initialIds)
   const [comparison, setComparison] = useState<BacktestCompareResponse | null>(null)
+  const [overlayMode, setOverlayMode] = useState<'equity' | 'drawdown'>('equity')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const chartHostRef = useRef<HTMLDivElement | null>(null)
@@ -115,7 +116,12 @@ function CompareViewInner() {
       rightPriceScale: { borderColor },
     })
 
-    comparison.series.forEach((item, idx) => {
+    const activeSeries =
+      overlayMode === 'drawdown' && comparison.drawdowns?.length
+        ? comparison.drawdowns
+        : comparison.series
+
+    activeSeries.forEach((item, idx) => {
       const tokenVar = SERIES_TOKEN_VARS[idx % SERIES_TOKEN_VARS.length]
       const color = readCssColor(tokenVar, '#3B82F6')
       const lineSeries = chart.addSeries(LineSeries, {
@@ -141,7 +147,7 @@ function CompareViewInner() {
       resizeObserver.disconnect()
       chart.remove()
     }
-  }, [comparison, theme])
+  }, [comparison, overlayMode, theme])
 
   function toggleId(runId: string) {
     setSelectedIds((prev) => {
@@ -213,7 +219,35 @@ function CompareViewInner() {
           <>
             <section className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Overlaid Base-100 Equity Curves</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold">
+                    {overlayMode === 'drawdown'
+                      ? 'Overlaid Underwater Drawdown (%)'
+                      : 'Overlaid Base-100 Equity Curves'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setOverlayMode('equity')}
+                    className={`rounded px-2 py-0.5 text-xs ${
+                      overlayMode === 'equity'
+                        ? 'bg-[var(--accent-blue)] text-white'
+                        : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    Equity
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverlayMode('drawdown')}
+                    className={`rounded px-2 py-0.5 text-xs ${
+                      overlayMode === 'drawdown'
+                        ? 'bg-[var(--accent-amber)] text-slate-950 font-semibold'
+                        : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    Drawdown Overlay
+                  </button>
+                </div>
                 {comparison && (
                   <div className="flex flex-wrap gap-3 text-xs">
                     {comparison.series.map((s, idx) => (

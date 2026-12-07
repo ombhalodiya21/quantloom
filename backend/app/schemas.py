@@ -137,6 +137,8 @@ class BacktestRunRequest(BaseModel):
     )
     limit: int = Field(default=250, ge=20, le=500)
     trials: int = Field(default=1, ge=1, le=100_000)
+    name: str | None = Field(default=None, max_length=160)
+    benchmark_symbol: str | None = Field(default=None, max_length=32)
     code: str = Field(..., min_length=10, max_length=50_000)
 
 
@@ -146,6 +148,7 @@ class BacktestRunResponse(BacktestResult):
     fallback: bool = False
     bars: list[OHLCVBar]
     dsr: dict[str, Any] | None = None
+    analytics: dict[str, Any] | None = None
 
 
 class PaperBrokerStatusItem(BaseModel):

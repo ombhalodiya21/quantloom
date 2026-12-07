@@ -26,6 +26,7 @@ QuantLoom is clean-room open-source software built on top of open-source librari
 | **aiosqlite** (`aiosqlite`) | MIT License | Amethyst Reese — async SQLite driver. |
 | **NumPy** (`numpy`) | BSD-3-Clause | NumPy Developers — numerical analytics. |
 | **SciPy** (`scipy`) | BSD-3-Clause | SciPy Developers — exact statistical distributions & optimization for Deflated Sharpe Ratio and Black-Scholes Greeks / IV. |
+| **DEAP** (`deap`) | LGPL-3.0 | François-Michel De Rainville et al. — Distributed Evolutionary Algorithms in Python for genetic strategy optimization. |
 | **Pandas** (`pandas`) | BSD-3-Clause | PyData Development Team — time-series tear-sheet analytics. |
 | **Authlib** (`authlib`) | BSD-3-Clause | Hsiaoming Yang / Authlib — Starlette/FastAPI OAuth2 & OpenID Connect client. |
 | **ItsDangerous** (`itsdangerous`) | BSD-3-Clause | Pallets Projects — cryptographically signed Starlette session cookies. |

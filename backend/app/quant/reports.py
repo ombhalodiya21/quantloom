@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
-from collections import defaultdict
-from datetime import UTC, datetime
+import secrets
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import asc, desc, select
+from sqlalchemy import asc, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..accounts.router import db_session
-from ..projects.models import BacktestRun, OrgMember, Project
+from ..projects.models import BacktestRun, OrgMember, Project, ResearchIdea
 from ..projects.router import require_project_role
 from ..security import require_api_auth
+from .analytics import (
+    build_run_analytics,
+    compute_monthly_heatmap_matrix,
+)
+from .analytics import (
+    compute_monthly_returns as compute_monthly_returns,
+)
 from .india_charges import calculate_india_charges
 
 router = APIRouter(tags=["backtest-reports"])
@@ -143,35 +151,6 @@ def compute_statutory_tax_breakdown(
     }
 
 
-def compute_monthly_returns(equity_curve: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate UTC monthly returns strictly in Decimal for heatmap rendering."""
-    if not equity_curve:
-        return []
-    ordered = sorted(equity_curve, key=lambda pt: int(pt.get("timestamp", 0)))
-    buckets: dict[tuple[int, int], list[Decimal]] = defaultdict(list)
-    for pt in ordered:
-        ts = int(pt.get("timestamp", 0))
-        dt = datetime.fromtimestamp(ts, tz=UTC)
-        buckets[(dt.year, dt.month)].append(_dec(pt.get("value")))
-
-    rows: list[dict[str, Any]] = []
-    prev_end: Decimal | None = None
-    for year, month in sorted(buckets):
-        vals = buckets[(year, month)]
-        start_val = prev_end if prev_end is not None and prev_end > _ZERO else vals[0]
-        end_val = vals[-1]
-        pct = ((end_val - start_val) / start_val * _HUNDRED) if start_val > _ZERO else _ZERO
-        prev_end = end_val
-        rows.append(
-            {
-                "year": year,
-                "month": month,
-                "return_pct": _json_num(pct, places=_Q2),
-            }
-        )
-    return rows
-
-
 def _svg_polyline(
     *,
     points: list[tuple[int, Decimal]],
@@ -227,23 +206,101 @@ def _svg_polyline(
     )
 
 
+def _svg_dual_polyline(
+    *,
+    primary: list[tuple[int, Decimal]],
+    secondary: list[tuple[int, Decimal]],
+    primary_label: str,
+    secondary_label: str,
+    primary_stroke: str,
+    secondary_stroke: str,
+    width: int = 760,
+    height: int = 210,
+) -> str:
+    if len(primary) < 2:
+        return (
+            f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}">'
+            '<text x="20" y="95" fill="currentColor" font-size="12">Insufficient data</text></svg>'
+        )
+    pad_l, pad_r, pad_t, pad_b = 54, 14, 24, 24
+    inner_w = Decimal(str(width - pad_l - pad_r))
+    inner_h = Decimal(str(height - pad_t - pad_b))
+    all_vals = [p[1] for p in primary] + [p[1] for p in secondary]
+    min_v = min(all_vals)
+    max_v = max(all_vals)
+    span = max(max_v - min_v, Decimal("0.0001"))
+
+    def _pts(series: list[tuple[int, Decimal]]) -> str:
+        n_minus_1 = Decimal(str(max(len(series) - 1, 1)))
+        coords: list[str] = []
+        for idx, (_ts, val) in enumerate(series):
+            x = Decimal(str(pad_l)) + (Decimal(str(idx)) / n_minus_1) * inner_w
+            y = Decimal(str(pad_t)) + ((max_v - val) / span) * inner_h
+            coords.append(f"{x.quantize(_Q2)},{y.quantize(_Q2)}")
+        return " ".join(coords)
+
+    last_x = (Decimal(str(pad_l)) + inner_w).quantize(_Q2)
+    base_y = (Decimal(str(pad_t)) + inner_h).quantize(_Q2)
+    min_lbl = html.escape(str(min_v.quantize(_Q2, rounding=ROUND_HALF_UP)))
+    max_lbl = html.escape(str(max_v.quantize(_Q2, rounding=ROUND_HALF_UP)))
+    return (
+        f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" '
+        'xmlns="http://www.w3.org/2000/svg" role="img">'
+        f'<line x1="{pad_l}" y1="{pad_t}" x2="{pad_l}" y2="{base_y}" '
+        'stroke="var(--border)" stroke-width="1" />'
+        f'<line x1="{pad_l}" y1="{base_y}" x2="{last_x}" y2="{base_y}" '
+        'stroke="var(--border)" stroke-width="1" />'
+        f'<text x="4" y="{pad_t + 10}" font-size="10" fill="var(--muted)">{max_lbl}</text>'
+        f'<text x="4" y="{base_y}" font-size="10" fill="var(--muted)">{min_lbl}</text>'
+        f'<text x="{pad_l + 6}" y="14" font-size="10" fill="{primary_stroke}">'
+        f'&mdash; {html.escape(primary_label)}</text>'
+        f'<text x="{pad_l + 150}" y="14" font-size="10" fill="{secondary_stroke}">'
+        f'&mdash; {html.escape(secondary_label)}</text>'
+        f'<polyline points="{_pts(secondary)}" fill="none" stroke="{secondary_stroke}" '
+        'stroke-width="1.6" stroke-dasharray="4 3" />'
+        f'<polyline points="{_pts(primary)}" fill="none" stroke="{primary_stroke}" '
+        'stroke-width="2.2" />'
+        "</svg>"
+    )
+
+
 def render_backtest_html_report(
     run: BacktestRun,
     *,
     theme: Literal["light", "dark", "print"] = "light",
     auto_print: bool = False,
+    benchmark_override: str | None = None,
 ) -> str:
     """Render an offline, ARM64-safe self-contained HTML5 institutional tear-sheet report."""
     metrics = dict(run.metrics_json or {})
     eq_raw = list(run.equity_curve_json or [])
-    dd_raw = list(run.drawdown_series_json or [])
+    dd_raw = list(run.drawdown_json or run.drawdown_series_json or [])
     trades = list(run.trades_json or [])
     taxes = dict(run.tax_breakdown_json or {})
     params = dict(run.params_json or {})
-    monthly = compute_monthly_returns(eq_raw)
+    analytics = build_run_analytics(
+        equity_curve=eq_raw,
+        drawdown_series=dd_raw,
+        benchmark_symbol=benchmark_override or run.benchmark_symbol,
+        strategy_symbol=run.symbol,
+        timeframe=run.timeframe or "1h",
+        n_trials=int(metrics.get("n_trials") or 1),
+    )
+    monthly = analytics["monthly_returns"]
+    matrix = compute_monthly_heatmap_matrix(monthly)
+    bench_overlay = analytics["benchmark_overlay"]
+    rolling_sharpe = analytics["rolling_sharpe"]
+    overfit = analytics["overfit"]
 
-    eq_pts = [(int(p.get("timestamp", 0)), _dec(p.get("value"))) for p in eq_raw]
+    bench_series = list(bench_overlay.get("series") or [])
+    strat_b100 = [(int(p["timestamp"]), _dec(p["strategy"])) for p in bench_series]
+    bench_b100 = [(int(p["timestamp"]), _dec(p["benchmark"])) for p in bench_series]
     dd_pts = [(int(p.get("timestamp", 0)), -abs(_dec(p.get("value")))) for p in dd_raw]
+    rs_pts = [
+        (int(p["timestamp"]), _dec(p["sharpe_30d"]))
+        for p in rolling_sharpe
+        if p.get("sharpe_30d") is not None
+    ]
 
     if theme == "dark":
         palette = {
@@ -270,10 +327,13 @@ def render_backtest_html_report(
             "blue": "#2563EB",
         }
 
-    eq_svg = _svg_polyline(
-        points=eq_pts,
-        stroke=palette["emerald"],
-        fill=palette["emerald"],
+    eq_bench_svg = _svg_dual_polyline(
+        primary=strat_b100,
+        secondary=bench_b100,
+        primary_label=f"Strategy ({run.symbol or 'STRAT'})",
+        secondary_label=f"Benchmark ({bench_overlay['benchmark_symbol']})",
+        primary_stroke=palette["emerald"],
+        secondary_stroke=palette["blue"],
     )
     dd_svg = _svg_polyline(
         points=dd_pts,
@@ -281,16 +341,22 @@ def render_backtest_html_report(
         fill=palette["crimson"],
         zero_baseline=True,
     )
+    rs_svg = _svg_polyline(
+        points=rs_pts,
+        stroke=palette["blue"],
+        fill=palette["blue"],
+        zero_baseline=True,
+    )
 
     kpis = [
         ("Net Profit", f"{_dec(metrics.get('net_profit')).quantize(_Q2, rounding=ROUND_HALF_UP)}"),
         ("Total Return", f"{_dec(metrics.get('total_return_pct')).quantize(_Q2)}%"),
-        ("CAGR", f"{_dec(metrics.get('cagr_pct')).quantize(_Q2)}%"),
+        ("Alpha (Ann.)", f"{_dec(bench_overlay.get('alpha_pct')).quantize(_Q2)}%"),
+        ("Beta", f"{_dec(bench_overlay.get('beta')).quantize(_Q2)}"),
         ("Sharpe Ratio", f"{_dec(metrics.get('sharpe_ratio')).quantize(_Q2)}"),
-        ("Sortino Ratio", f"{_dec(metrics.get('sortino_ratio')).quantize(_Q2)}"),
+        ("Info Ratio", f"{_dec(bench_overlay.get('information_ratio')).quantize(_Q2)}"),
         ("Max Drawdown", f"-{abs(_dec(metrics.get('max_drawdown_pct'))).quantize(_Q2)}%"),
-        ("Win Rate", f"{_dec(metrics.get('win_rate_pct')).quantize(_Q2)}%"),
-        ("Profit Factor", f"{_dec(metrics.get('profit_factor')).quantize(_Q2)}"),
+        ("DSR Overfit Risk", str(overfit.get("risk_label", "MODERATE"))),
     ]
     kpi_html = "".join(
         f'<div class="kpi"><span class="lbl">{html.escape(k)}</span>'
@@ -298,21 +364,23 @@ def render_backtest_html_report(
         for k, v in kpis
     )
 
-    years = sorted({m["year"] for m in monthly})
-    month_lookup = {(m["year"], m["month"]): _dec(m["return_pct"]) for m in monthly}
-    month_headers = "".join(f"<th>M{m:02d}</th>" for m in range(1, 13))
+    month_headers = "".join(f"<th>M{m:02d}</th>" for m in range(1, 13)) + "<th>YTD</th>"
     month_rows = []
-    for yr in years:
+    for row in matrix.get("rows", []):
         cells = []
         for mo in range(1, 13):
-            val = month_lookup.get((yr, mo))
-            if val is None:
+            raw_val = row["months"].get(str(mo))
+            if raw_val is None:
                 cells.append('<td class="num muted">—</td>')
             else:
+                val = _dec(raw_val)
                 cls = "pos" if val >= _ZERO else "neg"
                 cells.append(f'<td class="num {cls}">{html.escape(str(val))}%</td>')
-        month_rows.append(f"<tr><th>{yr}</th>{''.join(cells)}</tr>")
-    heatmap_html = "".join(month_rows) or '<tr><td colspan="13">No monthly buckets yet.</td></tr>'
+        ytd_val = _dec(row.get("ytd_pct"))
+        ytd_cls = "pos" if ytd_val >= _ZERO else "neg"
+        cells.append(f'<td class="num {ytd_cls}">{html.escape(str(ytd_val))}%</td>')
+        month_rows.append(f"<tr><th>{row['year']}</th>{''.join(cells)}</tr>")
+    heatmap_html = "".join(month_rows) or '<tr><td colspan="14">No monthly buckets yet.</td></tr>'
 
     tax_rows = "".join(
         f"<tr><td>{html.escape(str(label))}</td>"
@@ -352,6 +420,11 @@ def render_backtest_html_report(
     param_badges = " ".join(
         f'<span class="badge">{html.escape(str(k))}: {html.escape(str(v))}</span>'
         for k, v in params.items()
+    )
+    notes_html = (
+        f'<section class="card"><h2>Strategy Notes</h2><p>{html.escape(run.notes)}</p></section>'
+        if run.notes
+        else ""
     )
     print_hook = (
         "<script>window.addEventListener('load',()=>{setTimeout(()=>window.print(),150);});</script>"
@@ -418,10 +491,24 @@ background:var(--blue);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
   </header>
   <div>{param_badges}</div>
   <section class="kpis">{kpi_html}</section>
+  <section class="card">
+    <h2>Base-100 Equity vs Benchmark ({html.escape(str(bench_overlay['benchmark_symbol']))})</h2>
+    {eq_bench_svg}
+  </section>
   <section class="grid2">
-    <div class="card"><h2>Equity Curve</h2>{eq_svg}</div>
+    <div class="card"><h2>Rolling 30-Bar Sharpe</h2>{rs_svg}</div>
     <div class="card"><h2>Underwater Drawdown (%)</h2>{dd_svg}</div>
   </section>
+  <section class="card">
+    <h2>Overfitting Diagnostics (DSR &amp; PBO)</h2>
+    <p class="sub">
+      DSR Probability: <strong class="num">{html.escape(str(overfit['dsr_score']))}</strong> &bull;
+      PBO Estimate: <strong class="num">{html.escape(str(overfit['pbo_score']))}</strong> &bull;
+      Risk Assessment: <strong>{html.escape(str(overfit['risk_label']))}</strong> &bull;
+      Trials Tested: <strong class="num">{html.escape(str(overfit['n_trials']))}</strong>
+    </p>
+  </section>
+  {notes_html}
   <section class="card">
     <h2>Monthly Returns Heatmap (%)</h2>
     <table><thead><tr><th>Year</th>{month_headers}</tr></thead>
@@ -456,6 +543,7 @@ def align_and_compare_runs(runs: list[BacktestRun]) -> dict[str, Any]:
     )
 
     aligned_series: list[dict[str, Any]] = []
+    aligned_drawdowns: list[dict[str, Any]] = []
     summaries: list[dict[str, Any]] = []
     metric_specs = [
         ("total_return_pct", True),
@@ -480,12 +568,22 @@ def align_and_compare_runs(runs: list[BacktestRun]) -> dict[str, Any]:
             by_ts[int(pt.get("timestamp", 0))] = _dec(pt.get("value"), default=init_cap)
 
         last_val = init_cap
+        peak_norm = _HUNDRED
         norm_points: list[dict[str, Any]] = []
+        dd_points: list[dict[str, Any]] = []
         for ts in timeline:
             if ts in by_ts:
                 last_val = by_ts[ts]
             norm_val = (last_val / init_cap) * _HUNDRED if init_cap > _ZERO else _HUNDRED
+            if norm_val > peak_norm:
+                peak_norm = norm_val
+            dd_val = (
+                ((norm_val - peak_norm) / peak_norm) * _HUNDRED
+                if peak_norm > _ZERO
+                else _ZERO
+            )
             norm_points.append({"timestamp": ts, "value": _json_num(norm_val, places=_Q4)})
+            dd_points.append({"timestamp": ts, "value": _json_num(dd_val, places=_Q2)})
 
         cagr = _dec(metrics.get("cagr_pct"))
         max_dd = abs(_dec(metrics.get("max_drawdown_pct")))
@@ -513,6 +611,13 @@ def align_and_compare_runs(runs: list[BacktestRun]) -> dict[str, Any]:
                 "run_id": run.id,
                 "label": f"{run.symbol or 'RUN'} ({run.id[:8]})",
                 "points": norm_points,
+            }
+        )
+        aligned_drawdowns.append(
+            {
+                "run_id": run.id,
+                "label": f"{run.symbol or 'RUN'} ({run.id[:8]})",
+                "points": dd_points,
             }
         )
 
@@ -544,6 +649,7 @@ def align_and_compare_runs(runs: list[BacktestRun]) -> dict[str, Any]:
         "timestamps": timeline,
         "runs": summaries,
         "series": aligned_series,
+        "drawdowns": aligned_drawdowns,
         "winners": winners,
         "deltas": deltas,
     }
@@ -553,16 +659,27 @@ class CompareBacktestsRequest(BaseModel):
     run_ids: list[str] = Field(min_length=2, max_length=5)
 
 
+class BacktestPatchRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    notes: str | None = Field(default=None, max_length=20_000)
+    benchmark_symbol: str | None = Field(default=None, max_length=32)
+
+
+class BacktestShareRequest(BaseModel):
+    enabled: bool = True
+
+
 async def _authorize_backtest_access(
     *,
     session: AsyncSession,
     run: BacktestRun,
     user_id: str | None,
+    write: bool = False,
 ) -> None:
     if run.project_id:
         if not user_id:
             raise HTTPException(status_code=401, detail="Sign in to access project backtests.")
-        await require_project_role(session, run.project_id, user_id, write=False)
+        await require_project_role(session, run.project_id, user_id, write=write)
         return
     if run.user_id and run.user_id != user_id:
         raise HTTPException(status_code=404, detail="Backtest run not found.")
@@ -574,6 +691,9 @@ def _run_summary_dict(run: BacktestRun) -> dict[str, Any]:
         "id": run.id,
         "project_id": run.project_id,
         "user_id": run.user_id,
+        "name": getattr(run, "name", None) or f"{run.symbol or 'STRAT'} ({run.timeframe or '1h'})",
+        "notes": getattr(run, "notes", "") or "",
+        "benchmark_symbol": getattr(run, "benchmark_symbol", None) or "BTCUSDT",
         "symbol": run.symbol or "UNKNOWN",
         "timeframe": run.timeframe or "1h",
         "commission_model": run.commission_model or "binance_spot",
@@ -583,12 +703,78 @@ def _run_summary_dict(run: BacktestRun) -> dict[str, Any]:
         "max_drawdown": (
             run.max_drawdown if run.max_drawdown is not None else metrics.get("max_drawdown_pct")
         ),
+        "dsr_score": getattr(run, "dsr_score", None) or metrics.get("deflated_sharpe_ratio"),
+        "pbo_score": getattr(run, "pbo_score", None),
+        "is_shared": bool(getattr(run, "is_shared", False)),
+        "share_token": getattr(run, "share_token", None),
         "total_return_pct": metrics.get("total_return_pct"),
         "profit_factor": metrics.get("profit_factor"),
         "win_rate_pct": metrics.get("win_rate_pct"),
         "total_trades": metrics.get("total_trades", 0),
         "created_at": run.created_at.isoformat(),
     }
+
+
+def _build_run_detail_dict(
+    run: BacktestRun,
+    *,
+    include_private: bool = True,
+    benchmark_override: str | None = None,
+) -> dict[str, Any]:
+    metrics = dict(run.metrics_json or {})
+    eq_raw = list(run.equity_curve_json or [])
+    dd_raw = list(run.drawdown_json or run.drawdown_series_json or [])
+    analytics = build_run_analytics(
+        equity_curve=eq_raw,
+        drawdown_series=dd_raw,
+        benchmark_symbol=benchmark_override or getattr(run, "benchmark_symbol", None),
+        strategy_symbol=run.symbol,
+        timeframe=run.timeframe or "1h",
+        n_trials=int(metrics.get("n_trials") or 1),
+    )
+    summary = _run_summary_dict(run)
+    if not include_private:
+        summary.pop("user_id", None)
+        summary.pop("project_id", None)
+    return {
+        **summary,
+        "params": run.params_json or {},
+        "metrics": metrics,
+        "equity_curve": eq_raw,
+        "drawdown_series": dd_raw,
+        "rolling_sharpe": list(run.rolling_sharpe_json or analytics["rolling_sharpe"]),
+        "monthly_returns": list(run.monthly_returns_json or analytics["monthly_returns"]),
+        "monthly_matrix": analytics["monthly_matrix"],
+        "benchmark_overlay": analytics["benchmark_overlay"],
+        "overfit": analytics["overfit"],
+        "orders": list(run.orders_json or []),
+        "trades": run.trades_json or [],
+        "tax_breakdown": run.tax_breakdown_json or {},
+        "logs": run.logs_json or [],
+        "logs_text": getattr(run, "logs_text", "") or "\n".join(run.logs_json or []),
+    }
+
+
+@router.get("/api/projects/{project_id}/backtests", dependencies=[Depends(require_api_auth)])
+async def list_project_backtests(
+    project_id: str,
+    request: Request,
+    session: DbSession,
+    limit: int = Query(default=100, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    user_id = getattr(request.state, "user_id", None)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Sign in to view project backtests.")
+    await require_project_role(session, project_id, str(user_id), write=False)
+    rows = (
+        await session.scalars(
+            select(BacktestRun)
+            .where(BacktestRun.project_id == project_id)
+            .order_by(desc(BacktestRun.created_at))
+            .limit(limit)
+        )
+    ).all()
+    return [_run_summary_dict(r) for r in rows]
 
 
 @router.get("/api/backtests", dependencies=[Depends(require_api_auth)])
@@ -640,6 +826,7 @@ async def list_backtest_runs(
             r
             for r in rows
             if needle in (r.symbol or "").lower()
+            or needle in (r.name or "").lower()
             or needle in (r.commission_model or "").lower()
             or needle in r.id.lower()
         ]
@@ -651,22 +838,175 @@ async def get_backtest_run(
     run_id: str,
     request: Request,
     session: DbSession,
+    benchmark: str | None = Query(default=None, max_length=32),
 ) -> dict[str, Any]:
     run = await session.get(BacktestRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Backtest run not found.")
     user_id = getattr(request.state, "user_id", None)
     await _authorize_backtest_access(session=session, run=run, user_id=user_id)
+    return _build_run_detail_dict(run, include_private=True, benchmark_override=benchmark)
+
+
+@router.patch("/api/backtests/{run_id}", dependencies=[Depends(require_api_auth)])
+async def update_backtest_run(
+    run_id: str,
+    payload: BacktestPatchRequest,
+    request: Request,
+    session: DbSession,
+) -> dict[str, Any]:
+    run = await session.get(BacktestRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Backtest run not found.")
+    user_id = getattr(request.state, "user_id", None)
+    await _authorize_backtest_access(session=session, run=run, user_id=user_id, write=True)
+
+    if payload.name is not None:
+        clean = payload.name.strip()
+        if not clean:
+            raise HTTPException(status_code=422, detail="Backtest name cannot be blank.")
+        run.name = clean
+    if payload.notes is not None:
+        run.notes = payload.notes
+    if payload.benchmark_symbol is not None and payload.benchmark_symbol.strip():
+        run.benchmark_symbol = payload.benchmark_symbol.strip().upper()
+    await session.commit()
+    await session.refresh(run)
+    return _build_run_detail_dict(run, include_private=True)
+
+
+@router.delete("/api/backtests/{run_id}", dependencies=[Depends(require_api_auth)])
+async def delete_backtest_run(
+    run_id: str,
+    request: Request,
+    session: DbSession,
+) -> dict[str, Any]:
+    run = await session.get(BacktestRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Backtest run not found.")
+    user_id = getattr(request.state, "user_id", None)
+    await _authorize_backtest_access(session=session, run=run, user_id=user_id, write=True)
+    await session.execute(
+        update(ResearchIdea)
+        .where(ResearchIdea.latest_backtest_id == run_id)
+        .values(latest_backtest_id=None)
+    )
+    await session.delete(run)
+    await session.commit()
+    return {"deleted": True}
+
+
+@router.post("/api/backtests/{run_id}/share", dependencies=[Depends(require_api_auth)])
+async def share_backtest_run(
+    run_id: str,
+    request: Request,
+    session: DbSession,
+    payload: BacktestShareRequest | None = None,
+) -> dict[str, Any]:
+    run = await session.get(BacktestRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Backtest run not found.")
+    user_id = getattr(request.state, "user_id", None)
+    await _authorize_backtest_access(session=session, run=run, user_id=user_id, write=True)
+
+    enabled = payload.enabled if payload is not None else not bool(run.is_shared)
+    run.is_shared = enabled
+    if enabled and not run.share_token:
+        run.share_token = secrets.token_urlsafe(18)
+    elif not enabled:
+        run.share_token = None
+    await session.commit()
+    await session.refresh(run)
     return {
-        **_run_summary_dict(run),
-        "params": run.params_json or {},
-        "metrics": run.metrics_json or {},
-        "equity_curve": run.equity_curve_json or [],
-        "drawdown_series": run.drawdown_series_json or [],
-        "trades": run.trades_json or [],
-        "tax_breakdown": run.tax_breakdown_json or {},
-        "logs": run.logs_json or [],
+        "id": run.id,
+        "is_shared": bool(run.is_shared),
+        "share_token": run.share_token,
     }
+
+
+@router.get("/api/share/backtest/{share_token}")
+async def get_shared_backtest(
+    share_token: str,
+    session: DbSession,
+) -> dict[str, Any]:
+    run = await session.scalar(
+        select(BacktestRun).where(
+            BacktestRun.share_token == share_token.strip(),
+            BacktestRun.is_shared.is_(True),
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="Shared backtest not found or link revoked.")
+    return _build_run_detail_dict(run, include_private=False)
+
+
+@router.get("/api/backtests/{run_id}/trades/export", dependencies=[Depends(require_api_auth)])
+async def export_backtest_trades_csv(
+    run_id: str,
+    request: Request,
+    session: DbSession,
+    format: Literal["csv"] = Query(default="csv"),
+    symbol: str | None = Query(default=None),
+    side: Literal["ALL", "LONG", "SHORT"] = Query(default="ALL"),
+    outcome: Literal["all", "win", "loss"] = Query(default="all"),
+) -> Response:
+    _ = format
+    run = await session.get(BacktestRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Backtest run not found.")
+    user_id = getattr(request.state, "user_id", None)
+    await _authorize_backtest_access(session=session, run=run, user_id=user_id)
+
+    trades = list(run.trades_json or [])
+    if symbol and symbol.strip():
+        sym_up = symbol.strip().upper()
+        trades = [t for t in trades if str(t.get("symbol", "")).upper() == sym_up]
+    if side != "ALL":
+        trades = [t for t in trades if str(t.get("side", "")).upper() == side]
+    if outcome == "win":
+        trades = [t for t in trades if _dec(t.get("net_pnl")) > _ZERO]
+    elif outcome == "loss":
+        trades = [t for t in trades if _dec(t.get("net_pnl")) < _ZERO]
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(
+        [
+            "trade_id",
+            "symbol",
+            "side",
+            "qty",
+            "entry_price",
+            "exit_price",
+            "entry_time",
+            "exit_time",
+            "commission",
+            "net_pnl",
+        ]
+    )
+    for t in trades:
+        writer.writerow(
+            [
+                t.get("trade_id", ""),
+                t.get("symbol", ""),
+                t.get("side", ""),
+                str(_dec(t.get("qty")).quantize(_Q4)),
+                str(_dec(t.get("entry_price")).quantize(_Q2)),
+                str(_dec(t.get("exit_price")).quantize(_Q2)),
+                t.get("entry_time", ""),
+                t.get("exit_time", ""),
+                str(_dec(t.get("commission")).quantize(_Q2)),
+                str(_dec(t.get("net_pnl")).quantize(_Q2)),
+            ]
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="quantloom-trades-{run.id[:8]}.csv"'
+        },
+    )
 
 
 @router.post("/api/backtests/compare", dependencies=[Depends(require_api_auth)])
@@ -697,6 +1037,7 @@ async def export_backtest_report(
     session: DbSession,
     format: Literal["html", "pdf"] = Query(default="html"),
     theme: Literal["light", "dark", "print"] = Query(default="light"),
+    benchmark: str | None = Query(default=None, max_length=32),
 ) -> HTMLResponse:
     run = await session.get(BacktestRun, run_id)
     if run is None:
@@ -709,6 +1050,7 @@ async def export_backtest_report(
         run,
         theme=effective_theme,
         auto_print=(format == "pdf"),
+        benchmark_override=benchmark,
     )
     headers = (
         {"Content-Disposition": f'attachment; filename="quantloom-report-{run.id[:8]}.html"'}

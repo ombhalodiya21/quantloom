@@ -15,8 +15,10 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Send,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { TopNav } from '@/components/TopNav'
 import { useTheme } from '@/components/ThemeProvider'
@@ -25,12 +27,15 @@ import {
   createNotebook,
   executeNotebookCell,
   exportNotebookIpynb,
+  fetchProjectBacktests,
   fetchProjectNotebooks,
   importNotebookIpynb,
+  publishNotebookAsResearchPost,
   restartNotebookKernel,
   updateNotebook,
 } from '@/lib/api'
 import type {
+  BacktestRunSummary,
   MarketProviderName,
   MarketTimeframe,
   NotebookCell,
@@ -281,12 +286,14 @@ export default function ProjectNotebookPage() {
     }
   }
 
-  function addCell(kind: 'code' | 'markdown') {
+  function addCell(kind: 'code' | 'markdown', initialSource?: string) {
     const id = `cell-${Date.now().toString(36)}`
     const newCell: NotebookCell = {
       id,
       cell_type: kind,
-      source: kind === 'code' ? '# Write AST-sandboxed NumPy / Pandas analysis\n' : '## Notes\n',
+      source:
+        initialSource ??
+        (kind === 'code' ? '# Write AST-sandboxed NumPy / Pandas analysis\n' : '## Notes\n'),
       outputs: [],
       execution_count: null,
     }
@@ -294,6 +301,55 @@ export default function ProjectNotebookPage() {
       setEditingMarkdownIds((prev) => new Set(prev).add(id))
     }
     void persistCells([...cells, newCell])
+  }
+
+  const [publishOpen, setPublishOpen] = useState(false)
+  const [publishTitle, setPublishTitle] = useState('')
+  const [publishSummary, setPublishSummary] = useState('')
+  const [publishTags, setPublishTags] = useState('research, notebook')
+  const [publishBacktestId, setPublishBacktestId] = useState('')
+  const [projectBacktests, setProjectBacktests] = useState<BacktestRunSummary[]>([])
+  const [publishing, setPublishing] = useState(false)
+  const [publishedPostId, setPublishedPostId] = useState<string | null>(null)
+
+  async function openPublishModal() {
+    if (!activeNb) return
+    setPublishTitle(title || activeNb.title)
+    setPublishSummary('')
+    setPublishedPostId(null)
+    setPublishOpen(true)
+    try {
+      const runs = await fetchProjectBacktests(projectId, 20)
+      setProjectBacktests(runs)
+      if (runs[0] && !publishBacktestId) setPublishBacktestId(runs[0].id)
+    } catch {
+      // Optional backtest attachment
+    }
+  }
+
+  async function handlePublishSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!activeNb) return
+    setPublishing(true)
+    setError(null)
+    try {
+      const post = await publishNotebookAsResearchPost(activeNb.id, {
+        title: publishTitle.trim() || title,
+        summary: publishSummary.trim(),
+        tags: publishTags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        linked_backtest_id: publishBacktestId || null,
+      })
+      setPublishedPostId(post.id)
+      setStatusNotice(`Published research post "${post.title}" to /community/research.`)
+      setPublishOpen(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Publishing failed.')
+    } finally {
+      setPublishing(false)
+    }
   }
 
   function moveCell(index: number, delta: -1 | 1) {
@@ -428,6 +484,14 @@ export default function ProjectNotebookPage() {
               <Download className="h-3.5 w-3.5" />
               Export .ipynb
             </button>
+            <button
+              type="button"
+              onClick={() => void openPublishModal()}
+              className="inline-flex items-center gap-1 rounded bg-[var(--accent-emerald)] px-3 py-1.5 font-semibold text-white hover:opacity-90"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Publish Research Post
+            </button>
           </div>
         </header>
 
@@ -504,15 +568,55 @@ export default function ProjectNotebookPage() {
 
         {(error || statusNotice) && (
           <div
-            className={`rounded-lg border px-4 py-2 text-xs ${
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2 text-xs ${
               error
                 ? 'border-[var(--accent-crimson)] bg-[var(--bg-surface)] text-[var(--accent-crimson)]'
                 : 'border-[var(--accent-emerald)] bg-[var(--bg-surface)] text-[var(--accent-emerald)]'
             }`}
           >
-            {error || statusNotice}
+            <span>{error || statusNotice}</span>
+            {publishedPostId && (
+              <Link href="/community/research" className="font-semibold underline">
+                View in Research Feed →
+              </Link>
+            )}
           </div>
         )}
+
+        {/* ql_data Quick Snippet Bar */}
+        <section className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs">
+          <span className="font-mono text-[11px] font-semibold text-[var(--accent-cyan)]">
+            ql_data Snippets:
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              addCell(
+                'code',
+                `df = ql_data.history("${symbol}", timeframe="${timeframe}", bars=120)\ndf.tail(8)`,
+              )
+            }
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] hover:border-[var(--accent-cyan)]"
+          >
+            + ql_data.history(...)
+          </button>
+          <button
+            type="button"
+            onClick={() => addCell('code', 'syms = ql_data.symbols()\nprint("Universe:", syms)\nsyms')}
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] hover:border-[var(--accent-cyan)]"
+          >
+            + ql_data.symbols()
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              addCell('code', `meta = ql_data.fundamentals("${symbol}")\nprint(meta)\nmeta`)
+            }
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] hover:border-[var(--accent-cyan)]"
+          >
+            + ql_data.fundamentals(...)
+          </button>
+        </section>
 
         {loading ? (
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
@@ -641,6 +745,80 @@ export default function ProjectNotebookPage() {
               )
             })}
           </section>
+        )}
+
+        {publishOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <form
+              onSubmit={handlePublishSubmit}
+              className="w-full max-w-md space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="font-heading text-base font-semibold">Publish Research Post</h2>
+                <button type="button" onClick={() => setPublishOpen(false)}>
+                  <X className="h-4 w-4 text-[var(--text-muted)]" />
+                </button>
+              </div>
+              <label className="block text-xs">
+                <span className="text-[var(--text-muted)]">Post Title</span>
+                <input
+                  value={publishTitle}
+                  onChange={(e) => setPublishTitle(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="text-[var(--text-muted)]">Summary</span>
+                <textarea
+                  value={publishSummary}
+                  onChange={(e) => setPublishSummary(e.target.value)}
+                  rows={2}
+                  placeholder="Key finding or statistical conclusion..."
+                  className="mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-xs"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="text-[var(--text-muted)]">Tags (comma-separated)</span>
+                <input
+                  value={publishTags}
+                  onChange={(e) => setPublishTags(e.target.value)}
+                  className="mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="text-[var(--text-muted)]">Attach Backtest Snapshot (Optional)</span>
+                <select
+                  value={publishBacktestId}
+                  onChange={(e) => setPublishBacktestId(e.target.value)}
+                  className="mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-xs"
+                >
+                  <option value="">None</option>
+                  {projectBacktests.map((run) => (
+                    <option key={run.id} value={run.id}>
+                      {run.name || run.symbol} — Sharpe {typeof run.sharpe === 'number' ? run.sharpe.toFixed(2) : '—'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPublishOpen(false)}
+                  className="rounded border border-[var(--border-subtle)] px-3 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={publishing}
+                  className="rounded bg-[var(--accent-emerald)] px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {publishing ? 'Publishing…' : 'Publish to Research Feed'}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </main>
     </div>

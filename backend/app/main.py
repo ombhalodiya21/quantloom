@@ -90,6 +90,7 @@ from .projects.cli_router import router as cli_router
 from .projects.models import ActivityEvent, BacktestRun, Project
 from .projects.router import require_project_role
 from .projects.router import router as projects_router
+from .quant.analytics import build_run_analytics
 from .quant.optimizer import router as optimizer_router
 from .quant.reports import compute_statutory_tax_breakdown
 from .quant.reports import router as reports_router
@@ -1108,6 +1109,26 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
         taker_fee_bps=payload.taker_fee_bps,
         funding_rate_bps=payload.funding_rate_bps,
     )
+    from decimal import Decimal as _Dec
+
+    run_analytics = build_run_analytics(
+        equity_curve=list(result_dump.get("equity_curve") or []),
+        drawdown_series=list(result_dump.get("drawdown_series") or []),
+        benchmark_symbol=payload.benchmark_symbol,
+        strategy_symbol=clean_symbol,
+        timeframe=payload.timeframe,
+        n_trials=payload.trials,
+        periods_per_year=_Dec(str(_PERIODS_PER_YEAR.get(payload.timeframe, 252.0))),
+    )
+    overfit_info = dict(run_analytics.get("overfit") or {})
+    resolved_bench = str(run_analytics.get("benchmark_symbol") or "BTCUSDT")
+    run_name = (
+        payload.name.strip()
+        if payload.name and payload.name.strip()
+        else f"{clean_symbol} ({payload.timeframe})"
+    )
+    logs_lines = [str(line) for line in (result_dump.get("logs") or [])]
+
     await request.app.state.ensure_paper_ready()
     async with request.app.state.paper_session_factory() as session:
         session.add(
@@ -1117,11 +1138,16 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
                 project_id=payload.project_id,
                 symbol=clean_symbol,
                 timeframe=payload.timeframe,
+                name=run_name,
+                notes="",
+                benchmark_symbol=resolved_bench,
                 commission_model=payload.commission_model,
                 india_segment=payload.india_segment,
                 status="SUCCEEDED",
                 sharpe=float(result.metrics.sharpe_ratio),
                 max_drawdown=float(result.metrics.max_drawdown_pct),
+                dsr_score=overfit_info.get("dsr_score"),
+                pbo_score=overfit_info.get("pbo_score"),
                 params_json={
                     "symbol": clean_symbol,
                     "timeframe": payload.timeframe,
@@ -1135,9 +1161,14 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
                 metrics_json=result_dump.get("metrics"),
                 equity_curve_json=result_dump.get("equity_curve"),
                 drawdown_series_json=result_dump.get("drawdown_series"),
+                drawdown_json=run_analytics.get("drawdown"),
+                rolling_sharpe_json=run_analytics.get("rolling_sharpe"),
+                monthly_returns_json=run_analytics.get("monthly_returns"),
+                orders_json=result_dump.get("fills"),
                 trades_json=result_dump.get("trades"),
                 tax_breakdown_json=tax_breakdown,
-                logs_json=result_dump.get("logs"),
+                logs_json=logs_lines,
+                logs_text="\n".join(logs_lines),
             )
         )
         org_id_for_log: str | None = None
@@ -1178,6 +1209,7 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
         fallback=used_fallback,
         bars=filtered_bars,
         dsr=dsr_result.model_dump(),
+        analytics={**run_analytics, "name": run_name, "tax_breakdown": tax_breakdown},
     )
 
 

@@ -157,18 +157,34 @@ class BacktestRun(Base):
     )
     symbol: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     timeframe: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False, default="Backtest Run")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    benchmark_symbol: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, default="BTCUSDT"
+    )
     commission_model: Mapped[str | None] = mapped_column(String(32), nullable=True)
     india_segment: Mapped[str | None] = mapped_column(String(24), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="SUCCEEDED")
     sharpe: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_drawdown: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dsr_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pbo_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     params_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     equity_curve_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     drawdown_series_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    drawdown_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    rolling_sharpe_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    monthly_returns_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    orders_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     trades_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     tax_breakdown_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     logs_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    logs_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    share_token: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
+    is_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, index=True
     )

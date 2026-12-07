@@ -264,6 +264,67 @@ class _NotebookDataHelper:
             df = df[ordered]
         return df
 
+    def history(
+        self,
+        symbol: str = "BTCUSDT",
+        timeframe: str = "1h",
+        bars: int = 120,
+        source: str = "auto",
+    ) -> pd.DataFrame:
+        """Fetch normalized historical OHLCV DataFrame for research exploration."""
+        return self.ohlcv(symbol=symbol, timeframe=timeframe, source=source, limit=bars)
+
+    def symbols(self) -> list[str]:
+        """List supported QuantLoom multi-market symbols across Crypto, NSE, and US Equities."""
+        return [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "RELIANCE.NS",
+            "TCS.NS",
+            "^NSEI",
+            "^NSEBANK",
+            "SPY",
+            "AAPL",
+            "NVDA",
+        ]
+
+    def fundamentals(self, symbol: str = "BTCUSDT") -> dict[str, Any]:
+        """Return deterministic asset specifications & market microstructure metadata."""
+        sym = str(symbol).strip().upper() or "BTCUSDT"
+        if sym.endswith(".NS") or sym.startswith("^NSE"):
+            return {
+                "symbol": sym,
+                "asset_class": "INDEX" if sym.startswith("^") else "INDIA_EQUITY",
+                "exchange": "NSE",
+                "currency": "INR",
+                "lot_size": 25 if "NSEI" in sym else 1,
+                "tick_size": 0.05,
+                "sector": "Index Derivative" if sym.startswith("^") else "NIFTY 50 Equity",
+                "session": "09:15-15:30 IST",
+            }
+        if any(tok in sym for tok in ("USDT", "USDC", "BTC", "ETH", "SOL")):
+            return {
+                "symbol": sym,
+                "asset_class": "CRYPTO_SPOT_PERP",
+                "exchange": "BINANCE",
+                "currency": "USDT",
+                "lot_size": 0.001,
+                "tick_size": 0.01,
+                "sector": "Digital Assets",
+                "session": "24x7 UTC",
+            }
+        return {
+            "symbol": sym,
+            "asset_class": "US_EQUITY_ETF",
+            "exchange": "NASDAQ/NYSE",
+            "currency": "USD",
+            "lot_size": 1,
+            "tick_size": 0.01,
+            "sector": "US Equities / ETF",
+            "session": "09:30-16:00 EST",
+        }
+
 
 class _NotebookChartHelper:
     """Pre-injected `ql_chart` emitter producing Lightweight Charts JSON specs."""

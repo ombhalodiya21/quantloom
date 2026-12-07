@@ -236,6 +236,9 @@ export interface BacktestRunRequest {
   commission_model: CommissionModel
   commission_pct: number
   limit?: number
+  trials?: number
+  name?: string
+  benchmark_symbol?: string
   code: string
 }
 
@@ -314,6 +317,64 @@ export interface OrganizationSummary {
   role: 'OWNER' | 'ADMIN' | 'QUANT' | 'VIEWER'
 }
 
+export interface BenchmarkOverlayPoint {
+  timestamp: number
+  strategy: number
+  benchmark: number
+}
+
+export interface BenchmarkOverlayResult {
+  benchmark_symbol: string
+  strategy_return_pct: number
+  benchmark_return_pct: number
+  excess_return_pct: number
+  alpha_pct: number
+  beta: number
+  information_ratio: number
+  series: BenchmarkOverlayPoint[]
+}
+
+export interface RollingSharpePoint {
+  timestamp: number
+  sharpe_30d: number | null
+  sharpe_60d: number | null
+}
+
+export interface MonthlyHeatmapMatrix {
+  years: number[]
+  rows: Array<{
+    year: number
+    months: Record<string, number | null>
+    ytd_pct: number
+  }>
+}
+
+export interface OverfitAssessment {
+  dsr_score: number
+  dsr_p_value: number
+  expected_max_sharpe_sr0: number
+  annualized_sharpe: number
+  pbo_score: number
+  risk_label: 'LOW OVERFIT RISK' | 'MODERATE' | 'HIGH OVERFIT RISK' | string
+  passes_95: boolean
+  skewness: number
+  kurtosis: number
+  n_trials: number
+  sample_size: number
+}
+
+export interface BacktestAnalyticsPayload {
+  name?: string
+  benchmark_symbol: string
+  drawdown: CurvePoint[]
+  rolling_sharpe: RollingSharpePoint[]
+  monthly_returns: Array<{ year: number; month: number; return_pct: number }>
+  monthly_matrix: MonthlyHeatmapMatrix
+  benchmark_overlay: BenchmarkOverlayResult
+  overfit: OverfitAssessment
+  tax_breakdown?: Record<string, unknown>
+}
+
 export interface BacktestRunResponse {
   run_id?: string | null
   symbol: string
@@ -330,6 +391,7 @@ export interface BacktestRunResponse {
   logs: string[]
   bars: OHLCVBar[]
   dsr?: DsrResult | null
+  analytics?: BacktestAnalyticsPayload | null
 }
 
 export type PaperBrokerMode = 'quantloom_local' | 'binance_testnet' | 'alpaca_paper'
@@ -758,6 +820,9 @@ export interface BacktestRunSummary {
   id: string
   project_id?: string | null
   user_id?: string | null
+  name?: string
+  notes?: string
+  benchmark_symbol?: string | null
   symbol: string
   timeframe: MarketTimeframe | string
   commission_model: CommissionModel | string
@@ -765,6 +830,10 @@ export interface BacktestRunSummary {
   status: string
   sharpe?: number | null
   max_drawdown?: number | null
+  dsr_score?: number | null
+  pbo_score?: number | null
+  is_shared?: boolean
+  share_token?: string | null
   total_return_pct?: number | null
   profit_factor?: number | null
   win_rate_pct?: number | null
@@ -777,9 +846,16 @@ export interface BacktestRunDetail extends BacktestRunSummary {
   metrics: Partial<BacktestMetrics> & Record<string, unknown>
   equity_curve: CurvePoint[]
   drawdown_series: CurvePoint[]
+  rolling_sharpe?: RollingSharpePoint[]
+  monthly_returns?: Array<{ year: number; month: number; return_pct: number }>
+  monthly_matrix?: MonthlyHeatmapMatrix
+  benchmark_overlay?: BenchmarkOverlayResult
+  overfit?: OverfitAssessment
+  orders?: BacktestFillRecord[]
   trades: BacktestTradeRecord[]
   tax_breakdown: Record<string, unknown>
   logs: string[]
+  logs_text?: string
 }
 
 export interface BacktestCompareRunSummary {
@@ -809,12 +885,18 @@ export interface BacktestCompareResponse {
   timestamps: number[]
   runs: BacktestCompareRunSummary[]
   series: Array<{ run_id: string; label: string; points: CurvePoint[] }>
+  drawdowns?: Array<{ run_id: string; label: string; points: CurvePoint[] }>
   winners: Record<string, string>
   deltas: BacktestCompareDeltaRow[]
 }
 
-export type OptimizationMode = 'GRID' | 'RANDOM'
-export type OptimizationObjective = 'sharpe' | 'calmar' | 'total_return' | 'profit_factor'
+export type OptimizationMode = 'GRID' | 'GENETIC' | 'RANDOM'
+export type OptimizationObjective =
+  | 'sharpe'
+  | 'calmar'
+  | 'total_return'
+  | 'profit_factor'
+  | 'deflated_sharpe'
 
 export interface ParamRangeSpec {
   name: string
@@ -822,6 +904,13 @@ export interface ParamRangeSpec {
   max_val: number | string
   step: number | string
   param_type: 'int' | 'decimal'
+}
+
+export interface OptimizationConvergencePoint {
+  generation: number
+  best_score: number
+  avg_score: number
+  evaluated: number
 }
 
 export interface OptimizationJobSummary {
@@ -838,6 +927,15 @@ export interface OptimizationJobSummary {
   failed_runs: number
   status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELLED' | string
   best_run_id?: string | null
+  convergence?: OptimizationConvergencePoint[]
+  best_dsr?: number | null
+  ga_config?: {
+    population_size: number
+    generations: number
+    crossover_rate: string
+    mutation_rate: string
+    elitism: number
+  } | null
   created_at: string
   updated_at: string
 }
