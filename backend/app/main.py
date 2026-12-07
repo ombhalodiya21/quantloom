@@ -417,7 +417,7 @@ paper_engine = PaperTradingEngine(
 paper_strategy_manager = PaperStrategyManager(
     session_factory=paper_session_factory,
     market_registry=market_registry,
-    paper_engine=None,
+    paper_engine=paper_engine,
 )
 
 _paper_db_initialized = False

@@ -23,7 +23,6 @@ import type {
   MarketProviderName,
   MarketTimeframe,
   NotificationConfigStatusResponse,
-  NotificationItem,
   NotificationListResponse,
   NotificationPreferencesResponse,
   NotificationTestResponse,
