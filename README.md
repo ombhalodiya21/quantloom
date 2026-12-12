@@ -355,10 +355,6 @@ Every integration works 100% locally out of the box with built-in dev mocks (`/a
 
 **QuantLoom** is designed, built, and solely maintained by **Om Bhalodiya** ([@ombhalodiya21](https://github.com/ombhalodiya21)) — Copyright (c) 2026 **Om Bhalodiya**.
 
-### Acknowledgments
-
-AI-assisted developer tools were used as productivity aids during coding and documentation.
-
 ---
 
 ## Legal, Attribution & Risk Disclaimer
