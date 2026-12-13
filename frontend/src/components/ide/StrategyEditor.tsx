@@ -28,6 +28,7 @@ import type {
   ProjectFileRecord,
   ProjectFileVersion,
 } from '@/lib/types'
+import { SlideOverDrawer } from '../ui/SlideOverDrawer'
 import { defineQuantLoomThemes, registerQuantLoomIntelliSense } from './quantloomIntelliSense'
 import { STRATEGY_TEMPLATES, type StrategyTemplateId } from './templates'
 
@@ -50,6 +51,7 @@ interface StrategyEditorProps {
   onDeleteProjectFile?: (path: string) => void
   onRestoreVersionContent?: (saved: ProjectFileRecord) => void
   onMarkersChange?: (markers: EditorValidationMarker[]) => void
+  jumpToLocation?: { line: number; col?: number; seq: number } | null
 }
 
 type EditorThemeChoice = 'auto' | 'quantloom-dark' | 'quantloom-light' | 'high-contrast'
@@ -160,15 +162,36 @@ export function StrategyEditor({
   onDeleteProjectFile,
   onRestoreVersionContent,
   onMarkersChange,
+  jumpToLocation = null,
 }: StrategyEditorProps) {
   const activeTemplate =
     STRATEGY_TEMPLATES.find((item) => item.id === activeTemplateId) ?? STRATEGY_TEMPLATES[0]
   const currentFilename = projectId ? activeProjectFile || 'strategy.py' : activeTemplate.filename
 
   const monacoRef = useRef<Monaco | null>(null)
+  const editorHostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<Parameters<NonNullable<Parameters<typeof Editor>[0]['onMount']>>[0] | null>(
     null,
   )
+
+  useEffect(() => {
+    const host = editorHostRef.current
+    if (!host || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => {
+      editorRef.current?.layout()
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!jumpToLocation || !editorRef.current) return
+    const lineNumber = Math.max(1, Math.trunc(jumpToLocation.line))
+    const column = Math.max(1, Math.trunc(jumpToLocation.col ?? 1))
+    editorRef.current.revealLineInCenter(lineNumber)
+    editorRef.current.setPosition({ lineNumber, column })
+    editorRef.current.focus()
+  }, [jumpToLocation])
 
   const [settings, setSettings] = useState<EditorSettings>(() => loadEditorSettings())
   const [treeOpen, setTreeOpen] = useState<boolean>(Boolean(projectId))
@@ -202,11 +225,19 @@ export function StrategyEditor({
     }
   }, [settings])
 
+  const effectiveMonacoTheme =
+    settings.editorTheme === 'auto'
+      ? theme === 'dark'
+        ? 'quantloom-dark'
+        : 'quantloom-light'
+      : settings.editorTheme
+
   useEffect(() => {
     if (monacoRef.current) {
       defineQuantLoomThemes(monacoRef.current)
+      monacoRef.current.editor.setTheme(effectiveMonacoTheme)
     }
-  }, [theme])
+  }, [theme, effectiveMonacoTheme])
 
   const applyMonacoMarkers = useCallback((nextMarkers: EditorValidationMarker[]) => {
     setMarkers(nextMarkers)
@@ -288,13 +319,6 @@ export function StrategyEditor({
     registerQuantLoomIntelliSense(monaco)
   }
 
-  const effectiveMonacoTheme =
-    settings.editorTheme === 'auto'
-      ? theme === 'dark'
-        ? 'quantloom-dark'
-        : 'quantloom-light'
-      : settings.editorTheme
-
   const errorCount = markers.filter((m) => m.severity === 'error').length
   const warningCount = markers.filter((m) => m.severity === 'warning').length
 
@@ -373,16 +397,16 @@ export function StrategyEditor({
     })
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-[var(--ql-bg)]">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
-        <div className="flex items-center gap-2">
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col bg-[var(--ql-bg)]">
+      {/* Compact Single-Row Editor Toolbar */}
+      <div className="flex h-9 min-w-0 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-2.5 text-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
           {projectId && (
             <button
               type="button"
               onClick={() => setTreeOpen((open) => !open)}
               title="Toggle file tree explorer"
-              className={`rounded border px-1.5 py-0.5 transition ${
+              className={`shrink-0 rounded border px-1.5 py-0.5 transition ${
                 treeOpen
                   ? 'border-[var(--accent-cyan)] bg-[var(--ql-bg)] text-[var(--accent-cyan)]'
                   : 'border-[var(--ql-border)] text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
@@ -391,10 +415,10 @@ export function StrategyEditor({
               <FolderTree className="h-3.5 w-3.5" />
             </button>
           )}
-          <Code2 className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
-          <span className="font-mono text-[var(--ql-text)]">{currentFilename}</span>
+          <Code2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />
+          <span className="min-w-0 truncate font-mono text-[var(--ql-text)]">{currentFilename}</span>
           <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] ${
               errorCount > 0
                 ? 'bg-rose-500/15 text-rose-400'
                 : warningCount > 0
@@ -413,40 +437,35 @@ export function StrategyEditor({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {STRATEGY_TEMPLATES.map((tpl) => {
-            const active = tpl.id === activeTemplateId
-            return (
-              <button
-                key={tpl.id}
-                type="button"
-                title={tpl.summary}
-                onClick={() => onSelectTemplate(tpl.id)}
-                className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
-                  active
-                    ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
-                    : 'border border-[var(--ql-border)] bg-[var(--ql-bg)] text-[var(--ql-muted)] hover:text-[var(--ql-text)]'
-                }`}
-              >
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          <select
+            aria-label="Strategy template"
+            value={activeTemplateId}
+            onChange={(e) => onSelectTemplate(e.target.value as StrategyTemplateId)}
+            className="h-6 max-w-[155px] rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-1.5 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
+          >
+            {STRATEGY_TEMPLATES.map((tpl) => (
+              <option key={tpl.id} value={tpl.id}>
                 {tpl.label}
-              </button>
-            )
-          })}
+              </option>
+            ))}
+          </select>
           {projectId && (
             <button
               type="button"
               onClick={() => void openVersionHistory()}
-              className="inline-flex items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
+              title="Version History"
+              className="inline-flex h-6 items-center gap-1 rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-1.5 font-mono text-[11px] text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
             >
-              <History className="h-3 w-3" />
-              <span>History</span>
+              <History className="h-3 w-3 shrink-0" />
+              <span className="hidden 2xl:inline">History</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
             title="Editor preferences"
-            className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] p-1 text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
+            className="inline-flex h-6 items-center justify-center rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-1.5 text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
           >
             <Settings className="h-3.5 w-3.5" />
           </button>
@@ -487,7 +506,7 @@ export function StrategyEditor({
             type="button"
             onClick={onSaveProjectFile}
             disabled={!activeProjectFile || !dirtyProjectFiles.has(activeProjectFile)}
-            className="ml-auto shrink-0 rounded bg-[var(--accent-blue)] px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-45"
+            className="ml-auto shrink-0 rounded bg-[var(--accent-blue)] px-2 py-1 text-[10px] font-semibold text-[var(--text-on-accent)] disabled:opacity-45"
           >
             Save · Ctrl+S
           </button>
@@ -526,7 +545,7 @@ export function StrategyEditor({
           </aside>
         )}
 
-        <div className="min-h-0 min-w-0 flex-1">
+        <div ref={editorHostRef} className="min-h-0 min-w-0 flex-1 overflow-hidden">
           <Editor
             height="100%"
             language={resolveLanguage(currentFilename)}
@@ -557,115 +576,99 @@ export function StrategyEditor({
       </div>
 
       {/* Version History & Diff Drawer */}
-      {historyOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-          <div className="flex h-full w-full max-w-4xl flex-col border-l border-[var(--ql-border)] bg-[var(--ql-surface)] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--ql-border)] px-4 py-3">
-              <div>
-                <h2 className="font-heading text-sm font-semibold text-[var(--ql-text)]">
-                  Version History — {currentFilename}
-                </h2>
-                <p className="text-xs text-[var(--ql-muted)]">
-                  Compare any snapshot against current editor buffer and restore with one click.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(false)}
-                className="rounded border border-[var(--ql-border)] p-1 text-[var(--ql-muted)] hover:text-[var(--ql-text)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[240px_1fr]">
-              <div className="overflow-y-auto border-b border-[var(--ql-border)] p-2 md:border-b-0 md:border-r">
-                {versionsLoading && (
-                  <p className="p-2 text-xs text-[var(--ql-muted)]">Loading versions…</p>
-                )}
-                {!versionsLoading && versions.length === 0 && (
-                  <p className="p-2 text-xs text-[var(--ql-muted)]">
-                    Save this file or push via `ql push` to create snapshots.
-                  </p>
-                )}
-                <div className="space-y-1">
-                  {versions.map((ver) => (
-                    <button
-                      key={ver.id}
-                      type="button"
-                      onClick={() => setSelectedVersion(ver)}
-                      className={`w-full rounded border px-2.5 py-2 text-left text-xs transition ${
-                        selectedVersion?.id === ver.id
-                          ? 'border-[var(--accent-cyan)] bg-[var(--ql-bg)] text-[var(--ql-text)]'
-                          : 'border-[var(--ql-border)]/70 bg-transparent text-[var(--ql-muted)] hover:bg-[var(--ql-bg)]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between font-mono text-[11px]">
-                        <span className="font-semibold text-[var(--accent-cyan)]">
-                          v{ver.version_num}
-                        </span>
-                        <span>{ver.created_at.slice(0, 16).replace('T', ' ')}</span>
-                      </div>
-                      <p className="mt-1 truncate text-[11px]">{ver.commit_note}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex min-h-0 flex-col bg-[var(--ql-bg)]">
-                <div className="flex items-center justify-between border-b border-[var(--ql-border)] px-3 py-2 text-xs">
-                  <span className="font-mono text-[var(--ql-muted)]">
-                    {selectedVersion
-                      ? `Snapshot v${selectedVersion.version_num} vs Current Buffer`
-                      : 'Select a snapshot'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {historyNotice && (
-                      <span className="text-[11px] text-[var(--accent-cyan)]">{historyNotice}</span>
-                    )}
-                    <button
-                      type="button"
-                      disabled={!selectedVersion || versionsLoading}
-                      onClick={() => void handleRestoreVersion()}
-                      className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-45"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Restore Version</span>
-                    </button>
+      <SlideOverDrawer
+        open={historyOpen}
+        title={`Version History — ${currentFilename}`}
+        subtitle="Compare any snapshot against current editor buffer and restore with one click."
+        onClose={() => setHistoryOpen(false)}
+        width="xl"
+      >
+        <div className="grid h-full min-h-[420px] grid-cols-1 overflow-hidden rounded-lg border border-[var(--ql-border)] md:grid-cols-[240px_1fr]">
+          <div className="overflow-y-auto border-b border-[var(--ql-border)] p-2 md:border-b-0 md:border-r">
+            {versionsLoading && (
+              <p className="p-2 text-xs text-[var(--ql-muted)]">Loading versions…</p>
+            )}
+            {!versionsLoading && versions.length === 0 && (
+              <p className="p-2 text-xs text-[var(--ql-muted)]">
+                Save this file or push via `ql push` to create snapshots.
+              </p>
+            )}
+            <div className="space-y-1">
+              {versions.map((ver) => (
+                <button
+                  key={ver.id}
+                  type="button"
+                  onClick={() => setSelectedVersion(ver)}
+                  className={`w-full rounded border px-2.5 py-2 text-left text-xs transition ${
+                    selectedVersion?.id === ver.id
+                      ? 'border-[var(--accent-cyan)] bg-[var(--ql-bg)] text-[var(--ql-text)]'
+                      : 'border-[var(--ql-border)]/70 bg-transparent text-[var(--ql-muted)] hover:bg-[var(--ql-bg)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="font-semibold text-[var(--accent-cyan)]">
+                      v{ver.version_num}
+                    </span>
+                    <span>{ver.created_at.slice(0, 16).replace('T', ' ')}</span>
                   </div>
-                </div>
-                <div className="min-h-0 flex-1">
-                  {selectedVersion ? (
-                    <DiffEditor
-                      height="100%"
-                      language={resolveLanguage(currentFilename)}
-                      theme={effectiveMonacoTheme}
-                      original={selectedVersion.content}
-                      modified={code}
-                      options={{
-                        readOnly: true,
-                        renderSideBySide: true,
-                        minimap: { enabled: false },
-                        fontFamily: 'JetBrains Mono, ui-monospace, monospace',
-                        fontSize: 12,
-                      }}
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-xs text-[var(--ql-muted)]">
-                      No file snapshot selected.
-                    </div>
-                  )}
-                </div>
+                  <p className="mt-1 truncate text-[11px]">{ver.commit_note}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-col bg-[var(--ql-bg)]">
+            <div className="flex items-center justify-between border-b border-[var(--ql-border)] px-3 py-2 text-xs">
+              <span className="font-mono text-[var(--ql-muted)]">
+                {selectedVersion
+                  ? `Snapshot v${selectedVersion.version_num} vs Current Buffer`
+                  : 'Select a snapshot'}
+              </span>
+              <div className="flex items-center gap-2">
+                {historyNotice && (
+                  <span className="text-[11px] text-[var(--accent-cyan)]">{historyNotice}</span>
+                )}
+                <button
+                  type="button"
+                  disabled={!selectedVersion || versionsLoading}
+                  onClick={() => void handleRestoreVersion()}
+                  className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 text-xs font-semibold text-[var(--text-on-accent)] disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Restore Version</span>
+                </button>
               </div>
+            </div>
+            <div className="min-h-0 flex-1">
+              {selectedVersion ? (
+                <DiffEditor
+                  height="100%"
+                  language={resolveLanguage(currentFilename)}
+                  theme={effectiveMonacoTheme}
+                  original={selectedVersion.content}
+                  modified={code}
+                  options={{
+                    readOnly: true,
+                    renderSideBySide: true,
+                    minimap: { enabled: false },
+                    fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+                    fontSize: 12,
+                  }}
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center text-xs text-[var(--ql-muted)]">
+                  No file snapshot selected.
+                </div>
+              )}
             </div>
           </div>
         </div>
-      )}
+      </SlideOverDrawer>
 
       {/* Editor Settings Modal */}
       {settingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-xl border border-[var(--ql-border)] bg-[var(--ql-surface)] p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] p-6">
             <div className="flex items-center justify-between border-b border-[var(--ql-border)] pb-3">
               <h2 className="font-heading text-sm font-semibold text-[var(--ql-text)]">
                 Monaco Editor Settings
@@ -693,7 +696,7 @@ export function StrategyEditor({
                 >
                   <option value="auto">Follow Workspace Theme ({theme})</option>
                   <option value="quantloom-dark">QuantLoom Obsidian Dark</option>
-                  <option value="quantloom-light">QuantLoom Crisp Light</option>
+                  <option value="quantloom-light">QuantLoom Sunlit Brushed-Aluminum Light</option>
                   <option value="high-contrast">High Contrast Accessibility</option>
                 </select>
               </label>

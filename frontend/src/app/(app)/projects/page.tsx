@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { TopNav } from '@/components/TopNav'
 import {
   cloneProject,
   createProject,
@@ -258,8 +259,10 @@ export default function ProjectsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] px-6 py-8 text-[var(--text-primary)]">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <TopNav activeWorkspaceSection="projects" environment="backtest" />
+      <main className="px-6 py-6 lg:px-8 lg:py-8">
+      <div className="mx-auto max-w-[1440px] space-y-6">
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -281,7 +284,7 @@ export default function ProjectsPage() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-blue)] px-4 py-2 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-blue)] px-4 py-2 text-sm font-semibold text-[var(--text-on-accent)]"
             >
               <Plus className="h-4 w-4" />
               <span>New Project</span>
@@ -388,7 +391,7 @@ export default function ProjectsPage() {
                   onClick={() => setFolderFilter('ALL')}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] ${
                     folderFilter === 'ALL'
-                      ? 'bg-[var(--accent-blue)] text-white'
+                      ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                       : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
                   }`}
                 >
@@ -422,7 +425,7 @@ export default function ProjectsPage() {
                       onClick={() => setTagFilter(tagFilter === tag ? '' : tag)}
                       className={`rounded px-2 py-0.5 font-mono text-[10px] ${
                         tagFilter === tag
-                          ? 'bg-[var(--accent-blue)] text-white'
+                          ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                           : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
                       }`}
                     >
@@ -512,18 +515,18 @@ export default function ProjectsPage() {
                   <div className="mt-4 flex flex-wrap gap-1.5 text-xs">
                     <Link
                       href={`/lab/${project.id}`}
-                      className="rounded bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-white"
+                      className="rounded bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-[var(--text-on-accent)]"
                     >
                       Open in Lab
                     </Link>
                     <Link
-                      href={`/notebook?project=${project.id}`}
+                      href={`/research/${project.id}`}
                       className="rounded border border-[var(--border-subtle)] px-2.5 py-1.5 hover:border-[var(--accent-cyan)]"
                     >
                       Notebook
                     </Link>
                     <Link
-                      href={`/optimize?project=${project.id}`}
+                      href={`/projects/${project.id}/optimize`}
                       className="rounded border border-[var(--border-subtle)] px-2.5 py-1.5 hover:border-[var(--accent-cyan)]"
                     >
                       Optimize
@@ -608,7 +611,7 @@ export default function ProjectsPage() {
 
       {/* Create / Edit Project Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-xs">
           <form
             onSubmit={handleSaveProjectModal}
             className="w-full max-w-md space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-2xl"
@@ -680,7 +683,7 @@ export default function ProjectsPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-[var(--accent-blue)] px-4 py-2 text-xs font-semibold text-white"
+                className="rounded-lg bg-[var(--accent-blue)] px-4 py-2 text-xs font-semibold text-[var(--text-on-accent)]"
               >
                 {editingProject ? 'Save Changes' : 'Create Project'}
               </button>
@@ -691,7 +694,7 @@ export default function ProjectsPage() {
 
       {/* Share Visibility Modal */}
       {shareModalProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-overlay)] p-4 backdrop-blur-xs">
           <div className="w-full max-w-md space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="font-heading text-base font-semibold">
@@ -728,7 +731,7 @@ export default function ProjectsPage() {
                 <button
                   type="button"
                   onClick={() => copyShareUrl(shareModalProject.share_token!)}
-                  className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 text-xs font-semibold text-[var(--text-on-accent)]"
                 >
                   <Copy className="h-3 w-3" /> Copy
                 </button>
@@ -742,5 +745,6 @@ export default function ProjectsPage() {
         </div>
       )}
     </main>
+    </div>
   )
 }

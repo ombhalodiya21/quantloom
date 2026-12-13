@@ -14,7 +14,10 @@ from typing import Any
 
 import jwt
 from fastapi import HTTPException, Request, WebSocket
-from sqlalchemy import delete
+from fastapi.responses import JSONResponse
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .config import settings
@@ -33,6 +36,7 @@ VALID_STEP_UP_ACTIONS = frozenset(
         "vault_export",
         "reconcile_sync",
         "kotak_reauth",
+        "gdpr_delete",
         "*",
     }
 )
@@ -484,8 +488,78 @@ def require_step_up(action: str) -> Callable[[Request], Awaitable[None]]:
 
 
 def _client_key(request: Request, scope: str) -> str:
+    user_id = getattr(request.state, "user_id", None)
+    if user_id:
+        return f"{scope}:user:{user_id}"
     host = request.client.host if request.client else "unknown"
-    return f"{scope}:{host}"
+    return f"{scope}:ip:{host}"
+
+
+def slowapi_user_or_ip_key(request: Request) -> str:
+    """Rate-limit key favoring authenticated user_id over client IP."""
+    user_id = getattr(request.state, "user_id", None)
+    if user_id:
+        return f"user:{user_id}"
+    return f"ip:{get_remote_address(request)}"
+
+
+limiter = Limiter(key_func=slowapi_user_or_ip_key)
+
+
+async def rate_limit_exceeded_handler(_request: Request, exc: Exception) -> JSONResponse:
+    detail = getattr(exc, "detail", "Rate limit exceeded.")
+    return JSONResponse(
+        status_code=429,
+        content={"detail": f"Rate limit exceeded ({detail})."},
+        headers={"Retry-After": "60"},
+    )
+
+
+async def record_user_api_usage(
+    session_factory: async_sessionmaker[AsyncSession] | None,
+    user_id: str,
+) -> None:
+    """Increment per-user daily API request counter cleanly without breaking requests."""
+    if session_factory is None or not user_id:
+        return
+    from .accounts.models import ApiUsageCounter
+
+    today = datetime.now(UTC).date().isoformat()
+    try:
+        async with session_factory() as session:
+            row = await session.scalar(
+                select(ApiUsageCounter).where(
+                    ApiUsageCounter.user_id == user_id,
+                    ApiUsageCounter.usage_date == today,
+                )
+            )
+            if row is None:
+                session.add(
+                    ApiUsageCounter(
+                        id=uuid.uuid4().hex,
+                        user_id=user_id,
+                        usage_date=today,
+                        request_count=1,
+                    )
+                )
+            else:
+                row.request_count += 1
+            await session.commit()
+    except Exception:
+        return
+
+
+async def get_user_daily_usage(session: AsyncSession, user_id: str) -> int:
+    from .accounts.models import ApiUsageCounter
+
+    today = datetime.now(UTC).date().isoformat()
+    row = await session.scalar(
+        select(ApiUsageCounter).where(
+            ApiUsageCounter.user_id == user_id,
+            ApiUsageCounter.usage_date == today,
+        )
+    )
+    return int(row.request_count) if row is not None else 0
 
 
 broker_api_rate_limiter = SlidingWindowRateLimiter(

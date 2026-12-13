@@ -21,12 +21,12 @@ test.describe('QuantLoom Critical E2E Smoke Suite', () => {
 
     // 1. Verify Obsidian Dark then Sunlit Light rendering with zero console/hydration errors
     const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(darkBg).toBe('rgb(9, 11, 14)')
+    expect(darkBg).toBe('rgb(17, 19, 24)')
 
     const lightToggle = page.getByRole('button', { name: 'Switch to light mode' })
     await lightToggle.click()
     const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-    expect(lightBg).toBe('rgb(247, 248, 250)')
+    expect(lightBg).toBe('rgb(246, 247, 249)')
 
     // Restore dark theme
     await page.getByRole('button', { name: 'Switch to dark mode' }).click()

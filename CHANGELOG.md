@@ -4,6 +4,20 @@ All notable changes to **QuantLoom** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-13
+
+Full-stack security, quant precision, and institutional UI/UX release solely authored by **Om Bhalodiya** (`ombhalodiya1177@gmail.com`).
+
+### Added
+- **Zero-Trust Auth & Passkeys (`0017_security_auth_gdpr`):** Full `/login`, `/signup`, `/verify-email`, `/forgot-password`, and `/reset-password` flows with Argon2id hashing, WebAuthn/FIDO2 Passkeys (`backend/app/accounts/webauthn.py`), RFC 6238 TOTP 2FA, OAuth2 state binding, scoped API tokens, per-user rate limits, and GDPR JSON export/erasure.
+- **Interactive Strategy Authoring & Market Replay:** Visual Rule-Block Strategy Builder (`VisualBuilderDrawer`, `visual_compiler.py`) compiling deterministically into QuantLoom Python code, synchronized bar-by-bar Historical Market Replay (`MarketReplayToolbar`), and expanded `CommandPalette` jumping across symbols, projects, backtests, deployments, and theme modes.
+- **Exact `Decimal` Financial & Tax Ledger:** Centralized `decimal_utils.py` enforcing exact `Decimal` precision across paper/live ledgers, order tickets, commission models, margin checks, and backtest reporting.
+
+### Changed & Fixed
+- **Institutional Dual-Theme System & Zero-Overlap Swiss-Grid Layout:** Upgraded semantic CSS tokens (`#111318`/`#F98309` Dark and `#F6F7F9`/`#D96B00` Light), added deterministic [themePalette.ts](frontend/src/lib/themePalette.ts) eliminating dark/light chart and Monaco theme-toggle race conditions, locked `/lab`, `/live`, and `/research` to overflow-safe `48px / minmax(0,1fr) / 28px` grids verified at `1024x768`, `1280x720`, `1366x768`, and `1440x900`, and fixed `mypy` strict annotations and `check_docs.py` ignore paths.
+
+---
+
 ## [2.1.0] - 2026-12-07
 
 Production hardening and full-platform release authored solely by **Om Bhalodiya** — delivering Multi-Deployment Supervision, Crash Auto-Restart Watchdog, Multi-Channel Alerts, Institutional Data Quality & NFO Options/Parquet Marketplace, Community DSR Leaderboard & Reviews, Dynamic Docs/Changelog, Interactive Landing Demo, Legal Compliance, and SEO/OG Cards.

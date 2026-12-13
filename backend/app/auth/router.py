@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from ..accounts.audit import append_audit_event
 from ..accounts.models import ApiToken, User
 from ..accounts.router import COOKIE, SCOPES, _user_view, db_session
 from ..config import settings
+from ..notifications.email_service import pop_or_peek_dev_account_link
 from ..security import auth_session_store, hash_credential_token, require_api_auth
 from . import oauth as oauth_mod
 from .oauth import provider_availability
@@ -369,12 +371,23 @@ async def oauth_logout(request: Request, response: Response):
         auth[7:].strip() if auth.lower().startswith("bearer ") else request.cookies.get(COOKIE, "")
     )
     if raw and not raw.startswith("ql_"):
-        try:
+        with contextlib.suppress(HTTPException):
             decoded = await auth_session_store.verify_session_jwt(raw)
             await auth_session_store.revoke_jti(str(decoded["jti"]), int(decoded["exp"]))
-        except HTTPException:
-            pass
     if "session" in request.scope:
         request.session.clear()
     response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax")
     return {"logged_out": True}
+
+
+@router.get("/dev-verification-link")
+async def dev_verification_link(email: str = Query(min_length=3, max_length=254)):
+    """Expose local development verification URL when external SMTP is unconfigured."""
+    if settings.environment.strip().lower() != "development" or not _is_dev_mock_allowed():
+        raise HTTPException(status_code=404, detail="Not found.")
+    link = pop_or_peek_dev_account_link(email, "verify")
+    if not link:
+        raise HTTPException(
+            status_code=404, detail="No pending local verification link for this email."
+        )
+    return {"verification_url": link}

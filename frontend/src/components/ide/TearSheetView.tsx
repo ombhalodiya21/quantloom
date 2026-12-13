@@ -37,6 +37,7 @@ import type {
   RollingSharpePoint,
 } from '@/lib/types'
 import { OptionsDsrPanel } from '../quant/OptionsDsrPanel'
+import { getThemeToken, type ResolvedThemeMode } from '@/lib/themePalette'
 import { useTheme } from '../ThemeProvider'
 
 interface TearSheetViewProps {
@@ -66,10 +67,8 @@ function formatEpochUtc(ts: number): string {
   return new Date(ts * 1000).toISOString().replace('T', ' ').slice(0, 16)
 }
 
-function readCssColor(varName: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
-  return value || fallback
+function readCssColor(theme: ResolvedThemeMode, varName: string, fallback?: string): string {
+  return getThemeToken(theme, varName, fallback)
 }
 
 function CurvePanel({
@@ -98,17 +97,17 @@ function CurvePanel({
 
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: readCssColor('--bg-canvas', '#0d1117') },
-        textColor: readCssColor('--text-muted', '#8a94a6'),
+        background: { type: ColorType.Solid, color: readCssColor(theme, '--bg-canvas') },
+        textColor: readCssColor(theme, '--text-muted'),
         fontFamily: 'JetBrains Mono, ui-monospace, monospace',
         attributionLogo: true,
       },
       grid: {
-        vertLines: { color: readCssColor('--bg-elevated', '#161b22') },
-        horzLines: { color: readCssColor('--bg-elevated', '#161b22') },
+        vertLines: { color: readCssColor(theme, '--bg-elevated') },
+        horzLines: { color: readCssColor(theme, '--bg-elevated') },
       },
-      rightPriceScale: { borderColor: readCssColor('--border-subtle', '#1e242d') },
-      timeScale: { borderColor: readCssColor('--border-subtle', '#1e242d'), timeVisible: true },
+      rightPriceScale: { borderColor: readCssColor(theme, '--border-subtle') },
+      timeScale: { borderColor: readCssColor(theme, '--border-subtle'), timeVisible: true },
       autoSize: true,
     })
 
@@ -172,29 +171,29 @@ function BenchmarkOverlayChart({
 
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: readCssColor('--bg-canvas', '#0d1117') },
-        textColor: readCssColor('--text-muted', '#8a94a6'),
+        background: { type: ColorType.Solid, color: readCssColor(theme, '--bg-canvas') },
+        textColor: readCssColor(theme, '--text-muted'),
         fontFamily: 'JetBrains Mono, ui-monospace, monospace',
         attributionLogo: true,
       },
       grid: {
-        vertLines: { color: readCssColor('--bg-elevated', '#161b22') },
-        horzLines: { color: readCssColor('--bg-elevated', '#161b22') },
+        vertLines: { color: readCssColor(theme, '--bg-elevated') },
+        horzLines: { color: readCssColor(theme, '--bg-elevated') },
       },
-      rightPriceScale: { borderColor: readCssColor('--border-subtle', '#1e242d') },
-      timeScale: { borderColor: readCssColor('--border-subtle', '#1e242d'), timeVisible: true },
+      rightPriceScale: { borderColor: readCssColor(theme, '--border-subtle') },
+      timeScale: { borderColor: readCssColor(theme, '--border-subtle'), timeVisible: true },
       autoSize: true,
     })
 
     const stratLine = chart.addSeries(LineSeries, {
-      color: readCssColor('--accent-cyan', '#06b6d4'),
+      color: readCssColor(theme, '--accent-cyan'),
       lineWidth: 2,
       title: 'Strategy (B100)',
     })
     stratLine.setData(series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.strategy })))
 
     const benchLine = chart.addSeries(LineSeries, {
-      color: readCssColor('--accent-blue', '#2563eb'),
+      color: readCssColor(theme, '--accent-blue'),
       lineWidth: 2,
       lineStyle: 2,
       title: benchmarkLabel,
@@ -234,22 +233,22 @@ function RollingSharpeChart({
 
     const chart = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: readCssColor('--bg-canvas', '#0d1117') },
-        textColor: readCssColor('--text-muted', '#8a94a6'),
+        background: { type: ColorType.Solid, color: readCssColor(theme, '--bg-canvas') },
+        textColor: readCssColor(theme, '--text-muted'),
         fontFamily: 'JetBrains Mono, ui-monospace, monospace',
         attributionLogo: true,
       },
       grid: {
-        vertLines: { color: readCssColor('--bg-elevated', '#161b22') },
-        horzLines: { color: readCssColor('--bg-elevated', '#161b22') },
+        vertLines: { color: readCssColor(theme, '--bg-elevated') },
+        horzLines: { color: readCssColor(theme, '--bg-elevated') },
       },
-      rightPriceScale: { borderColor: readCssColor('--border-subtle', '#1e242d') },
-      timeScale: { borderColor: readCssColor('--border-subtle', '#1e242d'), timeVisible: true },
+      rightPriceScale: { borderColor: readCssColor(theme, '--border-subtle') },
+      timeScale: { borderColor: readCssColor(theme, '--border-subtle'), timeVisible: true },
       autoSize: true,
     })
 
     const line30 = chart.addSeries(LineSeries, {
-      color: readCssColor('--accent-cyan', '#06b6d4'),
+      color: readCssColor(theme, '--accent-cyan'),
       lineWidth: 2,
       title: 'Rolling 30',
     })
@@ -260,7 +259,7 @@ function RollingSharpeChart({
     const valid60 = points.filter((p) => p.sharpe_60d !== null)
     if (valid60.length >= 2) {
       const line60 = chart.addSeries(LineSeries, {
-        color: readCssColor('--accent-blue', '#2563eb'),
+        color: readCssColor(theme, '--accent-blue'),
         lineWidth: 2,
         title: 'Rolling 60',
       })

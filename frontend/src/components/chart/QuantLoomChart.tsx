@@ -13,8 +13,9 @@ import {
   type SeriesMarker,
   type Time,
 } from 'lightweight-charts'
-import { Camera } from 'lucide-react'
+import { Camera, ChevronDown, History, SlidersHorizontal } from 'lucide-react'
 import type {
+  CurvePoint,
   ExecutionMarker,
   LiveTick,
   MarketProviderName,
@@ -22,8 +23,24 @@ import type {
   OHLCVBar,
   ProviderStatus,
 } from '@/lib/types'
+import {
+  computeReplayTelemetry,
+  findNextSignalCursor,
+  findPrevSignalCursor,
+  normalizeReplayCursor,
+  sliceReplayWindow,
+  type ReplaySpeed,
+} from '@/lib/marketReplay.mjs'
+import { getThemeToken, getThemeTokenAlpha } from '@/lib/themePalette'
 import { useTheme } from '../ThemeProvider'
-import { computeEMA, computeSMA, computeVWAP } from './indicators'
+import {
+  computeBollingerBands,
+  computeEMA,
+  computeRSI,
+  computeSMA,
+  computeVWAP,
+} from './indicators'
+import { MarketReplayToolbar } from './MarketReplayToolbar'
 import { SnapshotModal } from '../trading/SnapshotModal'
 
 export type ChartTimeframe = MarketTimeframe | '4h'
@@ -48,6 +65,8 @@ interface QuantLoomChartProps {
   chartTimeframe?: ChartTimeframe
   onChartTimeframeChange?: (timeframe: ChartTimeframe) => void
   priceLines?: ChartPriceLine[]
+  replayEquityCurve?: CurvePoint[]
+  replayInitialCapital?: number | null
 }
 
 const TIMEFRAMES: ChartTimeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
@@ -68,18 +87,7 @@ const PROVIDERS: { value: MarketProviderName; label: string }[] = [
   { value: 'kotak_neo', label: 'Kotak Neo' },
 ]
 
-function themeColor(token: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(token).trim()
-}
-
-function colorWithAlpha(token: string, alpha: number): string {
-  const color = themeColor(token)
-  const match = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i)
-  if (!match) return color
-  const digits = match[1].length === 3 ? [...match[1]].map((part) => part + part).join('') : match[1]
-  const channels = [0, 2, 4].map((offset) => parseInt(digits.slice(offset, offset + 2), 16))
-  return `rgba(${channels.join(', ')}, ${alpha})`
-}
+// Deterministic theme palette helpers prevent DOM data-theme timing lag on toggles.
 
 export function QuantLoomChart({
   symbol,
@@ -95,23 +103,64 @@ export function QuantLoomChart({
   chartTimeframe,
   onChartTimeframeChange,
   priceLines = [],
+  replayEquityCurve = [],
+  replayInitialCapital = null,
 }: QuantLoomChartProps) {
   const { theme } = useTheme()
   const displayTimeframe: ChartTimeframe = chartTimeframe ?? timeframe
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const chartRef = useRef<ReturnType<typeof createChart> | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null)
+  const smaSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
+  const emaSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
+  const vwapSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
+  const bbUpperSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
+  const bbLowerSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
+  const rsiSeriesRef = useRef<ISeriesApi<'Line', Time> | null>(null)
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram', Time> | null>(null)
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
   const priceLinesRef = useRef<IPriceLine[]>([])
   const lastBarRef = useRef<OHLCVBar | null>(null)
+  const fitDoneForDatasetRef = useRef<string>('')
 
   const [overlays, setOverlays] = useState({
     sma: true,
     ema: true,
     vwap: false,
+    bb: false,
+    rsi: false,
     volume: true,
   })
   const [snapshotOpen, setSnapshotOpen] = useState(false)
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false)
+  const indicatorsMenuRef = useRef<HTMLDivElement | null>(null)
+  const [replayActive, setReplayActive] = useState(false)
+  const [replayPlaying, setReplayPlaying] = useState(false)
+  const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(2)
+  const [replayCursor, setReplayCursor] = useState<number>(1)
+
+  useEffect(() => {
+    if (!indicatorsOpen) return undefined
+    const handleOutside = (event: MouseEvent) => {
+      if (
+        indicatorsMenuRef.current &&
+        !indicatorsMenuRef.current.contains(event.target as Node)
+      ) {
+        setIndicatorsOpen(false)
+      }
+    }
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIndicatorsOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [indicatorsOpen])
+
+  const activeIndicatorCount = Object.values(overlays).filter(Boolean).length
 
   const sortedBars = useMemo(() => {
     const seen = new Set<number>()
@@ -138,18 +187,76 @@ export function QuantLoomChart({
     }))
   }, [bars, displayTimeframe])
 
+  const safeReplayCursor = normalizeReplayCursor(replayCursor, sortedBars.length)
+
+  const replaySlice = useMemo(
+    () =>
+      replayActive
+        ? sliceReplayWindow(sortedBars, markers, safeReplayCursor)
+        : {
+            visibleBars: sortedBars,
+            visibleMarkers: markers,
+            cursor: sortedBars.length,
+            currentBar: sortedBars.at(-1) ?? null,
+            currentTime: sortedBars.at(-1)?.timestamp ?? 0,
+          },
+    [replayActive, sortedBars, markers, safeReplayCursor],
+  )
+
+  const activeBars = replaySlice.visibleBars
+  const activeMarkers = replaySlice.visibleMarkers
+
+  const replayTelemetry = useMemo(
+    () =>
+      computeReplayTelemetry(
+        sortedBars,
+        markers,
+        safeReplayCursor,
+        replayEquityCurve,
+        replayInitialCapital,
+      ),
+    [sortedBars, markers, safeReplayCursor, replayEquityCurve, replayInitialCapital],
+  )
+
+  const prevSignalCursor = useMemo(
+    () => findPrevSignalCursor(sortedBars, markers, safeReplayCursor),
+    [sortedBars, markers, safeReplayCursor],
+  )
+  const nextSignalCursor = useMemo(
+    () => findNextSignalCursor(sortedBars, markers, safeReplayCursor),
+    [sortedBars, markers, safeReplayCursor],
+  )
+
+  const hasBars = sortedBars.length > 0
+
+  useEffect(() => {
+    if (!replayActive || !replayPlaying || sortedBars.length === 0) return undefined
+    const tickMs = Math.max(40, Math.round(720 / replaySpeed))
+    const timer = window.setInterval(() => {
+      setReplayCursor((prev) => {
+        const clamped = normalizeReplayCursor(prev, sortedBars.length)
+        if (clamped >= sortedBars.length) {
+          setReplayPlaying(false)
+          return sortedBars.length
+        }
+        return clamped + 1
+      })
+    }, tickMs)
+    return () => window.clearInterval(timer)
+  }, [replayActive, replayPlaying, replaySpeed, sortedBars.length])
+
   useEffect(() => {
     const container = containerRef.current
-    if (!container || sortedBars.length === 0) return undefined
+    if (!container || !hasBars) return undefined
 
-    const bg = themeColor('--bg-canvas')
-    const grid = themeColor('--border-subtle')
-    const textColor = themeColor('--text-muted')
-    const borderColor = themeColor('--border-subtle')
-    const blue = themeColor('--accent-blue')
-    const elevated = themeColor('--bg-elevated')
-    const emerald = themeColor('--accent-emerald')
-    const crimson = themeColor('--accent-crimson')
+    const bg = getThemeToken(theme, '--bg-canvas')
+    const grid = getThemeToken(theme, '--border-subtle')
+    const textColor = getThemeToken(theme, '--text-muted')
+    const borderColor = getThemeToken(theme, '--border-subtle')
+    const blue = getThemeToken(theme, '--accent-blue')
+    const elevated = getThemeToken(theme, '--bg-elevated')
+    const emerald = getThemeToken(theme, '--accent-emerald')
+    const crimson = getThemeToken(theme, '--accent-crimson')
 
     const chart = createChart(container, {
       autoSize: false,
@@ -178,6 +285,7 @@ export function QuantLoomChart({
         horzLine: { color: blue, labelBackgroundColor: elevated },
       },
     })
+    chartRef.current = chart
 
     const candleSeries = chart.addSeries(
       CandlestickSeries,
@@ -191,68 +299,95 @@ export function QuantLoomChart({
       },
       0,
     )
-    candleSeries.setData(
-      sortedBars.map((bar) => ({
-        time: bar.timestamp as Time,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-      })),
-    )
     candleSeriesRef.current = candleSeries
-    lastBarRef.current = sortedBars.at(-1) ?? null
 
-    if (overlays.sma) {
-      const smaData = computeSMA(sortedBars, 20)
-      if (smaData.length > 0) {
-        chart
-          .addSeries(
-            LineSeries,
-            {
-              color: themeColor('--accent-amber'),
-              lineWidth: 2,
-              priceLineVisible: false,
-            },
-            0,
-          )
-          .setData(smaData.map((pt) => ({ time: pt.time as Time, value: pt.value })))
-      }
+    smaSeriesRef.current = overlays.sma
+      ? chart.addSeries(
+          LineSeries,
+          { color: getThemeToken(theme, '--accent-amber'), lineWidth: 2, priceLineVisible: false },
+          0,
+        )
+      : null
+
+    emaSeriesRef.current = overlays.ema
+      ? chart.addSeries(
+          LineSeries,
+          { color: blue, lineWidth: 2, priceLineVisible: false },
+          0,
+        )
+      : null
+
+    vwapSeriesRef.current = overlays.vwap
+      ? chart.addSeries(
+          LineSeries,
+          {
+            color: getThemeToken(theme, '--accent-cyan'),
+            lineWidth: 2,
+            lineStyle: 2,
+            priceLineVisible: false,
+          },
+          0,
+        )
+      : null
+
+    if (overlays.bb) {
+      bbUpperSeriesRef.current = chart.addSeries(
+        LineSeries,
+        {
+          color: getThemeToken(theme, '--accent-indigo'),
+          lineWidth: 1,
+          lineStyle: 2,
+          priceLineVisible: false,
+        },
+        0,
+      )
+      bbLowerSeriesRef.current = chart.addSeries(
+        LineSeries,
+        {
+          color: getThemeToken(theme, '--accent-indigo'),
+          lineWidth: 1,
+          lineStyle: 2,
+          priceLineVisible: false,
+        },
+        0,
+      )
+    } else {
+      bbUpperSeriesRef.current = null
+      bbLowerSeriesRef.current = null
     }
 
-    if (overlays.ema) {
-      const emaData = computeEMA(sortedBars, 21)
-      if (emaData.length > 0) {
-        chart
-          .addSeries(
-            LineSeries,
-            {
-              color: blue,
-              lineWidth: 2,
-              priceLineVisible: false,
-            },
-            0,
-          )
-          .setData(emaData.map((pt) => ({ time: pt.time as Time, value: pt.value })))
-      }
-    }
-
-    if (overlays.vwap) {
-      const vwapData = computeVWAP(sortedBars)
-      if (vwapData.length > 0) {
-        chart
-          .addSeries(
-            LineSeries,
-            {
-              color: themeColor('--accent-cyan'),
-              lineWidth: 2,
-              lineStyle: 2,
-              priceLineVisible: false,
-            },
-            0,
-          )
-          .setData(vwapData.map((pt) => ({ time: pt.time as Time, value: pt.value })))
-      }
+    if (overlays.rsi) {
+      const rsiPane = chart.addPane()
+      const rsiPaneIdx = rsiPane.paneIndex()
+      const rsiSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: getThemeToken(theme, '--accent-amber'),
+          lineWidth: 1,
+          priceLineVisible: false,
+        },
+        rsiPaneIdx,
+      )
+      rsiSeries.createPriceLine({
+        price: 70,
+        color: getThemeTokenAlpha(theme, '--accent-crimson', 0.45),
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: 'OB',
+      })
+      rsiSeries.createPriceLine({
+        price: 30,
+        color: getThemeTokenAlpha(theme, '--accent-emerald', 0.45),
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: 'OS',
+      })
+      rsiSeriesRef.current = rsiSeries
+      rsiPane.setHeight?.(80)
+    } else {
+      rsiSeriesRef.current = null
     }
 
     if (overlays.volume) {
@@ -268,16 +403,6 @@ export function QuantLoomChart({
         },
         volumePaneIdx,
       )
-      volumeSeries.setData(
-        sortedBars.map((bar) => ({
-          time: bar.timestamp as Time,
-          value: bar.volume,
-          color:
-            bar.close >= bar.open
-              ? colorWithAlpha('--accent-emerald', 0.48)
-              : colorWithAlpha('--accent-crimson', 0.48),
-        })),
-      )
       volumeSeriesRef.current = volumeSeries
       volumePane.setHeight?.(85)
     } else {
@@ -286,8 +411,6 @@ export function QuantLoomChart({
 
     const plugin = createSeriesMarkers(candleSeries, [])
     markersPluginRef.current = plugin
-
-    chart.timeScale().fitContent()
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0]
@@ -302,12 +425,86 @@ export function QuantLoomChart({
 
     return () => {
       observer.disconnect()
+      chartRef.current = null
       candleSeriesRef.current = null
+      smaSeriesRef.current = null
+      emaSeriesRef.current = null
+      vwapSeriesRef.current = null
+      bbUpperSeriesRef.current = null
+      bbLowerSeriesRef.current = null
+      rsiSeriesRef.current = null
       volumeSeriesRef.current = null
       markersPluginRef.current = null
+      fitDoneForDatasetRef.current = ''
       chart.remove()
     }
-  }, [sortedBars, timeframe, displayTimeframe, theme, overlays])
+  }, [hasBars, timeframe, displayTimeframe, theme, overlays])
+
+  useEffect(() => {
+    const candleSeries = candleSeriesRef.current
+    if (!candleSeries || activeBars.length === 0) return
+
+    candleSeries.setData(
+      activeBars.map((bar) => ({
+        time: bar.timestamp as Time,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+      })),
+    )
+    lastBarRef.current = activeBars.at(-1) ?? null
+
+    if (smaSeriesRef.current) {
+      smaSeriesRef.current.setData(
+        computeSMA(activeBars, 20).map((pt) => ({ time: pt.time as Time, value: pt.value })),
+      )
+    }
+    if (emaSeriesRef.current) {
+      emaSeriesRef.current.setData(
+        computeEMA(activeBars, 21).map((pt) => ({ time: pt.time as Time, value: pt.value })),
+      )
+    }
+    if (vwapSeriesRef.current) {
+      vwapSeriesRef.current.setData(
+        computeVWAP(activeBars).map((pt) => ({ time: pt.time as Time, value: pt.value })),
+      )
+    }
+    if (bbUpperSeriesRef.current && bbLowerSeriesRef.current) {
+      const bb = computeBollingerBands(activeBars, 20, 2)
+      bbUpperSeriesRef.current.setData(
+        bb.map((pt) => ({ time: pt.time as Time, value: pt.upper })),
+      )
+      bbLowerSeriesRef.current.setData(
+        bb.map((pt) => ({ time: pt.time as Time, value: pt.lower })),
+      )
+    }
+    if (rsiSeriesRef.current) {
+      rsiSeriesRef.current.setData(
+        computeRSI(activeBars, 14).map((pt) => ({ time: pt.time as Time, value: pt.value })),
+      )
+    }
+    if (volumeSeriesRef.current) {
+      volumeSeriesRef.current.setData(
+        activeBars.map((bar) => ({
+          time: bar.timestamp as Time,
+          value: bar.volume,
+          color:
+            bar.close >= bar.open
+              ? getThemeTokenAlpha(theme, '--accent-emerald', 0.48)
+              : getThemeTokenAlpha(theme, '--accent-crimson', 0.48),
+        })),
+      )
+    }
+
+    const datasetKey = `${symbol}:${displayTimeframe}:${sortedBars.length}`
+    if (!replayActive && fitDoneForDatasetRef.current !== datasetKey) {
+      chartRef.current?.timeScale().fitContent()
+      fitDoneForDatasetRef.current = datasetKey
+    } else if (replayActive && activeBars.length <= 2) {
+      chartRef.current?.timeScale().fitContent()
+    }
+  }, [activeBars, displayTimeframe, replayActive, sortedBars.length, symbol, theme, overlays])
 
   useEffect(() => {
     const series = candleSeriesRef.current
@@ -316,37 +513,37 @@ export function QuantLoomChart({
     priceLinesRef.current = priceLines.filter((line) => Number.isFinite(line.price) && line.price > 0).map((line) => series.createPriceLine({
       price: line.price,
       title: line.label,
-      color: themeColor(line.colorToken),
+      color: getThemeToken(theme, line.colorToken),
       lineWidth: 1,
       lineStyle: 2,
       axisLabelVisible: true,
-      axisLabelColor: themeColor(line.colorToken),
+      axisLabelColor: getThemeToken(theme, line.colorToken),
     }))
     return () => {
       priceLinesRef.current.forEach((line) => series.removePriceLine(line))
       priceLinesRef.current = []
     }
-  }, [priceLines, sortedBars, theme])
+  }, [priceLines, sortedBars, theme, overlays])
 
   // Apply Buy/Sell execution markers via v5 markers plugin
   useEffect(() => {
     const plugin = markersPluginRef.current
     if (!plugin) return
-    const formatted: SeriesMarker<Time>[] = [...markers]
+    const formatted: SeriesMarker<Time>[] = [...activeMarkers]
       .sort((a, b) => a.time - b.time)
       .map((m) => ({
         time: m.time as Time,
         position: m.side === 'buy' ? 'belowBar' : 'aboveBar',
-        color: themeColor(m.side === 'buy' ? '--accent-emerald' : '--accent-crimson'),
+        color: getThemeToken(theme, m.side === 'buy' ? '--accent-emerald' : '--accent-crimson'),
         shape: m.side === 'buy' ? 'arrowUp' : 'arrowDown',
         text: m.text ?? m.side.toUpperCase(),
       }))
     plugin.setMarkers(formatted)
-  }, [markers, sortedBars])
+  }, [activeMarkers, activeBars, theme, overlays])
 
   // Real-time tick updates via series.update()
   useEffect(() => {
-    if (!latestTick || !candleSeriesRef.current || !lastBarRef.current) return
+    if (replayActive || !latestTick || !candleSeriesRef.current || !lastBarRef.current) return
     const prevBar = lastBarRef.current
     const step = TIMEFRAME_SECONDS[displayTimeframe]
     const tickBucket = Math.floor(latestTick.timestamp / step) * step
@@ -386,22 +583,37 @@ export function QuantLoomChart({
         value: nextBar.volume,
         color:
           nextBar.close >= nextBar.open
-            ? colorWithAlpha('--accent-emerald', 0.48)
-            : colorWithAlpha('--accent-crimson', 0.48),
+            ? getThemeTokenAlpha(theme, '--accent-emerald', 0.48)
+            : getThemeTokenAlpha(theme, '--accent-crimson', 0.48),
       })
     }
-  }, [latestTick, timeframe, displayTimeframe])
+  }, [replayActive, latestTick, timeframe, displayTimeframe, theme])
 
-  const displayPrice = latestTick?.price ?? sortedBars.at(-1)?.close
+  const displayPrice = replayActive
+    ? replaySlice.currentBar?.close
+    : (latestTick?.price ?? sortedBars.at(-1)?.close)
   const decimals = displayPrice !== undefined && displayPrice < 10 ? 4 : 2
 
+  const handleToggleReplay = () => {
+    if (replayActive) {
+      setReplayPlaying(false)
+      setReplayActive(false)
+      fitDoneForDatasetRef.current = ''
+      return
+    }
+    const startCursor = Math.max(1, Math.floor(sortedBars.length * 0.25) || 1)
+    setReplayCursor(startCursor)
+    setReplayPlaying(false)
+    setReplayActive(true)
+  }
+
   return (
-    <div data-chart-theme={theme} className="flex h-full flex-col bg-[var(--ql-bg)]">
-      {/* Chart Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 py-1.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="font-display font-semibold text-[var(--ql-text)]">{symbol}</span>
-          <span className="font-mono font-semibold text-[var(--accent-cyan)]">
+    <div data-chart-theme={theme} className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--ql-bg)]">
+      {/* Compact Single-Row Chart Toolbar */}
+      <div className="flex h-9 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto whitespace-nowrap">
+          <span className="shrink-0 font-display font-semibold text-[var(--text-primary)]">{symbol}</span>
+          <span className="font-mono font-semibold tabular-nums text-[var(--accent-cyan)]">
             {displayPrice !== undefined ? displayPrice.toFixed(decimals) : '--'}
           </span>
 
@@ -409,7 +621,7 @@ export function QuantLoomChart({
           <div
             role="group"
             aria-label="Chart timeframe"
-            className="inline-flex items-center rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] p-0.5 font-mono text-[11px]"
+            className="inline-flex items-center gap-0.5 font-mono text-[11px]"
           >
             {TIMEFRAMES.map((tf) => (
               <button
@@ -422,8 +634,8 @@ export function QuantLoomChart({
                 disabled={!onChartTimeframeChange && tf === '4h'}
                 className={`rounded px-1.5 py-0.5 transition ${
                   displayTimeframe === tf
-                    ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
-                    : 'text-[var(--ql-muted)] hover:text-[var(--ql-text)] disabled:cursor-not-allowed disabled:opacity-40'
+                    ? 'bg-[var(--bg-elevated)] font-semibold text-[var(--accent-blue)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40'
                 }`}
               >
                 {tf === '1h' ? '1H' : tf === '4h' ? '4H' : tf === '1d' ? '1D' : tf}
@@ -431,45 +643,67 @@ export function QuantLoomChart({
             ))}
           </div>
 
-          {/* Indicator Overlay Toggles */}
-          <div className="hidden sm:flex items-center gap-1 font-mono text-[11px]">
-            {(
-              [
-                { key: 'sma', label: 'SMA', dot: 'var(--accent-amber)' },
-                { key: 'ema', label: 'EMA', dot: 'var(--accent-blue)' },
-                { key: 'vwap', label: 'VWAP', dot: 'var(--accent-cyan)' },
-                { key: 'volume', label: 'VOL', dot: 'var(--accent-emerald)' },
-              ] as const
-            ).map((item) => {
-              const active = overlays[item.key]
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() =>
-                    setOverlays((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
-                  }
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 transition ${
-                    active
-                      ? 'border-[var(--ql-border)] bg-[var(--ql-bg)] text-[var(--ql-text)]'
-                      : 'border-transparent text-[var(--ql-muted)] opacity-60 hover:opacity-100'
-                  }`}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: item.dot }}
-                  />
-                  <span>{item.label}</span>
-                </button>
-              )
-            })}
+          {/* Progressive Disclosure Indicator Dropdown */}
+          <div ref={indicatorsMenuRef} className="relative">
+            <button
+              type="button"
+              aria-expanded={indicatorsOpen}
+              onClick={() => setIndicatorsOpen((prev) => !prev)}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] transition ${
+                indicatorsOpen
+                  ? 'border-[var(--accent-blue)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:border-[var(--accent-blue)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>Indicators ({activeIndicatorCount})</span>
+              <ChevronDown className="h-3 w-3" />
+            </button>
+
+            {indicatorsOpen && (
+              <div className="absolute left-0 top-7 z-40 w-48 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow-lg">
+                <p className="mb-1.5 px-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Chart Overlays &amp; Panes
+                </p>
+                {(
+                  [
+                    { key: 'sma', label: 'SMA (20)', dot: 'var(--accent-amber)' },
+                    { key: 'ema', label: 'EMA (21)', dot: 'var(--accent-blue)' },
+                    { key: 'vwap', label: 'VWAP Session', dot: 'var(--accent-cyan)' },
+                    { key: 'bb', label: 'Bollinger (20,2)', dot: 'var(--accent-indigo)' },
+                    { key: 'rsi', label: 'RSI Pane (14)', dot: 'var(--accent-amber)' },
+                    { key: 'volume', label: 'Volume Pane', dot: 'var(--accent-emerald)' },
+                  ] as const
+                ).map((item) => (
+                  <label
+                    key={item.key}
+                    className="flex cursor-pointer items-center justify-between rounded px-1.5 py-1 font-mono text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: item.dot }}
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={overlays[item.key]}
+                      onChange={() =>
+                        setOverlays((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Provider Switcher + Badge */}
-        <div className="flex items-center gap-2">
+        {/* Provider Switcher + Replay + Snapshot */}
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           {providerStatus?.badge && (
-            <span className="rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
+            <span className="hidden xl:inline-block rounded border border-[color-mix(in_srgb,var(--accent-amber)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent-amber)_15%,transparent)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-amber)]">
               {providerStatus.badge}
             </span>
           )}
@@ -477,7 +711,7 @@ export function QuantLoomChart({
             aria-label="Market data provider"
             value={provider}
             onChange={(e) => onProviderChange(e.target.value as MarketProviderName)}
-            className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
+            className="h-6 max-w-[92px] rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-1.5 font-mono text-[11px] text-[var(--ql-text)] outline-none focus:border-[var(--accent-blue)]"
           >
             {PROVIDERS.map((p) => (
               <option key={p.value} value={p.value}>
@@ -485,9 +719,71 @@ export function QuantLoomChart({
               </option>
             ))}
           </select>
-          <button type="button" onClick={() => setSnapshotOpen(true)} title="Capture chart snapshot" aria-label="Capture chart snapshot" className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"><Camera className="h-3.5 w-3.5" /><span className="hidden sm:inline">Snapshot</span></button>
+          <button
+            type="button"
+            onClick={handleToggleReplay}
+            disabled={sortedBars.length === 0}
+            aria-label="Toggle Market Replay"
+            title="Synchronized bar-by-bar Market Replay"
+            className={`inline-flex h-6 items-center gap-1 rounded border px-1.5 font-mono text-[10px] transition ${
+              replayActive
+                ? 'border-[var(--accent-blue)] bg-[color-mix(in_srgb,var(--accent-blue)_15%,transparent)] text-[var(--accent-blue)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40'
+            }`}
+          >
+            <History className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">Replay</span>
+          </button>
+          <button type="button" onClick={() => setSnapshotOpen(true)} title="Capture chart snapshot" aria-label="Capture chart snapshot" className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border-subtle)] px-1.5 font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"><Camera className="h-3.5 w-3.5 shrink-0" /><span className="hidden 2xl:inline">Snapshot</span></button>
         </div>
       </div>
+
+      {replayActive && sortedBars.length > 0 && (
+        <MarketReplayToolbar
+          playing={replayPlaying}
+          speed={replaySpeed}
+          telemetry={replayTelemetry}
+          symbol={symbol}
+          hasPrevSignal={prevSignalCursor < safeReplayCursor}
+          hasNextSignal={nextSignalCursor > safeReplayCursor}
+          onTogglePlay={() => {
+            if (safeReplayCursor >= sortedBars.length) {
+              setReplayCursor(1)
+            }
+            setReplayPlaying((prev) => !prev)
+          }}
+          onStepBack={() => {
+            setReplayPlaying(false)
+            setReplayCursor((prev) => normalizeReplayCursor(prev - 1, sortedBars.length))
+          }}
+          onStepForward={() => {
+            setReplayPlaying(false)
+            setReplayCursor((prev) => normalizeReplayCursor(prev + 1, sortedBars.length))
+          }}
+          onPrevSignal={() => {
+            setReplayPlaying(false)
+            setReplayCursor(prevSignalCursor)
+          }}
+          onNextSignal={() => {
+            setReplayPlaying(false)
+            setReplayCursor(nextSignalCursor)
+          }}
+          onResetStart={() => {
+            setReplayPlaying(false)
+            setReplayCursor(1)
+          }}
+          onScrub={(nextCursor) => {
+            setReplayPlaying(false)
+            setReplayCursor(normalizeReplayCursor(nextCursor, sortedBars.length))
+          }}
+          onSpeedChange={setReplaySpeed}
+          onExit={() => {
+            setReplayPlaying(false)
+            setReplayActive(false)
+            fitDoneForDatasetRef.current = ''
+          }}
+        />
+      )}
 
       {/* Chart Canvas */}
       <div className="relative min-h-[260px] flex-1 w-full">

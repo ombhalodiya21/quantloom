@@ -1498,3 +1498,89 @@ export interface LoomAgentResponse {
   notebook_id?: string | null
   paper_run_id?: string | null
 }
+
+export type VisualIndicatorKind =
+  | 'SMA'
+  | 'EMA'
+  | 'RSI'
+  | 'ATR'
+  | 'VWAP'
+  | 'BB_UPPER'
+  | 'BB_LOWER'
+  | 'PRICE'
+
+export type VisualConditionOperator =
+  | 'cross_above'
+  | 'cross_below'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+
+export type VisualSizingMode =
+  | 'fixed_pct'
+  | 'risk_atr'
+  | 'equal_weight'
+  | 'fixed_units'
+
+export interface VisualIndicatorSpec {
+  id: string
+  kind: VisualIndicatorKind
+  period: number
+  source: 'close' | 'open' | 'high' | 'low'
+  std_dev: string
+}
+
+export interface VisualConditionSpec {
+  left: string
+  operator: VisualConditionOperator
+  right: string
+}
+
+export interface VisualRuleGroupSpec {
+  combinator: 'AND' | 'OR'
+  conditions: VisualConditionSpec[]
+}
+
+export interface VisualExitSpec {
+  stop_loss_pct: string | null
+  take_profit_pct: string | null
+  trailing_stop_pct: string | null
+  exit_on_opposite_signal: boolean
+  indicator_exit: VisualRuleGroupSpec | null
+}
+
+export interface VisualPositionSizingSpec {
+  mode: VisualSizingMode
+  allocation_pct: string
+  risk_pct_per_trade: string
+  atr_period: number
+  atr_multiplier: string
+  fixed_units: string
+}
+
+export interface VisualStrategySpec {
+  name: string
+  universe: string[]
+  timeframe: MarketTimeframe | '4h'
+  indicators: VisualIndicatorSpec[]
+  entry_rules: VisualRuleGroupSpec
+  exit_rules: VisualExitSpec
+  position_sizing: VisualPositionSizingSpec
+}
+
+export interface VisualCompileResponse {
+  class_name: string
+  code: string
+  ast_valid: boolean
+  markers: Array<{
+    line: number
+    col: number
+    endLine: number
+    endCol: number
+    severity: string
+    message: string
+  }>
+  warmup_bars: number
+  summary: string
+}

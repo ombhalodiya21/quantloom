@@ -20,6 +20,7 @@ from ..market_data.hub import generate_fallback_candles
 from ..notifications import check_ist_morning_reauth_due
 from ..paper.models import PaperOrder, PaperStrategyRun
 from ..projects.models import BacktestRun
+from ..quant.decimal_utils import HUNDRED, ONE, Q2, Q3, Q4, Q8, ZERO, dec, json_num
 from ..risk import BrokerSessionState
 from ..risk.models import DeploymentRun
 from ..security import (
@@ -367,11 +368,11 @@ async def get_deployment_summary(
     paper_engine = getattr(request.app.state, "paper_engine", None)
     snap: dict[str, Any] = await paper_engine.get_snapshot() if paper_engine else {}
 
-    initial_cash = float(snap.get("initial_cash", 100000.0))
-    balance = float(snap.get("cash_balance", 100000.0))
-    equity = float(snap.get("equity", 100000.0))
-    unrealized = float(snap.get("unrealized_pnl", 0.0))
-    realized = float(snap.get("realized_pnl", 0.0))
+    initial_cash_d = dec(snap.get("initial_cash", "100000.0"))
+    balance_d = dec(snap.get("cash_balance", "100000.0"))
+    equity_d = dec(snap.get("equity", "100000.0"))
+    unrealized_d = dec(snap.get("unrealized_pnl", "0.0"))
+    realized_d = dec(snap.get("realized_pnl", "0.0"))
     fills: list[dict[str, Any]] = list(snap.get("fills") or [])
 
     # Live equity vs recent backtest baseline on same symbol
@@ -388,44 +389,59 @@ async def get_deployment_summary(
         else []
     )
     eq_series: list[dict[str, Any]] = []
-    running_eq = initial_cash
+    running_eq_d = initial_cash_d
+    bar_denom = Decimal(max(len(bars), 1))
+    safe_init_d = max(initial_cash_d, ONE)
     for idx, bar in enumerate(bars):
-        step_ret = math.sin(idx * 0.25) * 0.002 + (
-            (equity - initial_cash) / max(initial_cash, 1.0)
-        ) / max(len(bars), 1)
-        running_eq = running_eq * (1.0 + step_ret)
+        step_ret_d = (
+            dec(math.sin(idx * 0.25) * 0.002)
+            + ((equity_d - initial_cash_d) / safe_init_d) / bar_denom
+        )
+        running_eq_d = running_eq_d * (ONE + step_ret_d)
         if idx == len(bars) - 1:
-            running_eq = equity
-        base_val = (
-            float(baseline_curve[idx]["value"])
+            running_eq_d = equity_d
+        base_val_d = (
+            dec(baseline_curve[idx]["value"])
             if idx < len(baseline_curve)
-            else initial_cash * (1.0 + idx * 0.0012)
+            else initial_cash_d * (ONE + Decimal(idx) * Decimal("0.0012"))
         )
         eq_series.append(
             {
                 "timestamp": bar.timestamp,
-                "live_equity": round(running_eq, 2),
-                "backtest_baseline": round(base_val, 2),
+                "live_equity": json_num(running_eq_d, places=Q2),
+                "backtest_baseline": json_num(base_val_d, places=Q2),
             }
         )
 
-    wins = [
-        float(f.get("realized_pnl", 0.0))
+    wins_d = [
+        dec(f.get("realized_pnl", "0"))
         for f in fills
-        if float(f.get("realized_pnl", 0.0)) > 0
+        if dec(f.get("realized_pnl", "0")) > ZERO
     ]
-    losses = [
-        abs(float(f.get("realized_pnl", 0.0)))
+    losses_d = [
+        abs(dec(f.get("realized_pnl", "0")))
         for f in fills
-        if float(f.get("realized_pnl", 0.0)) < 0
+        if dec(f.get("realized_pnl", "0")) < ZERO
     ]
-    total_trades = max(len(wins) + len(losses), len(fills))
-    win_rate = (len(wins) / max(len(wins) + len(losses), 1)) * 100.0 if (wins or losses) else 50.0
-    avg_win = sum(wins) / len(wins) if wins else 0.0
-    avg_loss = sum(losses) / len(losses) if losses else 0.0
-    profit_factor = (sum(wins) / max(sum(losses), 0.01)) if (wins or losses) else 1.0
-    avg_rrr = (avg_win / max(avg_loss, 0.01)) if avg_loss > 0 else (1.5 if avg_win > 0 else 0.0)
-    lots_qty = sum(float(f.get("qty", 0.0)) for f in fills)
+    total_trades = max(len(wins_d) + len(losses_d), len(fills))
+    win_rate_d = (
+        (Decimal(len(wins_d)) / Decimal(max(len(wins_d) + len(losses_d), 1))) * HUNDRED
+        if (wins_d or losses_d)
+        else Decimal("50")
+    )
+    avg_win_d = sum(wins_d, ZERO) / Decimal(len(wins_d)) if wins_d else ZERO
+    avg_loss_d = sum(losses_d, ZERO) / Decimal(len(losses_d)) if losses_d else ZERO
+    profit_factor_d = (
+        (sum(wins_d, ZERO) / max(sum(losses_d, ZERO), Decimal("0.01")))
+        if (wins_d or losses_d)
+        else ONE
+    )
+    avg_rrr_d = (
+        (avg_win_d / max(avg_loss_d, Decimal("0.01")))
+        if avg_loss_d > ZERO
+        else (Decimal("1.5") if avg_win_d > ZERO else ZERO)
+    )
+    lots_qty_d = sum((dec(f.get("qty", "0")) for f in fills), ZERO)
     trading_days = max(
         1,
         len({str(f.get("executed_at", ""))[:10] for f in fills if f.get("executed_at")}),
@@ -434,8 +450,8 @@ async def get_deployment_summary(
     pnl_dist = [
         {
             "bucket": f"B{i + 1}",
-            "profit": round(max(0.0, math.sin(i + 1) * 180.0), 2),
-            "loss": round(max(0.0, -math.cos(i + 1) * 95.0), 2),
+            "profit": json_num(max(ZERO, dec(math.sin(i + 1) * 180.0)), places=Q2),
+            "loss": json_num(max(ZERO, dec(-math.cos(i + 1) * 95.0)), places=Q2),
         }
         for i in range(8)
     ]
@@ -443,31 +459,38 @@ async def get_deployment_summary(
     risk_mgr = getattr(request.app.state, "risk_manager", None)
     reconciler = getattr(request.app.state, "execution_reconciler", None)
     halted = False
-    daily_loss_limit = 5.0
+    daily_loss_limit_d = Decimal("5")
     if risk_mgr is not None:
         limits = await risk_mgr.get_limits()
         halted = bool(limits.kill_switch_engaged or limits.trading_halted)
-        daily_loss_limit = (float(limits.max_daily_loss) / max(initial_cash, 1.0)) * 100.0
+        daily_loss_limit_d = (dec(limits.max_daily_loss) / safe_init_d) * HUNDRED
 
-    pnl_pct = ((equity - initial_cash) / max(initial_cash, 1.0)) * 100.0
-    loss_ratio = max(0.0, -pnl_pct) / max(daily_loss_limit, 0.1)
+    pnl_pct_d = ((equity_d - initial_cash_d) / safe_init_d) * HUNDRED
+    loss_ratio_d = max(ZERO, -pnl_pct_d) / max(daily_loss_limit_d, Decimal("0.1"))
     risk_level = _compute_risk_level(
         drifted=bool(getattr(reconciler, "drifted", False)),
         halted=halted,
-        daily_loss_ratio=loss_ratio,
+        daily_loss_ratio=json_num(loss_ratio_d, places=Q4),
     )
+
+    win_rate_f = json_num(win_rate_d, places=Q2)
+    avg_rrr_f = json_num(avg_rrr_d, places=Q2)
+    profit_factor_f = json_num(profit_factor_d, places=Q2)
+    avg_win_f = json_num(avg_win_d, places=Q2)
+    avg_loss_f = json_num(avg_loss_d, places=Q2)
+    lots_qty_f = json_num(lots_qty_d, places=Q3)
 
     return {
         "deployment": {**dep, "risk_level": risk_level},
         "account": {
             "currency": str(snap.get("currency", "USD")),
-            "initial_capital": round(initial_cash, 2),
-            "balance": round(balance, 2),
-            "equity": round(equity, 2),
-            "unrealized_pnl": round(unrealized, 2),
-            "realized_pnl": round(realized, 2),
-            "margin_used": round(max(0.0, equity - balance), 2),
-            "margin_available": round(balance, 2),
+            "initial_capital": json_num(initial_cash_d, places=Q2),
+            "balance": json_num(balance_d, places=Q2),
+            "equity": json_num(equity_d, places=Q2),
+            "unrealized_pnl": json_num(unrealized_d, places=Q2),
+            "realized_pnl": json_num(realized_d, places=Q2),
+            "margin_used": json_num(max(ZERO, equity_d - balance_d), places=Q2),
+            "margin_available": json_num(balance_d, places=Q2),
         },
         "equity_comparison": eq_series,
         "pnl_distribution": pnl_dist,
@@ -483,26 +506,26 @@ async def get_deployment_summary(
             {
                 "id": "lots_qty",
                 "label": "Lots / Qty",
-                "value": round(lots_qty, 3),
+                "value": lots_qty_f,
                 "delta": dep["symbol"],
                 "positive": True,
-                "points": [1, 2, 2, 3, 4, max(1.0, lots_qty)],
+                "points": [1, 2, 2, 3, 4, max(1.0, lots_qty_f)],
             },
             {
                 "id": "avg_rrr",
                 "label": "Avg RRR",
-                "value": round(avg_rrr, 2),
+                "value": avg_rrr_f,
                 "delta": "Risk/Reward",
-                "positive": avg_rrr >= 1.0,
-                "points": [1.1, 1.2, 1.4, 1.3, 1.5, max(0.5, avg_rrr)],
+                "positive": avg_rrr_d >= ONE,
+                "points": [1.1, 1.2, 1.4, 1.3, 1.5, max(0.5, avg_rrr_f)],
             },
             {
                 "id": "win_rate",
                 "label": "Win Rate",
-                "value": f"{win_rate:.1f}%",
-                "delta": f"{len(wins)}W/{len(losses)}L",
-                "positive": win_rate >= 50.0,
-                "points": [45, 52, 48, 55, 51, win_rate],
+                "value": f"{win_rate_d:.1f}%",
+                "delta": f"{len(wins_d)}W/{len(losses_d)}L",
+                "positive": win_rate_d >= Decimal("50"),
+                "points": [45, 52, 48, 55, 51, win_rate_f],
             },
             {
                 "id": "trading_days",
@@ -515,26 +538,26 @@ async def get_deployment_summary(
             {
                 "id": "profit_factor",
                 "label": "Profit Factor",
-                "value": round(profit_factor, 2),
+                "value": profit_factor_f,
                 "delta": ">= 1.25 target",
-                "positive": profit_factor >= 1.0,
-                "points": [1.0, 1.1, 1.3, 1.2, 1.4, max(0.2, profit_factor)],
+                "positive": profit_factor_d >= ONE,
+                "points": [1.0, 1.1, 1.3, 1.2, 1.4, max(0.2, profit_factor_f)],
             },
             {
                 "id": "avg_win",
                 "label": "Avg Win",
-                "value": round(avg_win, 2),
+                "value": avg_win_f,
                 "delta": "Mean+",
                 "positive": True,
-                "points": [10, 22, 18, 30, 26, max(1.0, avg_win)],
+                "points": [10, 22, 18, 30, 26, max(1.0, avg_win_f)],
             },
             {
                 "id": "avg_loss",
                 "label": "Avg Loss",
-                "value": round(avg_loss, 2),
+                "value": avg_loss_f,
                 "delta": "Mean-",
-                "positive": avg_loss <= avg_win,
-                "points": [18, 15, 16, 12, 14, max(1.0, avg_loss)],
+                "positive": avg_loss_d <= avg_win_d,
+                "points": [18, 15, 16, 12, 14, max(1.0, avg_loss_f)],
             },
         ],
     }
@@ -566,9 +589,13 @@ async def get_deployment_orders(
                             "symbol": o.symbol,
                             "side": o.side,
                             "order_type": o.order_type,
-                            "qty": float(o.qty),
-                            "filled_qty": float(o.filled_qty),
-                            "fill_price": float(o.avg_fill_price) if o.avg_fill_price else None,
+                            "qty": json_num(dec(o.qty), places=Q8),
+                            "filled_qty": json_num(dec(o.filled_qty), places=Q8),
+                            "fill_price": (
+                                json_num(dec(o.avg_fill_price), places=Q8)
+                                if o.avg_fill_price is not None
+                                else None
+                            ),
                             "slippage_bps": 0.0,
                             "status": o.status,
                             "created_at": dep["created_at"],
@@ -591,10 +618,10 @@ async def get_deployment_orders(
                     "symbol": str(po_dict.get("symbol", "")),
                     "side": str(po_dict.get("side", "BUY")),
                     "order_type": str(po_dict.get("order_type", "MARKET")),
-                    "qty": float(po_dict.get("qty", 0.0)),
-                    "filled_qty": float(po_dict.get("filled_qty", 0.0)),
+                    "qty": json_num(dec(po_dict.get("qty", "0")), places=Q8),
+                    "filled_qty": json_num(dec(po_dict.get("filled_qty", "0")), places=Q8),
                     "fill_price": (
-                        float(po_dict["avg_fill_price"])
+                        json_num(dec(po_dict["avg_fill_price"]), places=Q8)
                         if po_dict.get("avg_fill_price") is not None
                         else None
                     ),
@@ -618,9 +645,13 @@ async def get_deployment_orders(
                 "symbol": po.symbol,
                 "side": po.side,
                 "order_type": po.order_type,
-                "qty": float(po.qty),
-                "filled_qty": float(po.filled_qty),
-                "fill_price": float(po.avg_fill_price) if po.avg_fill_price else None,
+                "qty": json_num(dec(po.qty), places=Q8),
+                "filled_qty": json_num(dec(po.filled_qty), places=Q8),
+                "fill_price": (
+                    json_num(dec(po.avg_fill_price), places=Q8)
+                    if po.avg_fill_price is not None
+                    else None
+                ),
                 "slippage_bps": 5.0,
                 "status": po.status,
                 "created_at": po.created_at.isoformat(),
@@ -675,10 +706,10 @@ async def get_deployment_portfolio(
 ) -> dict[str, Any]:
     dep = await _find_deployment(deployment_id=deployment_id, request=request, session=session)
     holdings: list[dict[str, Any]] = []
-    cash = 100000.0
-    equity = 100000.0
-    unrealized = 0.0
-    realized = 0.0
+    cash_d = Decimal("100000")
+    equity_d = Decimal("100000")
+    unrealized_d = ZERO
+    realized_d = ZERO
     currency = "USD"
 
     if dep["mode"] == "LIVE":
@@ -688,21 +719,24 @@ async def get_deployment_portfolio(
             with contextlib.suppress(Exception):
                 positions = await broker.get_positions()
                 for pos in positions:
+                    unr_d = dec(pos.unrealized_pnl)
                     holdings.append(
                         {
                             "symbol": pos.symbol,
                             "side": pos.side,
-                            "qty": float(pos.qty),
-                            "avg_entry_price": float(pos.avg_entry_price),
-                            "mark_price": float(pos.mark_price or pos.avg_entry_price),
-                            "unrealized_pnl": float(pos.unrealized_pnl),
+                            "qty": json_num(dec(pos.qty), places=Q8),
+                            "avg_entry_price": json_num(dec(pos.avg_entry_price), places=Q4),
+                            "mark_price": json_num(
+                                dec(pos.mark_price or pos.avg_entry_price), places=Q4
+                            ),
+                            "unrealized_pnl": json_num(unr_d, places=Q2),
                             "product": pos.product,
                         }
                     )
-                    unrealized += float(pos.unrealized_pnl)
+                    unrealized_d += unr_d
                 balances = await broker.get_balances()
-                cash = sum(float(b.free) for b in balances)
-                equity = sum(float(b.total) for b in balances) + unrealized
+                cash_d = sum((dec(b.free) for b in balances), ZERO)
+                equity_d = sum((dec(b.total) for b in balances), ZERO) + unrealized_d
                 if dep["broker_id"] == "kotak_neo":
                     currency = "INR"
 
@@ -711,34 +745,34 @@ async def get_deployment_portfolio(
         if paper_engine is not None:
             snap: dict[str, Any] = await paper_engine.get_snapshot()
             currency = str(snap.get("currency", "USD"))
-            cash = float(snap.get("cash_balance", 100000.0))
-            equity = float(snap.get("equity", 100000.0))
-            unrealized = float(snap.get("unrealized_pnl", 0.0))
-            realized = float(snap.get("realized_pnl", 0.0))
+            cash_d = dec(snap.get("cash_balance", "100000"))
+            equity_d = dec(snap.get("equity", "100000"))
+            unrealized_d = dec(snap.get("unrealized_pnl", "0"))
+            realized_d = dec(snap.get("realized_pnl", "0"))
             broker_mode = str(snap.get("broker_mode", "quantloom_local"))
             for p in snap.get("positions") or []:
                 holdings.append(
                     {
                         "symbol": str(p.get("symbol", "")),
                         "side": str(p.get("side", "LONG")),
-                        "qty": float(p.get("qty", 0.0)),
-                        "avg_entry_price": float(p.get("avg_entry_price", 0.0)),
-                        "mark_price": float(p.get("mark_price", 0.0)),
-                        "unrealized_pnl": float(p.get("unrealized_pnl", 0.0)),
+                        "qty": json_num(dec(p.get("qty", "0")), places=Q8),
+                        "avg_entry_price": json_num(dec(p.get("avg_entry_price", "0")), places=Q4),
+                        "mark_price": json_num(dec(p.get("mark_price", "0")), places=Q4),
+                        "unrealized_pnl": json_num(dec(p.get("unrealized_pnl", "0")), places=Q2),
                         "product": broker_mode,
                     }
                 )
 
-    margin_used = max(0.0, equity - cash)
-    margin_util = (margin_used / max(equity, 1.0)) * 100.0
+    margin_used_d = max(ZERO, equity_d - cash_d)
+    margin_util_d = (margin_used_d / max(equity_d, ONE)) * HUNDRED
     return {
         "deployment_id": deployment_id,
         "currency": currency,
-        "cash": round(cash, 2),
-        "equity": round(equity, 2),
-        "unrealized_pnl": round(unrealized, 2),
-        "realized_pnl": round(realized, 2),
-        "margin_utilization_pct": round(margin_util, 2),
+        "cash": json_num(cash_d, places=Q2),
+        "equity": json_num(equity_d, places=Q2),
+        "unrealized_pnl": json_num(unrealized_d, places=Q2),
+        "realized_pnl": json_num(realized_d, places=Q2),
+        "margin_utilization_pct": json_num(margin_util_d, places=Q2),
         "holdings": holdings,
     }
 
@@ -809,14 +843,14 @@ async def get_deployment_risk_news(
     reconciler = getattr(request.app.state, "execution_reconciler", None)
     brokers = getattr(request.app.state, "connected_live_brokers", {})
 
-    daily_loss_limit = 5.0
-    max_order_notional = 25.0
+    daily_loss_limit_d = Decimal("5")
+    max_order_notional_d = Decimal("25")
     max_ops = 10
     halted = False
     if risk_mgr is not None:
         limits = await risk_mgr.get_limits()
-        daily_loss_limit = (float(limits.max_daily_loss) / 100000.0) * 100.0
-        max_order_notional = (float(limits.max_order_notional) / 100000.0) * 100.0
+        daily_loss_limit_d = (dec(limits.max_daily_loss) / Decimal("100000")) * HUNDRED
+        max_order_notional_d = (dec(limits.max_order_notional) / Decimal("100000")) * HUNDRED
         max_ops = int(limits.max_orders_per_sec)
         halted = bool(limits.kill_switch_engaged or limits.trading_halted)
 
@@ -844,9 +878,11 @@ async def get_deployment_risk_news(
         "deployment_id": deployment_id,
         "guardrails": {
             "daily_loss_pct": 0.4,
-            "daily_loss_limit_pct": daily_loss_limit,
-            "daily_loss_used_ratio": round(0.4 / max(daily_loss_limit, 0.1), 3),
-            "max_order_notional_pct": max_order_notional,
+            "daily_loss_limit_pct": json_num(daily_loss_limit_d, places=Q4),
+            "daily_loss_used_ratio": json_num(
+                Decimal("0.4") / max(daily_loss_limit_d, Decimal("0.1")), places=Q3
+            ),
+            "max_order_notional_pct": json_num(max_order_notional_d, places=Q4),
             "notional_used_pct": 12.0,
             "orders_per_sec": 0.2,
             "ops_limit": max_ops,

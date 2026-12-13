@@ -7,6 +7,7 @@ from typing import Any
 from ..backtest.strategy import BarEvent, Strategy, StrategyContext
 from ..backtest.worker import _apply_resource_limits, _format_strategy_exception, _safe_builtins
 from ..market_data.base import OHLCVBar
+from ..quant.decimal_utils import Q8, dec, json_num
 
 
 def _compile_strategy(
@@ -52,7 +53,7 @@ def main() -> None:
         code = str(init_payload["code"])
         symbol = str(init_payload["symbol"])
         timeframe = str(init_payload.get("timeframe", "1m"))
-        initial_cash = float(init_payload.get("initial_cash", 100000.0))
+        initial_cash = json_num(dec(init_payload.get("initial_cash", "100000.0")), places=Q8)
         seed_bars = [OHLCVBar.model_validate(item) for item in init_payload.get("seed_bars", [])]
 
         strategy, context = _compile_strategy(code, symbol, timeframe, initial_cash)
@@ -84,18 +85,20 @@ def main() -> None:
                 continue
             step_payload = json.loads(stripped)
             raw_bar = step_payload["bar"]
-            context.cash = float(step_payload.get("cash", context.cash))
+            context.cash = json_num(dec(step_payload.get("cash", context.cash)), places=Q8)
             positions = step_payload.get("positions")
             if isinstance(positions, dict):
-                context.positions = {str(k).upper(): float(v) for k, v in positions.items()}
+                context.positions = {
+                    str(k).upper(): json_num(dec(v), places=Q8) for k, v in positions.items()
+                }
 
             bar_ev = BarEvent(
                 timestamp=int(raw_bar["timestamp"]),
-                open=float(raw_bar["open"]),
-                high=float(raw_bar["high"]),
-                low=float(raw_bar["low"]),
-                close=float(raw_bar["close"]),
-                volume=float(raw_bar.get("volume", 0.0)),
+                open=json_num(dec(raw_bar["open"]), places=Q8),
+                high=json_num(dec(raw_bar["high"]), places=Q8),
+                low=json_num(dec(raw_bar["low"]), places=Q8),
+                close=json_num(dec(raw_bar["close"]), places=Q8),
+                volume=json_num(dec(raw_bar.get("volume", "0")), places=Q8),
                 index=next_index,
             )
             next_index += 1

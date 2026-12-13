@@ -19,6 +19,8 @@ QuantLoom is clean-room open-source software built on top of open-source librari
 | Component | License | Attribution Notes |
 |---|---|---|
 | **FastAPI** (`fastapi`) | MIT License | Sebastián Ramírez (`tiangolo`) — async REST & WebSocket API framework. |
+| **SlowAPI** (`slowapi`) | MIT License | LaurentS — rate-limiting integration for FastAPI / Starlette endpoints. |
+| **py_webauthn** (`webauthn`) | BSD-3-Clause | Duo Labs — FIDO2 / WebAuthn passkey registration and assertion verification. |
 | **Starlette** (`starlette`) | BSD-3-Clause | Encode OSS — ASGI toolkit powering FastAPI. |
 | **Uvicorn** (`uvicorn`) | BSD-3-Clause | Encode OSS — ASGI server. |
 | **Pydantic & Pydantic Settings** (`pydantic`, `pydantic-settings`) | MIT License | Pydantic Services Inc. — strict schema & environment validation. |

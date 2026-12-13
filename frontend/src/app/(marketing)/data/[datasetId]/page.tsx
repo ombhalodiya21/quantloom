@@ -14,13 +14,9 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { useTheme } from '@/components/ThemeProvider'
+import { getThemeToken } from '@/lib/themePalette'
 import { getDatasetExportUrl, previewDataset } from '@/lib/api'
 import type { DatasetPreviewResponse, MarketTimeframe } from '@/lib/types'
-
-function readCss(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
 
 function badgeTone(badge: string): string {
   if (badge === 'INSTITUTIONAL A+') {
@@ -77,11 +73,11 @@ function DatasetDetailInner() {
     const host = chartHostRef.current
     if (!host || !preview?.bars.length) return
 
-    const surface = readCss('--bg-surface', theme === 'dark' ? '#101318' : '#FFFFFF')
-    const muted = readCss('--text-muted', theme === 'dark' ? '#8A94A6' : '#475569')
-    const border = readCss('--border-subtle', theme === 'dark' ? '#1E242D' : '#DCE2EA')
-    const upColor = readCss('--accent-emerald', '#10B981')
-    const downColor = readCss('--accent-crimson', '#EF4444')
+    const surface = getThemeToken(theme, '--bg-surface')
+    const muted = getThemeToken(theme, '--text-muted')
+    const border = getThemeToken(theme, '--border-subtle')
+    const upColor = getThemeToken(theme, '--accent-emerald')
+    const downColor = getThemeToken(theme, '--accent-crimson')
 
     const chart = createChart(host, {
       layout: { background: { type: ColorType.Solid, color: surface }, textColor: muted },

@@ -89,23 +89,38 @@ import type {
   AdminOverview,
   AdminUser,
   AdminAuditEvent,
+  VisualCompileResponse,
+  VisualStrategySpec,
 } from './types'
 
 export function resolveApiBaseUrl(): string {
-  const configured = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(
+  const configured = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(
     /\/+$/,
     '',
   )
   if (typeof window !== 'undefined') {
-    const host = window.location.hostname
-    if (host === '127.0.0.1' && configured.includes('://localhost')) {
-      return configured.replace('://localhost', '://127.0.0.1')
-    }
-    if (host === 'localhost' && configured.includes('://127.0.0.1')) {
-      return configured.replace('://127.0.0.1', '://localhost')
+    const isLocalConfig = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)
+    if (isLocalConfig) {
+      return ''
     }
   }
   return configured
+}
+
+export function resolveWsBaseUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(
+    /\/+$/,
+    '',
+  )
+  if (typeof window !== 'undefined') {
+    const isLocalConfig = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)
+    if (isLocalConfig) {
+      const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      return `${proto}//${host}:8000`
+    }
+  }
+  return configured.replace(/^http/i, 'ws')
 }
 
 const SESSION_STORAGE_KEY = 'quantloom_session_jwt_v1'
@@ -459,7 +474,7 @@ export async function issueStepUpToken(
 }
 
 export function getQuotesWebSocketUrl(symbols: string[]): string {
-  const wsBase = resolveApiBaseUrl().replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const wsBase = resolveWsBaseUrl().replace(/\/+$/, '')
   const params = new URLSearchParams({ symbols: symbols.join(',') })
   const token = getStoredSessionToken()
   if (token) params.set('token', token)
@@ -591,7 +606,7 @@ export function stopPaperStrategy(runId: string): Promise<PaperStrategyRun> {
 }
 
 export function getStrategyLogsWebSocketUrl(runId: string): string {
-  const wsBase = resolveApiBaseUrl().replace(/^http/i, 'ws').replace(/\/+$/, '')
+  const wsBase = resolveWsBaseUrl().replace(/\/+$/, '')
   const token = getStoredSessionToken()
   const qs = token ? `?token=${encodeURIComponent(token)}` : ''
   return `${wsBase}/ws/logs/${encodeURIComponent(runId)}${qs}`
@@ -1678,4 +1693,16 @@ export function calculateOptionsIv(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export function compileVisualBlocks(
+  payload: VisualStrategySpec,
+): Promise<VisualCompileResponse> {
+  return requestJson<VisualCompileResponse>(
+    '/api/v1/strategies/compile-blocks',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
 }

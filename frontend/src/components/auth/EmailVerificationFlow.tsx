@@ -6,8 +6,8 @@ import { resendVerificationEmail, verifyEmailToken } from '@/lib/api'
 
 export function EmailVerificationFlow({ token }: { token: string }) {
   const attempted = useRef(false)
-  const [state, setState] = useState<'verifying' | 'verified' | 'invalid'>(
-    token ? 'verifying' : 'invalid',
+  const [state, setState] = useState<'verifying' | 'verified' | 'ready' | 'invalid'>(
+    token ? 'verifying' : 'ready',
   )
   const [email, setEmail] = useState('')
   const [message, setMessage] = useState('')
@@ -56,32 +56,78 @@ export function EmailVerificationFlow({ token }: { token: string }) {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-5 text-[var(--text-primary)]">
-      <section className="w-full max-w-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 shadow-lg">
-        <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent-blue)]">QuantLoom account</p>
-        <h1 className="mt-3 text-2xl font-semibold">Verify your email</h1>
-        {state === 'verifying' && <p className="mt-3 text-sm text-[var(--text-muted)]">Checking your secure verification link…</p>}
+      <section className="w-full max-w-lg rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7">
+        <p className="font-mono text-xs uppercase tracking-widest text-[var(--accent-blue)]">
+          QuantLoom account
+        </p>
+        <h1 className="mt-3 font-display text-2xl font-semibold">Verify your email</h1>
+        {state === 'verifying' && (
+          <p className="mt-3 text-sm text-[var(--text-muted)]">
+            Checking your verification link…
+          </p>
+        )}
         {state === 'verified' && (
           <div className="mt-4">
-            <p role="status" className="text-sm text-[var(--accent-emerald)]">Your email is verified. You can continue to the workspace.</p>
-            <Link href="/lab" className="mt-5 inline-flex rounded-md bg-[var(--accent-blue)] px-4 py-2 text-sm font-semibold text-white">Continue to Lab</Link>
+            <p role="status" className="text-sm text-[var(--accent-emerald)]">
+              Your email is verified. You can sign in and access all workspace features.
+            </p>
+            <Link
+              href="/login"
+              className="mt-5 inline-flex h-9 items-center rounded bg-[var(--accent-blue)] px-4 text-xs font-semibold text-[var(--text-on-accent)]"
+            >
+              Sign in to Workspace
+            </Link>
           </div>
         )}
-        {state === 'invalid' && (
+        {(state === 'ready' || state === 'invalid') && (
           <>
-            <p className="mt-3 text-sm text-[var(--text-muted)]">Enter your account email to request a fresh link.</p>
+            <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+              {state === 'invalid'
+                ? 'This verification link is invalid or expired. Enter your email to request a new link.'
+                : 'Enter your account email to request or re-send a verification link.'}
+            </p>
             <form onSubmit={resend} className="mt-5 grid gap-3">
-              <label className="grid gap-1 text-sm text-[var(--text-muted)]">Email address
-                <input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--text-primary)]" />
+              <label className="grid gap-1 text-xs font-medium text-[var(--text-muted)]">
+                Email address
+                <input
+                  required
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@domain.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className="h-10 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-blue)]"
+                />
               </label>
-              {error && <p role="alert" className="text-sm text-[var(--accent-crimson)]">{error}</p>}
-              {message && <p role="status" className="text-sm text-[var(--accent-emerald)]">{message}</p>}
-              <button disabled={busy || cooldown > 0} className="rounded-md bg-[var(--accent-blue)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-                {busy ? 'Sending…' : cooldown ? `Try again in ${cooldown}s` : 'Resend verification email'}
+              {error && (
+                <p role="alert" className="text-xs text-[var(--accent-crimson)]">
+                  {error}
+                </p>
+              )}
+              {message && (
+                <p role="status" className="text-xs text-[var(--accent-emerald)]">
+                  {message}
+                </p>
+              )}
+              <button
+                disabled={busy || cooldown > 0}
+                className="h-10 rounded bg-[var(--accent-blue)] px-4 text-xs font-semibold text-[var(--text-on-accent)] disabled:opacity-60"
+              >
+                {busy
+                  ? 'Sending…'
+                  : cooldown
+                    ? `Try again in ${cooldown}s`
+                    : 'Send verification email'}
               </button>
             </form>
           </>
         )}
-        <Link href="/login" className="mt-5 inline-block text-sm text-[var(--text-muted)] underline underline-offset-4">Back to sign in</Link>
+        <Link
+          href="/login"
+          className="mt-5 inline-block text-xs text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-primary)]"
+        >
+          Back to sign in
+        </Link>
       </section>
     </main>
   )

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { EmailVerificationBanner } from '@/components/auth/EmailVerificationBanner'
+import { CommandPaletteProvider } from '@/components/CommandPaletteContext'
+import { WorkspaceViewportShell } from '@/components/WorkspaceViewportShell'
 
 export default function WorkspaceRouteLayout({ children }: { children: ReactNode }) {
   return (
-    <div data-workspace-shell className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <EmailVerificationBanner />
-      {children}
-    </div>
+    <CommandPaletteProvider>
+      <WorkspaceViewportShell>{children}</WorkspaceViewportShell>
+    </CommandPaletteProvider>
   )
 }

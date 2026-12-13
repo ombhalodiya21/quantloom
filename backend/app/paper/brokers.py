@@ -8,6 +8,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from ..quant.decimal_utils import Q8, ZERO, dec, json_num
+
 
 class PaperBrokerError(RuntimeError):
     """Raised when an external sandbox broker rejects an order or lacks credentials."""
@@ -98,16 +100,16 @@ class BinanceTestnetBroker:
         data = resp.json()
         raw_status = str(data.get("status", "NEW")).upper()
         status = "FILLED" if raw_status == "FILLED" else "OPEN"
-        executed_qty = float(data.get("executedQty", 0.0) or 0.0)
-        cum_quote = float(data.get("cummulativeQuoteQty", 0.0) or 0.0)
-        avg_px = (cum_quote / executed_qty) if executed_qty > 0 else None
+        executed_qty_d = dec(data.get("executedQty", "0"))
+        cum_quote_d = dec(data.get("cummulativeQuoteQty", "0"))
+        avg_px_d = (cum_quote_d / executed_qty_d) if executed_qty_d > ZERO else None
 
         return BrokerOrderReceipt(
             broker_mode="binance_testnet",
             external_order_id=str(data.get("orderId", "")),
             status=status,
-            filled_qty=executed_qty,
-            avg_fill_price=avg_px,
+            filled_qty=json_num(executed_qty_d, places=Q8),
+            avg_fill_price=json_num(avg_px_d, places=Q8) if avg_px_d is not None else None,
             message=f"Binance Testnet order accepted ({raw_status}).",
         )
 
@@ -224,16 +226,16 @@ class AlpacaPaperBroker:
         data = resp.json()
         raw_status = str(data.get("status", "accepted")).lower()
         status = "FILLED" if raw_status == "filled" else "OPEN"
-        filled_qty = float(data.get("filled_qty", 0.0) or 0.0)
+        filled_qty_d = dec(data.get("filled_qty", "0"))
         avg_px_raw = data.get("filled_avg_price")
-        avg_px = float(avg_px_raw) if avg_px_raw is not None else None
+        avg_px_d = dec(avg_px_raw) if avg_px_raw is not None else None
 
         return BrokerOrderReceipt(
             broker_mode="alpaca_paper",
             external_order_id=str(data.get("id", "")),
             status=status,
-            filled_qty=filled_qty,
-            avg_fill_price=avg_px,
+            filled_qty=json_num(filled_qty_d, places=Q8),
+            avg_fill_price=json_num(avg_px_d, places=Q8) if avg_px_d is not None else None,
             message=f"Alpaca Paper order submitted ({raw_status}).",
         )
 

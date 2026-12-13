@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from ..market_data.hub import generate_fallback_candles
 from ..quant_math.dsr import compute_dsr_from_equity_curve
-
-_ZERO = Decimal("0")
-_ONE = Decimal("1")
-_HUNDRED = Decimal("100")
-_Q2 = Decimal("0.01")
-_Q4 = Decimal("0.0001")
+from .decimal_utils import HUNDRED as _HUNDRED
+from .decimal_utils import ONE as _ONE
+from .decimal_utils import Q2 as _Q2
+from .decimal_utils import Q4 as _Q4
+from .decimal_utils import ZERO as _ZERO
+from .decimal_utils import dec, json_num
 
 BENCHMARK_ALIASES: dict[str, str] = {
     "NIFTY50": "^NSEI",
@@ -37,23 +36,6 @@ BENCHMARK_DISPLAY: dict[str, str] = {
     "SPY": "SPY",
     "BTCUSDT": "BTCUSDT",
 }
-
-
-def dec(value: Any, *, default: Decimal = _ZERO) -> Decimal:
-    """Convert numeric values safely into arbitrary-precision Decimal."""
-    if value is None:
-        return default
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        return default
-
-
-def json_num(value: Decimal, *, places: Decimal = _Q4) -> int | float:
-    """Convert quantized Decimal to clean JSON scalar without calling float()."""
-    return json.loads(str(value.quantize(places, rounding=ROUND_HALF_UP)))  # type: ignore[no-any-return]
 
 
 def normalize_benchmark_symbol(

@@ -1,3 +1,5 @@
+import { THEME_PALETTES } from '@/lib/themePalette'
+
 import type { Monaco } from '@monaco-editor/react'
 
 const registeredMonacos = new WeakSet<object>()
@@ -237,46 +239,40 @@ const QUANTLOOM_API_DOCS: ApiSymbolDoc[] = [
 ]
 
 export function defineQuantLoomThemes(monaco: Monaco): void {
-  const color = (token: string, fallback: string) => {
-    const val = getComputedStyle(document.documentElement)
-      .getPropertyValue(token)
-      .trim()
-      .replace(/^#/, '')
-    return val || fallback
-  }
-  const alpha = (token: string, fallback: string, suffix: string) =>
-    `${color(token, fallback)}${suffix}`
-
-  const palette = (light: boolean) => ({
-    base: light ? ('vs' as const) : ('vs-dark' as const),
-    inherit: true,
-    rules: [
-      {
-        token: '',
-        foreground: color('--text-primary', light ? '0f172a' : 'e2e8f0'),
-        background: color('--bg-canvas', light ? 'ffffff' : '0d1117'),
+  const palette = (light: boolean) => {
+    const p = light ? THEME_PALETTES.light : THEME_PALETTES.dark
+    const hex = (val: string) => val.replace(/^#/, '')
+    return {
+      base: light ? ('vs' as const) : ('vs-dark' as const),
+      inherit: true,
+      rules: [
+        {
+          token: '',
+          foreground: hex(p.textPrimary),
+          background: hex(light ? p.surface : p.well),
+        },
+        { token: 'comment', foreground: hex(p.textMuted), fontStyle: 'italic' },
+        { token: 'keyword', foreground: hex(p.brand), fontStyle: 'bold' },
+        { token: 'string', foreground: hex(p.emerald) },
+        { token: 'number', foreground: hex(p.amber) },
+        { token: 'type.identifier', foreground: hex(p.blue) },
+        { token: 'identifier', foreground: hex(p.textPrimary) },
+      ],
+      colors: {
+        'editor.background': light ? p.surface : p.well,
+        'editor.foreground': p.textPrimary,
+        'editor.selectionBackground': `${p.brand}3a`,
+        'editor.inactiveSelectionBackground': `${p.blue}26`,
+        'editor.lineHighlightBackground': p.elevated,
+        'editorGutter.background': light ? p.surface : p.well,
+        'editorLineNumber.foreground': p.textMuted,
+        'editorLineNumber.activeForeground': p.brand,
+        'editorCursor.foreground': p.brand,
+        'editorIndentGuide.background': p.border,
+        'editorIndentGuide.activeBackground': p.brand,
       },
-      { token: 'comment', foreground: color('--text-muted', '64748b'), fontStyle: 'italic' },
-      { token: 'keyword', foreground: color('--accent-cyan', '06b6d4'), fontStyle: 'bold' },
-      { token: 'string', foreground: color('--accent-amber', 'd97706') },
-      { token: 'number', foreground: color('--accent-blue', '2563eb') },
-      { token: 'type.identifier', foreground: color('--accent-blue', '2563eb') },
-      { token: 'identifier', foreground: color('--text-primary', light ? '0f172a' : 'e2e8f0') },
-    ],
-    colors: {
-      'editor.background': `#${color('--bg-canvas', light ? 'ffffff' : '0d1117')}`,
-      'editor.foreground': `#${color('--text-primary', light ? '0f172a' : 'e2e8f0')}`,
-      'editor.selectionBackground': `#${alpha('--accent-blue', '2563eb', '55')}`,
-      'editor.inactiveSelectionBackground': `#${alpha('--accent-blue', '2563eb', '33')}`,
-      'editor.lineHighlightBackground': `#${color('--bg-elevated', light ? 'f8fafc' : '161b22')}`,
-      'editorGutter.background': `#${color('--bg-canvas', light ? 'ffffff' : '0d1117')}`,
-      'editorLineNumber.foreground': `#${color('--text-muted', '64748b')}`,
-      'editorLineNumber.activeForeground': `#${color('--accent-cyan', '06b6d4')}`,
-      'editorCursor.foreground': `#${color('--accent-cyan', '06b6d4')}`,
-      'editorIndentGuide.background': `#${color('--border-subtle', light ? 'e2e8f0' : '1e293b')}`,
-      'editorIndentGuide.activeBackground': `#${color('--accent-blue', '2563eb')}`,
-    },
-  })
+    }
+  }
 
   monaco.editor.defineTheme('quantloom-dark', palette(false))
   monaco.editor.defineTheme('quantloom-light', palette(true))

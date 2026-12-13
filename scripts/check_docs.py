@@ -15,6 +15,7 @@ IGNORED_DOCS_ROOT_FILES = {".DS_Store"}
 IGNORED_DIRECTORIES = {
     ".git",
     ".mypy_cache",
+    ".next",
     ".pytest_cache",
     ".ruff_cache",
     ".test_deps",
@@ -23,7 +24,9 @@ IGNORED_DIRECTORIES = {
     "data",
     "logs",
     "node_modules",
+    "playwright-report",
     "QuantLoom",
+    "test-results",
 }
 
 MARKDOWN_LINK_RE = re.compile(r"(!?)\[[^\]]*\]\(([^)]+)\)")

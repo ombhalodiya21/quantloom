@@ -80,7 +80,7 @@ export function LoomAgentDrawer({
   return (
     <aside
       aria-label="LoomAgent AI Copilot"
-      className="flex w-full shrink-0 flex-col border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:w-[430px] lg:border-l lg:border-t-0"
+      className="z-40 flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] max-lg:fixed max-lg:inset-y-12 max-lg:right-0 max-lg:max-w-[430px] max-lg:border-l lg:w-[400px] lg:border-l lg:border-t-0"
     >
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
         <div className="flex items-center gap-2">

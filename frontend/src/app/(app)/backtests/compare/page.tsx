@@ -8,6 +8,7 @@ import { ArrowLeft, Award } from 'lucide-react'
 import { TopNav } from '@/components/TopNav'
 import { useTheme } from '@/components/ThemeProvider'
 import { compareBacktestRuns, fetchBacktestHistory } from '@/lib/api'
+import { getThemeToken } from '@/lib/themePalette'
 import type { BacktestCompareResponse, BacktestRunSummary } from '@/lib/types'
 
 const SERIES_TOKEN_VARS = [
@@ -27,12 +28,6 @@ const METRIC_LABELS: Record<string, { label: string; suffix: string }> = {
   win_rate_pct: { label: 'Win Rate', suffix: '%' },
   max_drawdown_pct: { label: 'Max Drawdown', suffix: '%' },
   net_profit: { label: 'Net Profit', suffix: '' },
-}
-
-function readCssColor(varName: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
-  return value || fallback
 }
 
 function CompareViewInner() {
@@ -97,9 +92,9 @@ function CompareViewInner() {
     const host = chartHostRef.current
     if (!host || !comparison || comparison.series.length === 0) return
 
-    const surfaceColor = readCssColor('--bg-surface', theme === 'dark' ? '#101318' : '#FFFFFF')
-    const textMuted = readCssColor('--text-muted', theme === 'dark' ? '#8A94A6' : '#475569')
-    const borderColor = readCssColor('--border-subtle', theme === 'dark' ? '#1E242D' : '#DCE2EA')
+    const surfaceColor = getThemeToken(theme, '--bg-surface')
+    const textMuted = getThemeToken(theme, '--text-muted')
+    const borderColor = getThemeToken(theme, '--border-subtle')
 
     const chart = createChart(host, {
       layout: {
@@ -123,7 +118,7 @@ function CompareViewInner() {
 
     activeSeries.forEach((item, idx) => {
       const tokenVar = SERIES_TOKEN_VARS[idx % SERIES_TOKEN_VARS.length]
-      const color = readCssColor(tokenVar, '#3B82F6')
+      const color = getThemeToken(theme, tokenVar)
       const lineSeries = chart.addSeries(LineSeries, {
         color,
         lineWidth: 2,

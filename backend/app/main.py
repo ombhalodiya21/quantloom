@@ -21,6 +21,7 @@ import nh3
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -28,6 +29,7 @@ from .accounts import models as _account_models  # noqa: F401  # Register user a
 from .accounts.admin_router import router as admin_router
 from .accounts.audit import append_audit_event
 from .accounts.router import router as account_router
+from .accounts.webauthn import router as webauthn_router
 from .ai import loom_agent_router
 from .ai_strategist import (
     LLMGenerationError,
@@ -46,6 +48,7 @@ from .backtest import (
     validate_strategy_ast,
 )
 from .backtest.engine import _PERIODS_PER_YEAR
+from .backtest.visual_router import router as visual_strategy_router
 from .brokers import (
     BaseBroker,
     BrokerAuthError,
@@ -168,6 +171,9 @@ from .security import (
     enforce_kill_switch_rate_limit,
     enforce_step_up_rate_limit,
     extract_step_up_token,
+    limiter,
+    rate_limit_exceeded_handler,
+    record_user_api_usage,
     require_api_auth,
     require_step_up,
     require_verified_email,
@@ -184,6 +190,8 @@ app = FastAPI(
     version="0.1.0",
     description="Clean-room quantitative research and algorithmic execution backend.",
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 
 @app.exception_handler(Exception)
@@ -211,6 +219,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 app.include_router(account_router)
+app.include_router(webauthn_router)
 app.include_router(oauth_router)
 app.include_router(admin_router)
 app.include_router(projects_router)
@@ -228,6 +237,7 @@ app.include_router(explorer_router)
 app.include_router(forum_router)
 app.include_router(live_suite_router)
 app.include_router(loom_agent_router)
+app.include_router(visual_strategy_router)
 
 
 @app.middleware("http")
@@ -249,7 +259,12 @@ async def enforce_scoped_api_token(request: Request, call_next):
             await require_verified_email(request)
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-    return await call_next(request)
+    response = await call_next(request)
+    uid = getattr(request.state, "user_id", None)
+    if uid and request.url.path.startswith("/api/"):
+        factory = getattr(request.app.state, "paper_session_factory", None)
+        await record_user_api_usage(factory, str(uid))
+    return response
 
 
 def _requires_verified_email(path: str, method: str) -> bool:
@@ -535,6 +550,7 @@ app.state.execution_reconciler = execution_reconciler
 app.state.connected_live_brokers = connected_live_brokers
 app.state.notification_dispatcher = notification_dispatcher
 app.state.deployment_supervisor = deployment_supervisor
+app.state.credential_vault = credential_vault
 
 
 @asynccontextmanager

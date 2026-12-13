@@ -87,8 +87,8 @@ export function WatchlistSidebar({
 
   return (
     <aside
-      className={`flex flex-col border-r border-[var(--ql-border)] bg-[var(--ql-surface)] transition-all duration-200 ${
-        open ? 'w-72' : 'w-11'
+      className={`z-30 flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[width] duration-150 ${
+        open ? 'w-[220px] xl:w-64' : 'w-14'
       }`}
     >
       <div className="flex items-center justify-between border-b border-[var(--ql-border)] px-2.5 py-2">

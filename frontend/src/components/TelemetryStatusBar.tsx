@@ -72,8 +72,8 @@ export function TelemetryStatusBar({
   ]
 
   return (
-    <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ql-border)] bg-[var(--ql-bg)] px-3 py-1 font-mono text-[11px] text-[var(--ql-muted)]">
-      <div className="flex flex-wrap items-center gap-3">
+    <footer className="z-30 flex h-7 w-full min-w-0 shrink-0 items-center justify-between gap-2 overflow-hidden whitespace-nowrap border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 font-mono text-[11px] text-[var(--text-muted)]">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden whitespace-nowrap">
         {/* WS Connectivity + Latency */}
         <span className="inline-flex items-center gap-1.5">
           <Wifi
@@ -99,7 +99,7 @@ export function TelemetryStatusBar({
         </span>
 
         {/* Active Market Data Provider */}
-        <span className="hidden sm:inline-flex items-center gap-1 border-l border-[var(--ql-border)] pl-3">
+        <span className="hidden lg:inline-flex shrink-0 items-center gap-1 border-l border-[var(--ql-border)] pl-2.5">
           <span>Feed:</span>
           <strong className="text-[var(--ql-text)]">
             {providerStatus?.label ?? 'Binance / Sim'}
@@ -107,7 +107,7 @@ export function TelemetryStatusBar({
         </span>
 
         {/* Broker Connection Pills */}
-        <span className="hidden md:inline-flex items-center gap-2 border-l border-[var(--ql-border)] pl-3">
+        <span className="hidden 2xl:inline-flex shrink-0 items-center gap-2 border-l border-[var(--ql-border)] pl-2.5">
           {brokers.map((b) => (
             <span key={b.broker_id} className="inline-flex items-center gap-1">
               <span
@@ -124,7 +124,7 @@ export function TelemetryStatusBar({
           ))}
         </span>
 
-        <span className="hidden xl:inline-flex items-center gap-3 border-l border-[var(--ql-border)] pl-3" aria-label="Market index strip">
+        <span className="hidden 2xl:inline-flex shrink-0 items-center gap-3 border-l border-[var(--ql-border)] pl-2.5" aria-label="Market index strip">
           {indexTicks.map((item) => <span key={item.label} className="inline-flex items-center gap-1.5"><span>{item.label}</span><strong data-financial className="font-mono tabular-nums text-[var(--text-primary)]">{item.price === null ? '—' : item.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong><span className={`font-mono tabular-nums ${item.changePct === null ? 'text-[var(--text-muted)]' : item.changePct >= 0 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-crimson)]'}`}>{item.changePct === null ? '—' : `${item.changePct >= 0 ? '+' : ''}${item.changePct.toFixed(2)}%`}</span></span>)}
         </span>
 
@@ -176,11 +176,12 @@ export function TelemetryStatusBar({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
         {/* Outbound Static IPv4 Check for Kotak Neo / SEBI 2026 */}
-        <div className="inline-flex items-center gap-1.5">
+        <div className="hidden md:inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3 w-3 text-[var(--accent-blue)]" />
-          <span>Static IP:</span>
+          <span className="hidden xl:inline">Static IP:</span>
+          <span className="xl:hidden">IP:</span>
           <span className="text-[var(--ql-text)]">
             {telemetry?.outbound_ip ?? 'Checking...'}
           </span>
@@ -208,7 +209,7 @@ export function TelemetryStatusBar({
                   {formatZoneClock(now, 'Asia/Kolkata')}
                 </strong>
               </span>
-              <span className="hidden xl:inline">
+              <span className="hidden 2xl:inline">
                 EST{' '}
                 <strong className="text-[var(--ql-text)]">
                   {formatZoneClock(now, 'America/New_York')}
@@ -226,7 +227,7 @@ export function TelemetryStatusBar({
           target="_blank"
           rel="noreferrer"
           title="QuantLoom v1.1.0 on GitHub"
-          className="hidden sm:inline-flex items-center gap-1 border-l border-[var(--ql-border)] pl-3 text-[var(--ql-muted)] transition hover:text-[var(--ql-accent-text)]"
+          className="hidden lg:inline-flex items-center gap-1 border-l border-[var(--ql-border)] pl-2.5 text-[var(--ql-muted)] transition hover:text-[var(--ql-accent-text)]"
         >
           <Github className="h-3 w-3" />
           <span>v1.1.0</span>

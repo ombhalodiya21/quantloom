@@ -11,6 +11,11 @@ interface StepUpConfirmModalProps {
   title: string
   description: string
   confirmLabel?: string
+  summaryMetrics?: {
+    notional?: string
+    feeTaxEstimate?: string
+    marginImpact?: string
+  } | null
   onClose: () => void
   onAuthorized: (stepUpToken: string) => Promise<void>
 }
@@ -21,6 +26,7 @@ export function StepUpConfirmModal({
   title,
   description,
   confirmLabel = 'Authorize & Execute',
+  summaryMetrics = null,
   onClose,
   onAuthorized,
 }: StepUpConfirmModalProps) {
@@ -99,6 +105,33 @@ export function StepUpConfirmModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-4">
           <p className="text-xs leading-relaxed text-[var(--ql-muted)]">{description}</p>
+
+          {summaryMetrics && (
+            <div className="space-y-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] tabular-nums">
+              {summaryMetrics.notional && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Estimated Notional</span>
+                  <strong className="text-[var(--text-primary)]">{summaryMetrics.notional}</strong>
+                </div>
+              )}
+              {summaryMetrics.feeTaxEstimate && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Estimated Fees / Tax</span>
+                  <strong className="text-[var(--text-primary)]">
+                    {summaryMetrics.feeTaxEstimate}
+                  </strong>
+                </div>
+              )}
+              {summaryMetrics.marginImpact && (
+                <div className="flex justify-between border-t border-[var(--border-subtle)] pt-1">
+                  <span className="text-[var(--text-muted)]">Margin Impact</span>
+                  <strong className="text-[var(--accent-amber)]">
+                    {summaryMetrics.marginImpact}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--accent-blue)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-blue)_10%,transparent)] px-3 py-2 font-mono text-[11px] text-[var(--ql-text)]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />

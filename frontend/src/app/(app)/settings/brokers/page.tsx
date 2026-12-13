@@ -16,7 +16,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { StepUpConfirmModal } from '@/components/StepUpConfirmModal'
-import { TopNav } from '@/components/TopNav'
 import {
   exportVaultBackup,
   fetchAuthStatus,
@@ -30,7 +29,6 @@ import {
   sendTestNotification,
 } from '@/lib/api'
 import type {
-  EnvironmentMode,
   LiveExecutionHealthResponse,
   NotificationConfigStatusResponse,
   StepUpAction,
@@ -45,7 +43,7 @@ interface BrokerConfig {
   endpoint: string
 }
 
-const BYOK_STORAGE_KEY = 'quantloom_byok_brokers_v1'
+const BROKER_SETTINGS_STORAGE = 'quantloom_byok_brokers_v1'
 
 const DEFAULT_BROKERS: BrokerConfig[] = [
   {
@@ -107,7 +105,6 @@ interface PendingModalState {
 }
 
 export default function BrokerSettingsPage() {
-  const [environment, setEnvironment] = useState<EnvironmentMode>('paper')
   const [brokers, setBrokers] = useState<BrokerConfig[]>(DEFAULT_BROKERS)
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [statusMessage, setStatusMessage] = useState('')
@@ -136,7 +133,7 @@ export default function BrokerSettingsPage() {
 
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(BYOK_STORAGE_KEY)
+      const raw = window.localStorage.getItem(BROKER_SETTINGS_STORAGE)
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, { endpoint?: string }>
         setBrokers((prev) =>
@@ -199,7 +196,7 @@ export default function BrokerSettingsPage() {
       }
     }
     try {
-      window.localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(endpointMap))
+      window.localStorage.setItem(BROKER_SETTINGS_STORAGE, JSON.stringify(endpointMap))
       setStatusMessage(msg)
     } catch {
       setStatusMessage('Unable to write endpoint settings to browser storage.')
@@ -307,10 +304,8 @@ export default function BrokerSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--ql-bg)] text-[var(--ql-text)]">
-      <TopNav environment={environment} onEnvironmentChange={setEnvironment} showWorkspaceSections={false} />
-
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="space-y-6 text-[var(--ql-text)]">
+      <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--ql-border)] pb-5">
           <div>
             <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-[var(--accent-cyan)]">
@@ -776,7 +771,7 @@ export default function BrokerSettingsPage() {
             </div>
           </section>
         </div>
-      </main>
+      </div>
 
       <StepUpConfirmModal
         open={Boolean(pendingStepUp)}

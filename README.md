@@ -19,21 +19,21 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v2.0.0-10B981.svg" alt="QuantLoom v2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.2.0-10B981.svg" alt="QuantLoom v2.2.0" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg" alt="MIT License" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-06B6D4.svg" alt="QuantLoom CI" /></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/FastAPI-Async-009688.svg" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/Next.js-15%20%2F%20TypeScript-0D1117.svg" alt="Next.js 15" />
+  <img src="https://img.shields.io/badge/Next.js-15%20%2F%20TypeScript-111318.svg" alt="Next.js 15" />
   <img src="https://img.shields.io/badge/Docker-Multi--Arch%20Ready-2496ED.svg" alt="Docker Ready" />
-  <a href="https://codespaces.new/ombhalodiya21/quantloom"><img src="https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-2563EB.svg" alt="Open in GitHub Codespaces" /></a>
+  <a href="https://codespaces.new/ombhalodiya21/quantloom"><img src="https://img.shields.io/badge/Open%20in-GitHub%20Codespaces-F98309.svg" alt="Open in GitHub Codespaces" /></a>
 </p>
 
 ---
 
 ## Dual-Theme Visual Tour (Auto Dark & Light Mode)
 
-QuantLoom renders cleanly in both **Obsidian Dark** (`#090B0E`) and **Sunlit Brushed-Aluminum Light** (`#F7F8FA`) via semantic CSS design tokens — GitHub automatically matches your system theme below:
+QuantLoom renders cleanly in both **Institutional Dark** (`#111318` canvas / `#F98309` brand accent) and **Clinical Light** (`#F6F7F9` canvas / `#D96B00` brand accent) via semantic CSS design tokens synced across Monaco Editor and TradingView Lightweight Charts — GitHub automatically matches your system theme below:
 
 ### Strategy IDE & Workstation (`/lab/[projectId]`)
 <p align="center">
@@ -87,18 +87,18 @@ QuantLoom renders cleanly in both **Obsidian Dark** (`#090B0E`) and **Sunlit Bru
 
 ---
 
-## Full Platform Capabilities (`v2.0.0`)
+## Full Platform Capabilities (`v2.2.0`)
 
 | Suite | Highlights |
 |---|---|
-| **Quant Strategy IDE (`/lab`)** | Monaco Python editor with AST sandbox checks, TradingView Lightweight Charts (SMA/EMA/VWAP/Volume, fill markers, snapshot publisher), Level-2 depth ladder, Quick-Trade Ticket, and keyboard-first Command Palette. |
-| **Backtest Engine & Reports (`/backtests`)** | Strict chronological `t -> t+1` replay with `Decimal` cash/price/fee/tax math (Binance Spot/Perp + India April-2026 STT/stamp/SEBI/GST statutory breakdown), persistent run comparison, and self-contained HTML/Print PDF tear sheet export. |
-| **Parameter Optimizer & 4-Gate AI (`/optimize`)** | Grid & Randomized search sweeps (`WebSocket` live trial stream), 2D sensitivity heatmaps, 4-window Walk-Forward Optimization (`70/30`), `1.5x` friction stress test, 1,000-run Monte Carlo drawdown check, and strict `PAPER-READY` vs `REJECTED` gating. |
+| **Quant Strategy IDE (`/lab`)** | Locked `48px / 1fr / 28px` Swiss-grid workstation with collapsible left watchlist/workspace rails, Monaco Python editor with AST diagnostics, Visual Strategy Rule-Block Builder, TradingView Lightweight Charts with synchronized bar-by-bar **Market Replay**, Level-2 depth ladder, Quick-Trade Ticket, and `Ctrl+K` Command Palette. |
+| **Backtest Engine & Reports (`/backtests`)** | Strict chronological `t -> t+1` replay with pure `Decimal` cash/price/fee/tax math (`decimal_utils.py`, Binance Spot/Perp + India April-2026 STT/stamp/SEBI/GST statutory breakdown), SHA-256 strategy/dataset attestation, persistent run comparison, and self-contained HTML/Print PDF tear sheets. |
+| **Parameter Optimizer & 4-Gate AI (`/optimize`)** | Grid & DEAP Genetic optimizer sweeps (`WebSocket` live trial stream), 2D sensitivity heatmaps, Deflated Sharpe Ratio (DSR) & Probability of Backtest Overfitting (PBO), 4-window Walk-Forward Optimization (`70/30`), `1.5x` friction stress, 1,000-run Monte Carlo drawdown check, and strict `PAPER-READY` vs `REJECTED` gating. |
 | **Research Notebooks & Pipeline (`/research`, `/pipeline`)** | Isolated Python cells with pre-injected `ql_data.ohlcv()` across Binance/Kotak/Alpaca/Synthetic, Pandas/NumPy/Lightweight Charts outputs, valid `nbformat v4` `.ipynb` import/export, and cross-market Hypothesis Kanban tracking. |
-| **Prop-Desk Live Suite & Bracket OCO (`/live`)** | Real-time Live Equity vs Backtest Baseline overlay, 8-KPI Objectives strip, Profit/Loss tick histogram, Risk LED pill (`low`/`medium`/`high`/`critical`), Visual Bracket OCO Risk/Reward ladder, double step-up confirmation, and Emergency Kill Switch. |
-| **LoomAgent Quant Copilot** | In-IDE coding/debugging copilot backed by Gemini / OpenRouter / Ollama / `$0` local synthesizer — can edit diffs, run backtests, tune optimizer ranges, and deploy **only to Paper**; never auto-deploys or trades Live real capital without explicit human step-up confirmation. |
-| **Data, Community & Education (`/data`, `/strategies`, `/docs`, `/learn`, `/samples`)** | Rate-limited CSV/JSON OHLCV explorer, sanitized snapshot & community forum publisher, full markdown reference docs (`Ctrl+K` instant search), progressive quant tracks, and 15 runnable sample algorithms across Crypto, NSE/NFO & US Equities. |
-| **Broker Integrations & Compliance** | BYOK `MultiFernet` credential vault, `SecretScrubberFilter`, Binance Spot/Testnet + 2026 WS API (`userDataStream.subscribe.signature`), Kotak Neo SEBI 2026 guardrails (static IPv4 check, `< 10 orders/s` bucket, `algo_id`, MPP, freeze-qty slicing, IST hours), Alpaca IEX/Paper, Finnhub, and extensible `BaseBroker` SDK. |
+| **Prop-Desk Live Suite & Bracket OCO (`/live`)** | Real-time Live Equity vs Backtest Baseline `±1σ / ±2σ` drift cone, 8-KPI Objectives strip, Profit/Loss tick histogram, Risk LED pill (`low`/`medium`/`high`/`critical`), Visual Bracket OCO Risk/Reward ladder, crash auto-restart watchdog, double step-up confirmation, and Emergency Kill Switch. |
+| **Zero-Trust Auth & Security (`/login`, `/signup`, `/settings`)** | Argon2id password hashing, email verification, FIDO2/WebAuthn Passkeys, RFC 6238 TOTP 2FA, Google/GitHub OAuth2, scoped API tokens, per-user SlowAPI rate limiting, Global Admin Console (`/admin`), GDPR JSON export/erasure, `MultiFernet` vault, and `SecretScrubberFilter`. |
+| **Data, Community & Education (`/data`, `/strategies`, `/docs`, `/learn`, `/samples`)** | 5-category Data Quality & NFO Options/Parquet (`pyarrow`) marketplace, `nh3`-sanitized DSR leaderboard & community forum, markdown docs (`Ctrl+K`), learning tracks, and 21 runnable sample strategies. |
+| **Broker Integrations & Compliance** | Encrypted BYOK vault (`SettingsPanel`), Binance Spot/Testnet + 2026 WS API (`userDataStream.subscribe.signature`), Kotak Neo SEBI 2026 guardrails (IPv4-only egress, static IPv4 pre-flight, `< 10 orders/s` rate cap, `algo_id`, MPP limit collar, F&O freeze-qty slicing, IST hours), Alpaca IEX/Paper, Finnhub, and extensible `BaseBroker` SDK. |
 
 ---
 
@@ -257,7 +257,7 @@ Pulls `ghcr.io/ombhalodiya21/quantloom-backend` and `ghcr.io/ombhalodiya21/quant
 
 ```bash
 export GITHUB_OWNER=ombhalodiya21
-export IMAGE_TAG=v2.0.0   # or latest
+export IMAGE_TAG=v2.2.0   # or latest
 make prod-pull
 ```
 
@@ -337,7 +337,7 @@ ql status
 
 ## Optional Free Accounts (Zero Credit Card Required)
 
-Every integration works 100% locally out of the box with built-in dev mocks (`/api/v1/auth/dev-login`, Dev Mock Alert Inbox `/api/v1/notifications/inbox`, and optional Docker `mailpit` on ports `1025`/`8025`). Optional free credentials can be added in `.env` anytime:
+Every integration works 100% locally out of the box with built-in dev mocks (`/api/auth/dev-login`, Dev Mock Alert Inbox `/api/notifications/inbox`, and optional Docker `mailpit` on ports `1025`/`8025`). Optional free credentials can be added in `.env` anytime:
 
 - **Google Cloud OAuth2 Client** & **GitHub OAuth App** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`)
 - **Telegram Bot** via `@BotFather` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`)
@@ -347,13 +347,13 @@ Every integration works 100% locally out of the box with built-in dev mocks (`/a
 ## Contributing & Changelog
 
 - **Contributing Guide:** See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, backend/frontend quality checks, and the Broker Plugin PR checklist.
-- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0`, `v1.1.0`, `v2.0.0`, and `v2.1.0` release notes.
+- **Release History:** See [CHANGELOG.md](CHANGELOG.md) for `v1.0.0`, `v1.1.0`, `v2.0.0`, `v2.1.0`, and `v2.2.0` release notes.
 
 ---
 
 ## Author & Ownership
 
-**QuantLoom** is designed, built, and solely maintained by **Om Bhalodiya** ([@ombhalodiya21](https://github.com/ombhalodiya21)) — Copyright (c) 2026 **Om Bhalodiya**.
+**QuantLoom** is designed, built, and solely maintained by **Om Bhalodiya** (`ombhalodiya1177@gmail.com` · [@ombhalodiya21](https://github.com/ombhalodiya21)) — Copyright (c) 2026 **Om Bhalodiya**.
 
 ---
 

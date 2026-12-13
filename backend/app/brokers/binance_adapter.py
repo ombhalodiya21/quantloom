@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from ..quant.decimal_utils import Q6, Q8, ZERO, dec, json_num
 from ..schemas import OrderBookLevel, OrderBookSnapshot
 from .base import (
     BaseBroker,
@@ -35,14 +36,14 @@ from .base import (
 logger = logging.getLogger("quantloom.brokers.binance")
 
 
-def round_to_step(value: float, step_size: str | float) -> float:
+def round_to_step(value: float | Decimal, step_size: str | float | Decimal) -> float | int:
     """Round value down strictly to the exchange stepSize / tickSize using Decimal."""
-    step_dec = Decimal(str(step_size))
-    val_dec = Decimal(str(value))
-    if step_dec <= 0:
-        return float(val_dec)
+    step_dec = dec(step_size)
+    val_dec = dec(value)
+    if step_dec <= ZERO:
+        return json_num(val_dec, places=Q8)
     quantized = (val_dec / step_dec).to_integral_value(rounding=ROUND_DOWN) * step_dec
-    return float(quantized.normalize())
+    return json_num(quantized.normalize(), places=Q8)
 
 
 def quantize_decimal_floor(value: Decimal, step: Decimal) -> Decimal:
@@ -429,11 +430,11 @@ class BinanceLiveBroker(BaseBroker):
             filters=filters,
             reference_price=reference_price,
         )
-        updates: dict[str, Any] = {"qty": float(q_qty)}
+        updates: dict[str, Any] = {"qty": json_num(q_qty, places=Q8)}
         if q_price is not None:
-            updates["price"] = float(q_price)
+            updates["price"] = json_num(q_price, places=Q8)
         if q_trigger is not None:
-            updates["trigger_price"] = float(q_trigger)
+            updates["trigger_price"] = json_num(q_trigger, places=Q8)
         return order.model_copy(update=updates)
 
     def _record_rate_headers(self, resp: httpx.Response) -> None:
@@ -507,16 +508,16 @@ class BinanceLiveBroker(BaseBroker):
             raise BrokerError(f"Binance account error ({resp.status_code}): {resp.text}")
         balances: list[BrokerBalance] = []
         for item in resp.json().get("balances", []):
-            free = float(item.get("free", 0.0) or 0.0)
-            locked = float(item.get("locked", 0.0) or 0.0)
-            total = free + locked
-            if total > 0:
+            free_d = dec(item.get("free", "0"))
+            locked_d = dec(item.get("locked", "0"))
+            total_d = free_d + locked_d
+            if total_d > ZERO:
                 balances.append(
                     BrokerBalance(
                         asset=str(item["asset"]),
-                        free=free,
-                        locked=locked,
-                        total=total,
+                        free=json_num(free_d, places=Q8),
+                        locked=json_num(locked_d, places=Q8),
+                        total=json_num(total_d, places=Q8),
                     )
                 )
         return balances
@@ -570,7 +571,7 @@ class BinanceLiveBroker(BaseBroker):
         *,
         symbol: str,
         client_order_id: str,
-        requested_qty: float,
+        requested_qty: Decimal | float,
         side: str,
         order_type: str,
     ) -> BrokerOrderResult:
@@ -592,7 +593,7 @@ class BinanceLiveBroker(BaseBroker):
         )
 
     def _parse_order_response(
-        self, data: dict[str, Any], *, fallback_qty: float = 0.0
+        self, data: dict[str, Any], *, fallback_qty: Decimal | float = ZERO
     ) -> BrokerOrderResult:
         raw_status = str(data.get("status", "NEW")).upper()
         status_map = {
@@ -604,12 +605,17 @@ class BinanceLiveBroker(BaseBroker):
             "REJECTED": "REJECTED",
             "EXPIRED": "CANCELLED",
         }
-        executed_qty = float(data.get("executedQty", 0.0) or 0.0)
-        cum_quote = float(data.get("cummulativeQuoteQty", 0.0) or 0.0)
-        avg_px = (cum_quote / executed_qty) if executed_qty > 0 and cum_quote > 0 else None
-        if avg_px is None and data.get("price") and float(data["price"]) > 0:
-            avg_px = float(data["price"])
+        executed_qty_d = dec(data.get("executedQty", "0"))
+        cum_quote_d = dec(data.get("cummulativeQuoteQty", "0"))
+        avg_px_d = (
+            (cum_quote_d / executed_qty_d)
+            if executed_qty_d > ZERO and cum_quote_d > ZERO
+            else None
+        )
+        if avg_px_d is None and data.get("price") and dec(data["price"]) > ZERO:
+            avg_px_d = dec(data["price"])
 
+        orig_qty_d = dec(data.get("origQty") or fallback_qty)
         return BrokerOrderResult(
             broker=self.broker_id,
             order_id=str(data.get("orderId", "")),
@@ -618,9 +624,9 @@ class BinanceLiveBroker(BaseBroker):
             side=str(data.get("side", "BUY")).upper(),  # type: ignore[arg-type]
             order_type=str(data.get("type", "MARKET")).upper(),
             status=status_map.get(raw_status, raw_status),
-            qty=float(data.get("origQty", fallback_qty) or fallback_qty),
-            filled_qty=executed_qty,
-            avg_fill_price=avg_px,
+            qty=json_num(orig_qty_d, places=Q8),
+            filled_qty=json_num(executed_qty_d, places=Q8),
+            avg_fill_price=json_num(avg_px_d, places=Q8) if avg_px_d is not None else None,
             message=f"Binance status={raw_status}",
             raw=data,
         )
@@ -659,7 +665,7 @@ class BinanceLiveBroker(BaseBroker):
             return await self._reconcile_timeout_order(
                 symbol=clean_symbol,
                 client_order_id=client_order_id,
-                requested_qty=float(q_qty),
+                requested_qty=q_qty,
                 side=order.side,
                 order_type=params["type"],
             )
@@ -675,13 +681,13 @@ class BinanceLiveBroker(BaseBroker):
                 return await self._reconcile_timeout_order(
                     symbol=clean_symbol,
                     client_order_id=client_order_id,
-                    requested_qty=float(q_qty),
+                    requested_qty=q_qty,
                     side=order.side,
                     order_type=params["type"],
                 )
             raise BrokerError(f"Binance order rejected ({resp.status_code}): {resp.text}")
 
-        return self._parse_order_response(resp.json(), fallback_qty=float(q_qty))
+        return self._parse_order_response(resp.json(), fallback_qty=q_qty)
 
     async def modify_order(
         self,
@@ -746,18 +752,34 @@ class BinanceLiveBroker(BaseBroker):
         data = resp.json()
         bids: list[OrderBookLevel] = []
         asks: list[OrderBookLevel] = []
-        bid_cum = 0.0
-        ask_cum = 0.0
+        bid_cum_d = ZERO
+        ask_cum_d = ZERO
         for px_str, qty_str in data.get("bids", [])[:depth]:
-            px, qty = float(px_str), float(qty_str)
-            bid_cum += qty
-            bids.append(OrderBookLevel(price=px, size=qty, total=round(bid_cum, 6)))
+            px_d, qty_d = dec(px_str), dec(qty_str)
+            bid_cum_d += qty_d
+            bids.append(
+                OrderBookLevel(
+                    price=json_num(px_d, places=Q8),
+                    size=json_num(qty_d, places=Q8),
+                    total=json_num(bid_cum_d, places=Q6),
+                )
+            )
         for px_str, qty_str in data.get("asks", [])[:depth]:
-            px, qty = float(px_str), float(qty_str)
-            ask_cum += qty
-            asks.append(OrderBookLevel(price=px, size=qty, total=round(ask_cum, 6)))
+            px_d, qty_d = dec(px_str), dec(qty_str)
+            ask_cum_d += qty_d
+            asks.append(
+                OrderBookLevel(
+                    price=json_num(px_d, places=Q8),
+                    size=json_num(qty_d, places=Q8),
+                    total=json_num(ask_cum_d, places=Q6),
+                )
+            )
 
-        spread = round(asks[0].price - bids[0].price, 6) if bids and asks else 0.0
+        spread = (
+            json_num(dec(asks[0].price) - dec(bids[0].price), places=Q6)
+            if bids and asks
+            else 0.0
+        )
         return OrderBookSnapshot(symbol=clean_symbol, spread=spread, bids=bids, asks=asks)
 
     async def health_check(self) -> BrokerHealth:

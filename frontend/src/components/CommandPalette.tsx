@@ -3,8 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  Activity,
   AlertOctagon,
+  BarChart3,
   BrainCircuit,
+  FolderOpen,
   KeyRound,
   Layers,
   Moon,
@@ -13,7 +16,13 @@ import {
   Sun,
   TrendingUp,
 } from 'lucide-react'
-import type { EnvironmentMode } from '@/lib/types'
+import { filterCommandItems } from '@/lib/commandPaletteFilter.mjs'
+import type {
+  BacktestRunSummary,
+  EnvironmentMode,
+  LiveDeploymentSummary,
+  ManagedProject,
+} from '@/lib/types'
 import { useTheme } from './ThemeProvider'
 import { GLOBAL_WATCHLIST_GROUPS } from './WatchlistSidebar'
 
@@ -35,6 +44,9 @@ interface CommandPaletteProps {
   onOpenAiStrategist: () => void
   onToggleKillSwitch: () => void
   killSwitchEngaged: boolean
+  projects?: ManagedProject[]
+  backtests?: BacktestRunSummary[]
+  deployments?: LiveDeploymentSummary[]
 }
 
 export function CommandPalette({
@@ -46,6 +58,9 @@ export function CommandPalette({
   onOpenAiStrategist,
   onToggleKillSwitch,
   killSwitchEngaged,
+  projects = [],
+  backtests = [],
+  deployments = [],
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -84,6 +99,83 @@ export function CommandPalette({
         keywords: 'ai quant strategist generator walk forward wfo',
         onSelect: () => {
           onOpenAiStrategist()
+          onClose()
+        },
+      },
+      {
+        id: 'nav-projects',
+        category: 'Navigation',
+        label: 'Projects Dashboard',
+        hint: '/projects',
+        keywords: 'projects workspace folders tags share',
+        onSelect: () => {
+          router.push('/projects')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-lab',
+        category: 'Navigation',
+        label: 'Strategy IDE & Chart Workstation',
+        hint: '/lab',
+        keywords: 'lab ide monaco editor chart',
+        onSelect: () => {
+          router.push('/lab')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-backtests',
+        category: 'Navigation',
+        label: 'Backtest History & Tear Sheets',
+        hint: '/backtests',
+        keywords: 'backtests history compare reports pdf',
+        onSelect: () => {
+          router.push('/backtests')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-backtests-compare',
+        category: 'Navigation',
+        label: 'Compare Backtest Benchmarks',
+        hint: '/backtests/compare',
+        keywords: 'compare benchmark equity curve dsr',
+        onSelect: () => {
+          router.push('/backtests/compare')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-live',
+        category: 'Navigation',
+        label: 'Live & Paper Deployments Fleet',
+        hint: '/live',
+        keywords: 'live deployments fleet supervisor prop desk',
+        onSelect: () => {
+          router.push('/live')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-pipeline',
+        category: 'Navigation',
+        label: 'Research Pipeline Kanban',
+        hint: '/pipeline',
+        keywords: 'pipeline kanban research ideas',
+        onSelect: () => {
+          router.push('/pipeline')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-data',
+        category: 'Navigation',
+        label: 'Data Marketplace & Quality Telemetry',
+        hint: '/data',
+        keywords: 'data marketplace parquet nfo options',
+        onSelect: () => {
+          router.push('/data')
           onClose()
         },
       },
@@ -136,9 +228,12 @@ export function CommandPalette({
       {
         id: 'act-theme',
         category: 'Preferences',
-        label: theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        label:
+          theme === 'dark'
+            ? 'Switch to Sunlit Brushed-Aluminum Light'
+            : 'Switch to Obsidian Dark',
         hint: theme === 'dark' ? 'Light' : 'Dark',
-        keywords: 'theme dark light mode colors',
+        keywords: 'theme dark light obsidian sunlit brushed aluminum mode colors',
         onSelect: () => {
           toggleTheme()
           onClose()
@@ -156,6 +251,28 @@ export function CommandPalette({
         },
       },
       {
+        id: 'nav-profile',
+        category: 'Navigation',
+        label: 'Profile, Passkeys, TOTP 2FA & GDPR',
+        hint: '/settings/profile',
+        keywords: 'settings profile security 2fa totp passkey webauthn gdpr',
+        onSelect: () => {
+          router.push('/settings/profile')
+          onClose()
+        },
+      },
+      {
+        id: 'nav-notifications',
+        category: 'Navigation',
+        label: 'Alert Channels & Quiet Hours',
+        hint: '/settings/notifications',
+        keywords: 'notifications telegram email webhook ntfy alerts',
+        onSelect: () => {
+          router.push('/settings/notifications')
+          onClose()
+        },
+      },
+      {
         id: 'act-gh-repo',
         category: 'GitHub',
         label: 'Open QuantLoom Repository on GitHub',
@@ -166,52 +283,43 @@ export function CommandPalette({
           onClose()
         },
       },
-      {
-        id: 'act-gh-releases',
-        category: 'GitHub',
-        label: 'View GitHub Releases & Container Tags (v1.0.0)',
-        hint: 'Releases / GHCR',
-        keywords: 'github releases changelog docker ghcr v1.0.0',
-        onSelect: () => {
-          window.open(
-            'https://github.com/ombhalodiya21/quantloom/releases',
-            '_blank',
-            'noopener,noreferrer'
-          )
-          onClose()
-        },
-      },
-      {
-        id: 'act-gh-codespaces',
-        category: 'GitHub',
-        label: 'Launch Cloud DevContainer in GitHub Codespaces',
-        hint: 'Codespaces',
-        keywords: 'github codespaces devcontainer cloud workspace',
-        onSelect: () => {
-          window.open(
-            'https://codespaces.new/ombhalodiya21/quantloom',
-            '_blank',
-            'noopener,noreferrer'
-          )
-          onClose()
-        },
-      },
-      {
-        id: 'act-gh-issues',
-        category: 'GitHub',
-        label: 'Report Bug / Feature Request on GitHub',
-        hint: 'Issues',
-        keywords: 'github issues bug report feedback',
-        onSelect: () => {
-          window.open(
-            'https://github.com/ombhalodiya21/quantloom/issues',
-            '_blank',
-            'noopener,noreferrer'
-          )
-          onClose()
-        },
-      },
     ]
+
+    const projectItems: CommandItem[] = projects.map((proj) => ({
+      id: `proj-${proj.id}`,
+      category: 'Project',
+      label: `${proj.name}${proj.folder ? ` (${proj.folder})` : ''}`,
+      hint: proj.market_preset,
+      keywords: `project ${proj.name} ${proj.folder || ''} ${(proj.tags || []).join(' ')}`,
+      onSelect: () => {
+        router.push(`/lab/${proj.id}`)
+        onClose()
+      },
+    }))
+
+    const backtestItems: CommandItem[] = backtests.map((bt) => ({
+      id: `bt-${bt.id}`,
+      category: 'Backtest',
+      label: `${bt.name || bt.symbol} · ${bt.timeframe} (${bt.id.slice(0, 8)})`,
+      hint: `Sharpe ${Number(bt.sharpe ?? 0).toFixed(2)}`,
+      keywords: `backtest ${bt.symbol} ${bt.name || ''} ${bt.timeframe} ${bt.id}`,
+      onSelect: () => {
+        router.push(`/backtests?run=${encodeURIComponent(bt.id)}`)
+        onClose()
+      },
+    }))
+
+    const deploymentItems: CommandItem[] = deployments.map((dep) => ({
+      id: `dep-${dep.deployment_id}`,
+      category: 'Deployment',
+      label: `${dep.symbol} · ${dep.mode} (${dep.status})`,
+      hint: dep.broker_id,
+      keywords: `live paper deployment ${dep.symbol} ${dep.mode} ${dep.broker_id} ${dep.status}`,
+      onSelect: () => {
+        router.push(`/live/${dep.deployment_id}`)
+        onClose()
+      },
+    }))
 
     const symbolItems: CommandItem[] = GLOBAL_WATCHLIST_GROUPS.flatMap((group) =>
       group.items.map((entry) => ({
@@ -224,37 +332,14 @@ export function CommandPalette({
           onSelectSymbol(entry.symbol)
           onClose()
         },
-      }))
+      })),
     )
 
-    const all = [...actions, ...symbolItems]
-    const q = query.trim().toLowerCase()
-    if (!q) return all
-
-    const filtered = all.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.keywords.toLowerCase().includes(q)
-    )
-
-    const upper = query.trim().toUpperCase()
-    if (upper && !filtered.some((item) => item.id === `sym-${upper}`)) {
-      filtered.unshift({
-        id: `sym-custom-${upper}`,
-        category: 'Custom Ticker',
-        label: `Jump to symbol: ${upper}`,
-        hint: 'Load Chart',
-        keywords: upper,
-        onSelect: () => {
-          onSelectSymbol(upper)
-          onClose()
-        },
-      })
-    }
-
-    return filtered
+    const all = [...actions, ...projectItems, ...deploymentItems, ...backtestItems, ...symbolItems]
+    return filterCommandItems(all, query, onSelectSymbol, onClose)
   }, [
+    backtests,
+    deployments,
     killSwitchEngaged,
     onClose,
     onOpenAiStrategist,
@@ -262,6 +347,7 @@ export function CommandPalette({
     onSelectSymbol,
     onSwitchEnvironment,
     onToggleKillSwitch,
+    projects,
     query,
     router,
     theme,
@@ -281,10 +367,10 @@ export function CommandPalette({
       aria-label="Command Palette"
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)] shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-lg border border-[var(--ql-border)] bg-[var(--ql-surface)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 border-b border-[var(--ql-border)] px-3 py-2.5">
+        <div className="flex items-center gap-2 border-b border-[var(--ql-border)] px-3.5 py-3">
           <Search className="h-4 w-4 text-[var(--ql-muted)]" />
           <input
             ref={inputRef}
@@ -303,14 +389,14 @@ export function CommandPalette({
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault()
                 setActiveIndex((prev) =>
-                  items.length > 0 ? (prev - 1 + items.length) % items.length : 0
+                  items.length > 0 ? (prev - 1 + items.length) % items.length : 0,
                 )
               } else if (e.key === 'Enter' && items[boundedIndex]) {
                 e.preventDefault()
                 items[boundedIndex].onSelect()
               }
             }}
-            placeholder="Jump to symbol (BTCUSDT, NVDA, RELIANCE.NS), switch mode, or run action..."
+            placeholder="Jump to symbol, project, backtest, live deployment, or theme..."
             className="w-full bg-transparent font-mono text-xs text-[var(--ql-text)] placeholder-[var(--ql-muted)] outline-none"
           />
           <kbd className="rounded border border-[var(--ql-border)] bg-[var(--ql-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ql-muted)]">
@@ -318,10 +404,10 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-1.5">
+        <div className="max-h-96 overflow-y-auto p-1.5">
           {items.length === 0 ? (
             <p className="px-3 py-6 text-center font-mono text-xs text-[var(--ql-muted)]">
-              No matching commands or symbols.
+              No matching commands, projects, or symbols.
             </p>
           ) : (
             items.map((item, idx) => {
@@ -334,33 +420,39 @@ export function CommandPalette({
                   onClick={item.onSelect}
                   className={`flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs transition ${
                     selected
-                      ? 'bg-[color-mix(in_srgb,var(--accent-blue)_20%,transparent)] text-[var(--ql-text)] ring-1 ring-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]'
+                      ? 'bg-[color-mix(in_srgb,var(--accent-blue)_18%,transparent)] text-[var(--ql-text)] ring-1 ring-[color-mix(in_srgb,var(--accent-blue)_40%,transparent)]'
                       : 'text-[var(--ql-text)] hover:bg-[var(--ql-bg)]'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     {item.category === 'Risk' ? (
-                      <AlertOctagon className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
+                      <AlertOctagon className="h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" />
+                    ) : item.category === 'Project' ? (
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-blue)]" />
+                    ) : item.category === 'Backtest' ? (
+                      <BarChart3 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-emerald)]" />
+                    ) : item.category === 'Deployment' ? (
+                      <Activity className="h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" />
                     ) : item.id === 'act-open-ai' ? (
-                      <BrainCircuit className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
+                      <BrainCircuit className="h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />
                     ) : item.id === 'act-run-backtest' ? (
-                      <Play className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
+                      <Play className="h-3.5 w-3.5 shrink-0 text-[var(--accent-blue)]" />
                     ) : item.category === 'Environment' ? (
-                      <Layers className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
+                      <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />
                     ) : item.id === 'act-brokers' ? (
-                      <KeyRound className="h-3.5 w-3.5 text-[var(--ql-muted)]" />
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--ql-muted)]" />
                     ) : item.id === 'act-theme' ? (
                       theme === 'dark' ? (
-                        <Sun className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
+                        <Sun className="h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" />
                       ) : (
-                        <Moon className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
+                        <Moon className="h-3.5 w-3.5 shrink-0 text-[var(--accent-blue)]" />
                       )
                     ) : (
-                      <TrendingUp className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
+                      <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[var(--accent-cyan)]" />
                     )}
-                    <span className="font-mono text-xs">{item.label}</span>
+                    <span className="truncate font-mono text-xs">{item.label}</span>
                   </div>
-                  <span className="font-mono text-[10px] uppercase text-[var(--ql-muted)]">
+                  <span className="ml-3 shrink-0 font-mono text-[10px] uppercase tabular-nums text-[var(--ql-muted)]">
                     {item.hint}
                   </span>
                 </button>

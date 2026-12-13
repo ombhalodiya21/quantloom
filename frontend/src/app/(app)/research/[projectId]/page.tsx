@@ -20,20 +20,25 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { TelemetryStatusBar } from '@/components/TelemetryStatusBar'
 import { TopNav } from '@/components/TopNav'
 import { useTheme } from '@/components/ThemeProvider'
+import { WorkspaceLeftRail } from '@/components/WorkspaceLeftRail'
 import { NotebookOutputView } from '@/components/research/NotebookOutputView'
 import {
   createNotebook,
+  createProject,
   executeNotebookCell,
   exportNotebookIpynb,
   fetchProjectBacktests,
   fetchProjectNotebooks,
+  fetchProjects,
   importNotebookIpynb,
   publishNotebookAsResearchPost,
   restartNotebookKernel,
   updateNotebook,
 } from '@/lib/api'
+import { THEME_PALETTES } from '@/lib/themePalette'
 import type {
   BacktestRunSummary,
   MarketProviderName,
@@ -43,26 +48,32 @@ import type {
 } from '@/lib/types'
 
 const defineNotebookThemes: BeforeMount = (monaco) => {
-  const token = (name: string) =>
-    getComputedStyle(document.documentElement).getPropertyValue(name).trim().replace(/^#/, '')
-  const make = (light: boolean) => ({
-    base: light ? ('vs' as const) : ('vs-dark' as const),
-    inherit: true,
-    rules: [
-      { token: '', foreground: token('--text-primary'), background: token('--bg-canvas') },
-      { token: 'comment', foreground: token('--text-muted'), fontStyle: 'italic' },
-      { token: 'keyword', foreground: token('--accent-cyan'), fontStyle: 'bold' },
-      { token: 'string', foreground: token('--accent-amber') },
-      { token: 'number', foreground: token('--accent-blue') },
-    ],
-    colors: {
-      'editor.background': `#${token('--bg-canvas')}`,
-      'editor.foreground': `#${token('--text-primary')}`,
-      'editor.lineHighlightBackground': `#${token('--bg-elevated')}`,
-      'editorGutter.background': `#${token('--bg-canvas')}`,
-      'editorLineNumber.foreground': `#${token('--text-muted')}`,
-    },
-  })
+  const make = (light: boolean) => {
+    const p = light ? THEME_PALETTES.light : THEME_PALETTES.dark
+    const hex = (val: string) => val.replace(/^#/, '')
+    return {
+      base: light ? ('vs' as const) : ('vs-dark' as const),
+      inherit: true,
+      rules: [
+        {
+          token: '',
+          foreground: hex(p.textPrimary),
+          background: hex(light ? p.surface : p.well),
+        },
+        { token: 'comment', foreground: hex(p.textMuted), fontStyle: 'italic' },
+        { token: 'keyword', foreground: hex(p.brand), fontStyle: 'bold' },
+        { token: 'string', foreground: hex(p.emerald) },
+        { token: 'number', foreground: hex(p.amber) },
+      ],
+      colors: {
+        'editor.background': light ? p.surface : p.well,
+        'editor.foreground': p.textPrimary,
+        'editor.lineHighlightBackground': p.elevated,
+        'editorGutter.background': light ? p.surface : p.well,
+        'editorLineNumber.foreground': p.textMuted,
+      },
+    }
+  }
   monaco.editor.defineTheme('quantloom-nb-dark', make(false))
   monaco.editor.defineTheme('quantloom-nb-light', make(true))
 }
@@ -167,7 +178,11 @@ function CodeCellEditor({
 
 export default function ProjectNotebookPage() {
   const params = useParams<{ projectId: string }>()
-  const projectId = String(params?.projectId || '')
+  const rawProjectId = String(params?.projectId || '')
+  const [resolvedProjectId, setResolvedProjectId] = useState(
+    rawProjectId && rawProjectId !== 'default' ? rawProjectId : '',
+  )
+  const projectId = resolvedProjectId || (rawProjectId !== 'default' ? rawProjectId : '')
   const { theme } = useTheme()
 
   const [notebooks, setNotebooks] = useState<ResearchNotebook[]>([])
@@ -191,18 +206,43 @@ export default function ProjectNotebookPage() {
   }, [])
 
   useEffect(() => {
-    if (!projectId) return
+    if (!rawProjectId) return
+    let active = true
     setLoading(true)
-    void fetchProjectNotebooks(projectId)
+    const resolveTargetProjectId = async () => {
+      if (rawProjectId !== 'default') return rawProjectId
+      const existing = await fetchProjects({ sort: 'updated' })
+      if (existing[0]?.id) return existing[0].id
+      const created = await createProject({
+        name: 'Primary Research Project',
+        description: 'Auto-created starter research workspace',
+        market_preset: 'CRYPTO',
+      })
+      return created.id
+    }
+    void resolveTargetProjectId()
+      .then((targetId) => {
+        if (!active) return null
+        setResolvedProjectId(targetId)
+        return fetchProjectNotebooks(targetId)
+      })
       .then((list) => {
+        if (!active || !list) return
         setNotebooks(list)
         if (list[0]) syncNotebookState(list[0])
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Unable to load project notebook.')
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Unable to load project notebook.')
+        }
       })
-      .finally(() => setLoading(false))
-  }, [projectId, syncNotebookState])
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [rawProjectId, syncNotebookState])
 
   async function persistCells(nextCells: NotebookCell[], nextTitle = title) {
     if (!activeNb) return
@@ -400,10 +440,13 @@ export default function ProjectNotebookPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <TopNav activeWorkspaceSection="projects" environment="backtest" />
+    <div className="grid h-full min-h-0 w-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)_28px] overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <TopNav activeWorkspaceSection="research" environment="backtest" />
 
-      <main className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-8">
+      <div className="flex min-h-0 min-w-0 overflow-hidden">
+        <WorkspaceLeftRail />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-8">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
@@ -820,7 +863,19 @@ export default function ProjectNotebookPage() {
             </form>
           </div>
         )}
+          </div>
       </main>
+      </div>
+
+      <TelemetryStatusBar
+        indexTicks={[]}
+        wsStatus="connected"
+        wsLatencyMs={null}
+        providerStatus={null}
+        telemetry={null}
+        refreshingIp={false}
+        onRefreshIp={() => {}}
+      />
     </div>
   )
 }

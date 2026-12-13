@@ -1,11 +1,16 @@
-import math
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
-from typing import Any
-
-import numpy as np
-import pandas as pd
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation, Overflow
 
 from ..market_data.base import OHLCVBar, normalize_utc_timestamp
+from ..quant.decimal_utils import BPS_DIV as _BPS_DIV
+from ..quant.decimal_utils import HUNDRED as _HUNDRED
+from ..quant.decimal_utils import ONE as _ONE
+from ..quant.decimal_utils import Q2 as _Q2
+from ..quant.decimal_utils import Q4 as _Q4
+from ..quant.decimal_utils import Q6 as _Q6
+from ..quant.decimal_utils import Q8 as _Q8
+from ..quant.decimal_utils import ZERO as _ZERO
+from ..quant.decimal_utils import dec as _dec
+from ..quant.decimal_utils import dec_sqrt, json_num
 from ..quant.india_charges import calculate_india_charges
 from .strategy import (
     BacktestMetrics,
@@ -35,27 +40,12 @@ SUPPORTED_COMMISSION_MODELS = {
     "custom",
 }
 
-_ZERO = Decimal("0")
-_ONE = Decimal("1")
-_HUNDRED = Decimal("100")
-_BPS_DIV = Decimal("10000")
 _MIN_PX = Decimal("0.0001")
-_Q4 = Decimal("0.0001")
-_Q6 = Decimal("0.000001")
-_Q8 = Decimal("0.00000001")
 _EIGHT_HOURS_SECS = 28_800
 
 
-def _dec(value: Any) -> Decimal:
-    return value if isinstance(value, Decimal) else Decimal(str(value))
-
-
-def _q(value: Decimal, step: Decimal) -> Decimal:
-    return value.quantize(step, rounding=ROUND_HALF_UP)
-
-
-def _finite(value: float, default: float = 0.0) -> float:
-    return float(value) if math.isfinite(value) else default
+def _q(value: Decimal, step: Decimal) -> int | float:
+    return json_num(value, places=step)
 
 
 def calculate_commission_dec(
@@ -99,11 +89,14 @@ def calculate_commission_dec(
 def calculate_commission(
     model: str,
     side: str,
-    notional: float,
-    custom_pct: float = 0.1,
-) -> float:
+    notional: float | Decimal,
+    custom_pct: float | Decimal = 0.1,
+) -> float | int:
     """Compute brokerage + statutory taxes per execution model."""
-    return float(calculate_commission_dec(model, side, _dec(notional), _dec(custom_pct)))
+    return json_num(
+        calculate_commission_dec(model, side, _dec(notional), _dec(custom_pct)),
+        places=_Q8,
+    )
 
 
 def _try_fill_order_dec(
@@ -215,7 +208,7 @@ def run_event_driven_backtest(
     context = StrategyContext(
         symbol=clean_symbol,
         timeframe=timeframe,
-        initial_capital=float(init_cap_d),
+        initial_capital=init_cap_d,
     )
     strategy.bind_context(context)
     strategy.initialize(context)
@@ -223,11 +216,13 @@ def run_event_driven_backtest(
     fills: list[FillRecord] = []
     trades: list[TradeRecord] = []
     equity_curve: list[CurvePoint] = []
+    equity_dec_series: list[Decimal] = []
     cash_d = init_cap_d
     positions_d: dict[str, Decimal] = {}
     avg_entries_d: dict[str, Decimal] = {}
     position_exits: dict[str, tuple[Decimal | None, Decimal | None]] = {}
     total_commission_d = _ZERO
+    trade_net_pnls_d: list[Decimal] = []
     open_lot: dict[str, Decimal | int] | None = None
     next_trade_id = 1
     next_exit_order_id = -1
@@ -297,6 +292,7 @@ def run_event_driven_backtest(
         trade_fee_d = entry_fee_d + fee_d
         trade_slip_d = entry_slip_d + slip_cost_d
         net_pnl_d = gross_pnl_d - trade_fee_d
+        trade_net_pnls_d.append(net_pnl_d)
         cost_basis_d = entry_px_d * qty_d
         ret_pct_d = (net_pnl_d / cost_basis_d * _HUNDRED) if cost_basis_d > _ZERO else _ZERO
 
@@ -411,7 +407,7 @@ def run_event_driven_backtest(
                     f"of {order_qty_d} {order.symbol}; queued {remainder_d}."
                 )
                 still_pending.append(
-                    order.model_copy(update={"qty": float(remainder_d.quantize(_Q6))})
+                    order.model_copy(update={"qty": _q(remainder_d, _Q6)})
                 )
             else:
                 exec_qty_d = order_qty_d
@@ -509,9 +505,9 @@ def run_event_driven_backtest(
                 )
 
         # Sync StrategyContext view cleanly from Decimal state
-        context.cash = float(cash_d.quantize(_Q8, rounding=ROUND_HALF_UP))
-        context.positions = {k: float(v) for k, v in positions_d.items()}
-        context.avg_entry_prices = {k: float(v) for k, v in avg_entries_d.items()}
+        context.cash = _q(cash_d, _Q8)
+        context.positions = {k: _q(v, _Q8) for k, v in positions_d.items()}
+        context.avg_entry_prices = {k: _q(v, _Q6) for k, v in avg_entries_d.items()}
         context._pending_orders = still_pending
 
         # 2. Append completed bar t to history strictly before on_bar
@@ -520,91 +516,119 @@ def run_event_driven_backtest(
 
         # 3. Mark equity at bar t close in exact Decimal
         mark_eq_d = cash_d + positions_d.get(clean_symbol, _ZERO) * _dec(bar.close)
+        equity_dec_series.append(mark_eq_d)
         equity_curve.append(
             CurvePoint(timestamp=bar.timestamp, value=_q(mark_eq_d, _Q4))  # type: ignore[arg-type]
         )
 
-    # NumPy/Pandas Tear-Sheet Analytics
-    eq_series = pd.Series([pt.value for pt in equity_curve], dtype=float)
-    peak_series = eq_series.cummax()
-    dd_pct_series = ((peak_series - eq_series) / peak_series.replace(0.0, np.nan) * 100.0).fillna(
-        0.0
-    )
-
-    drawdown_series = [
-        CurvePoint(
-            timestamp=equity_curve[i].timestamp,
-            value=round(-float(dd_pct_series.iloc[i]), 4),
+    # Pure Decimal Tear-Sheet Analytics
+    peak_d = _ZERO
+    max_drawdown_pct_d = _ZERO
+    drawdown_series: list[CurvePoint] = []
+    for idx_pt, eq_d in enumerate(equity_dec_series):
+        if eq_d > peak_d:
+            peak_d = eq_d
+        dd_pct_d = (
+            ((peak_d - eq_d) / peak_d * _HUNDRED) if peak_d > _ZERO else _ZERO
         )
-        for i in range(len(equity_curve))
-    ]
+        if dd_pct_d > max_drawdown_pct_d:
+            max_drawdown_pct_d = dd_pct_d
+        drawdown_series.append(
+            CurvePoint(
+                timestamp=equity_curve[idx_pt].timestamp,
+                value=_q(-dd_pct_d, _Q4),
+            )
+        )
 
-    final_equity = float(eq_series.iloc[-1])
-    init_cap_f = float(init_cap_d)
-    net_profit = final_equity - init_cap_f
-    total_return_pct = (final_equity / init_cap_f - 1.0) * 100.0
+    final_equity_d = equity_dec_series[-1]
+    net_profit_d = final_equity_d - init_cap_d
+    total_return_pct_d = (final_equity_d / init_cap_d - _ONE) * _HUNDRED
 
     elapsed_seconds = max(0, equity_curve[-1].timestamp - equity_curve[0].timestamp)
-    elapsed_years = elapsed_seconds / (365.25 * 86400.0)
-    if final_equity <= 0:
-        cagr_pct = -100.0
-    elif elapsed_years >= 1.0 / 365.25:
-        cagr_pct = ((final_equity / init_cap_f) ** (1.0 / elapsed_years) - 1.0) * 100.0
+    elapsed_years_d = Decimal(elapsed_seconds) / Decimal("31557600")
+    if final_equity_d <= _ZERO:
+        cagr_pct_d = Decimal("-100")
+    elif elapsed_years_d >= (_ONE / Decimal("365.25")):
+        ratio_d = final_equity_d / init_cap_d
+        if ratio_d > _ZERO:
+            try:
+                cagr_pct_d = ((ratio_d.ln() / elapsed_years_d).exp() - _ONE) * _HUNDRED
+            except (Overflow, InvalidOperation):
+                cagr_pct_d = Decimal("999999.9999")
+        else:
+            cagr_pct_d = Decimal("-100")
     else:
-        cagr_pct = total_return_pct
+        cagr_pct_d = total_return_pct_d
 
-    returns = eq_series.pct_change().replace([np.inf, -np.inf], np.nan).dropna()
-    periods_per_year = _PERIODS_PER_YEAR.get(timeframe, 252.0)
+    returns_d: list[Decimal] = []
+    for i in range(1, len(equity_dec_series)):
+        prev_eq = equity_dec_series[i - 1]
+        if prev_eq > _ZERO:
+            returns_d.append((equity_dec_series[i] - prev_eq) / prev_eq)
 
-    if len(returns) > 1:
-        ret_arr = returns.to_numpy(dtype=float)
-        mean_ret = float(np.mean(ret_arr))
-        std_ret = float(np.std(ret_arr, ddof=1))
-        sharpe_ratio = (
-            (mean_ret / std_ret * math.sqrt(periods_per_year)) if std_ret > 1e-12 else 0.0
+    periods_per_year_d = _dec(_PERIODS_PER_YEAR.get(timeframe, 252.0))
+    sqrt_ppy_d = dec_sqrt(periods_per_year_d)
+
+    if len(returns_d) > 1:
+        n_ret = Decimal(len(returns_d))
+        mean_ret_d = sum(returns_d, _ZERO) / n_ret
+        var_ret_d = sum(((r - mean_ret_d) ** 2 for r in returns_d), _ZERO) / Decimal(
+            len(returns_d) - 1
+        )
+        std_ret_d = dec_sqrt(var_ret_d)
+        sharpe_ratio_d = (
+            (mean_ret_d / std_ret_d * sqrt_ppy_d)
+            if std_ret_d > Decimal("1e-12")
+            else _ZERO
         )
 
-        downside = np.minimum(ret_arr, 0.0)
-        downside_rms = float(np.sqrt(np.mean(np.square(downside))))
-        sortino_ratio = (
-            (mean_ret / downside_rms * math.sqrt(periods_per_year)) if downside_rms > 1e-12 else 0.0
+        downside_sq_d = sum(
+            ((min(r, _ZERO)) ** 2 for r in returns_d),
+            _ZERO,
+        ) / n_ret
+        downside_rms_d = dec_sqrt(downside_sq_d)
+        sortino_ratio_d = (
+            (mean_ret_d / downside_rms_d * sqrt_ppy_d)
+            if downside_rms_d > Decimal("1e-12")
+            else _ZERO
         )
     else:
-        sharpe_ratio = 0.0
-        sortino_ratio = 0.0
+        sharpe_ratio_d = _ZERO
+        sortino_ratio_d = _ZERO
 
-    max_drawdown_pct = float(dd_pct_series.max()) if not dd_pct_series.empty else 0.0
-    wins = sum(1 for t in trades if t.net_pnl > 0)
-    win_rate_pct = (wins / len(trades) * 100.0) if trades else 0.0
-    gross_profit = sum(t.net_pnl for t in trades if t.net_pnl > 0)
-    gross_loss = abs(sum(t.net_pnl for t in trades if t.net_pnl < 0))
-    profit_factor = (
-        (gross_profit / gross_loss)
-        if gross_loss > 1e-9
-        else (round(gross_profit, 4) if gross_profit > 0 else 0.0)
+    wins_count = sum(1 for pnl in trade_net_pnls_d if pnl > _ZERO)
+    win_rate_pct_d = (
+        (Decimal(wins_count) / Decimal(len(trades)) * _HUNDRED) if trades else _ZERO
+    )
+    gross_profit_d = sum((pnl for pnl in trade_net_pnls_d if pnl > _ZERO), _ZERO)
+    gross_loss_d = abs(sum((pnl for pnl in trade_net_pnls_d if pnl < _ZERO), _ZERO))
+    profit_factor_d = (
+        (gross_profit_d / gross_loss_d)
+        if gross_loss_d > Decimal("1e-9")
+        else (gross_profit_d if gross_profit_d > _ZERO else _ZERO)
     )
 
     metrics = BacktestMetrics(
-        initial_capital=round(init_cap_f, 2),
-        final_equity=round(_finite(final_equity, init_cap_f), 2),
-        net_profit=round(_finite(net_profit, 0.0), 2),
-        total_return_pct=round(_finite(total_return_pct, 0.0), 4),
-        cagr_pct=round(_finite(cagr_pct, 0.0), 4),
-        sharpe_ratio=round(_finite(sharpe_ratio, 0.0), 4),
-        sortino_ratio=round(_finite(sortino_ratio, 0.0), 4),
-        max_drawdown_pct=round(_finite(max_drawdown_pct, 0.0), 4),
-        win_rate_pct=round(_finite(win_rate_pct, 0.0), 2),
-        profit_factor=round(_finite(profit_factor, 0.0), 4),
+        initial_capital=_q(init_cap_d, _Q2),
+        final_equity=_q(final_equity_d, _Q2),
+        net_profit=_q(net_profit_d, _Q2),
+        total_return_pct=_q(total_return_pct_d, _Q4),
+        cagr_pct=_q(cagr_pct_d, _Q4),
+        sharpe_ratio=_q(sharpe_ratio_d, _Q4),
+        sortino_ratio=_q(sortino_ratio_d, _Q4),
+        max_drawdown_pct=_q(max_drawdown_pct_d, _Q4),
+        win_rate_pct=_q(win_rate_pct_d, _Q2),
+        profit_factor=_q(profit_factor_d, _Q4),
         total_trades=len(trades),
         total_fills=len(fills),
-        total_commission=round(_finite(float(total_commission_d), 0.0), 4),
+        total_commission=_q(total_commission_d, _Q4),
     )
 
     return BacktestResult(
         symbol=clean_symbol,
         timeframe=timeframe,
         commission_model=commission_model,
-        slippage_bps=float(slip_bps_d),
+        slippage_bps=_q(slip_bps_d, _Q4),
         metrics=metrics,
         equity_curve=equity_curve,
         drawdown_series=drawdown_series,

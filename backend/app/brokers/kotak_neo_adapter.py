@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pyotp
 
+from ..quant.decimal_utils import Q4, Q8, ZERO, dec, json_num
 from ..schemas import OrderBookLevel, OrderBookSnapshot
 from .base import (
     BaseBroker,
@@ -761,14 +762,14 @@ class KotakNeoBroker(BaseBroker):
         raw = await asyncio.to_thread(client.limits)
         await self._raise_if_kotak_error(raw, context_label="limits")
         data = raw.get("data", raw) if isinstance(raw, dict) else {}
-        net_cash = float(data.get("Net", data.get("cash", data.get("AvailableMargin", 0.0))) or 0.0)
-        utilized = float(data.get("MarginUsed", data.get("collateral", 0.0)) or 0.0)
+        net_cash_d = dec(data.get("Net", data.get("cash", data.get("AvailableMargin", "0"))))
+        utilized_d = dec(data.get("MarginUsed", data.get("collateral", "0")))
         return [
             BrokerBalance(
                 asset="INR",
-                free=net_cash,
-                locked=utilized,
-                total=net_cash + utilized,
+                free=json_num(net_cash_d, places=Q4),
+                locked=json_num(utilized_d, places=Q4),
+                total=json_num(net_cash_d + utilized_d, places=Q4),
             )
         ]
 
@@ -779,25 +780,25 @@ class KotakNeoBroker(BaseBroker):
         rows = raw.get("data", []) if isinstance(raw, dict) else []
         positions: list[BrokerPosition] = []
         for row in rows:
-            buy_qty = float(row.get("flBuyQty", row.get("buyQty", 0.0)) or 0.0)
-            sell_qty = float(row.get("flSellQty", row.get("sellQty", 0.0)) or 0.0)
-            net_qty = buy_qty - sell_qty
-            if abs(net_qty) <= 1e-8:
+            buy_qty_d = dec(row.get("flBuyQty", row.get("buyQty", "0")))
+            sell_qty_d = dec(row.get("flSellQty", row.get("sellQty", "0")))
+            net_qty_d = buy_qty_d - sell_qty_d
+            if abs(net_qty_d) <= Q8:
                 continue
-            side: Literal["LONG", "SHORT"] = "LONG" if net_qty > 0 else "SHORT"
-            if net_qty > 0 and buy_qty > 0:
-                avg_px = float(row.get("buyAmt", 0.0) or 0.0) / buy_qty
-            elif sell_qty > 0:
-                avg_px = float(row.get("sellAmt", 0.0) or 0.0) / sell_qty
+            side: Literal["LONG", "SHORT"] = "LONG" if net_qty_d > ZERO else "SHORT"
+            if net_qty_d > ZERO and buy_qty_d > ZERO:
+                avg_px_d = dec(row.get("buyAmt", "0")) / buy_qty_d
+            elif sell_qty_d > ZERO:
+                avg_px_d = dec(row.get("sellAmt", "0")) / sell_qty_d
             else:
-                avg_px = 0.0
+                avg_px_d = ZERO
             positions.append(
                 BrokerPosition(
                     symbol=str(row.get("trdSym", row.get("sym", ""))),
                     side=side,
-                    qty=abs(net_qty),
-                    avg_entry_price=round(avg_px, 4),
-                    unrealized_pnl=float(row.get("urPnl", 0.0) or 0.0),
+                    qty=json_num(abs(net_qty_d), places=Q8),
+                    avg_entry_price=json_num(avg_px_d, places=Q4),
+                    unrealized_pnl=json_num(dec(row.get("urPnl", "0")), places=Q4),
                     product=str(row.get("prod", "MIS")),
                     exchange_segment=str(row.get("exSeg", "nse_cm")),
                 )
@@ -828,8 +829,8 @@ class KotakNeoBroker(BaseBroker):
                     side="BUY" if str(row.get("trnsTp", "B")).upper() == "B" else "SELL",
                     order_type=str(row.get("ordTp", "L")),
                     status="OPEN",
-                    qty=float(row.get("qty", 0.0) or 0.0),
-                    filled_qty=float(row.get("fldQty", 0.0) or 0.0),
+                    qty=json_num(dec(row.get("qty", "0")), places=Q8),
+                    filled_qty=json_num(dec(row.get("fldQty", "0")), places=Q8),
                     raw=row,
                 )
             )
@@ -982,7 +983,7 @@ class KotakNeoBroker(BaseBroker):
             side=order.side,
             order_type=kotak_type,
             status="OPEN",
-            qty=float(qty_dec),
+            qty=json_num(qty_dec, places=Q8),
             message=(
                 f"Kotak Neo order accepted ({len(slices)} slice(s){audit_suffix}).{warning_suffix}"
             ),
@@ -1019,7 +1020,7 @@ class KotakNeoBroker(BaseBroker):
             side="BUY",
             order_type=kotak_type,
             status="OPEN",
-            qty=float(changes.qty or 0.0),
+            qty=json_num(dec(changes.qty or 0), places=Q8),
             message="Kotak Neo order modified.",
             raw=resp if isinstance(resp, dict) else {},
         )
@@ -1056,21 +1057,37 @@ class KotakNeoBroker(BaseBroker):
         depth_block = data.get("depth", {})
         bids: list[OrderBookLevel] = []
         asks: list[OrderBookLevel] = []
-        bid_cum = 0.0
-        ask_cum = 0.0
+        bid_cum_d = ZERO
+        ask_cum_d = ZERO
 
         for item in depth_block.get("buy", [])[:depth]:
-            px = float(item.get("price", 0.0) or 0.0)
-            sz = float(item.get("quantity", 0.0) or 0.0)
-            bid_cum += sz
-            bids.append(OrderBookLevel(price=px, size=sz, total=bid_cum))
+            px_d = dec(item.get("price", "0"))
+            sz_d = dec(item.get("quantity", "0"))
+            bid_cum_d += sz_d
+            bids.append(
+                OrderBookLevel(
+                    price=json_num(px_d, places=Q4),
+                    size=json_num(sz_d, places=Q8),
+                    total=json_num(bid_cum_d, places=Q8),
+                )
+            )
         for item in depth_block.get("sell", [])[:depth]:
-            px = float(item.get("price", 0.0) or 0.0)
-            sz = float(item.get("quantity", 0.0) or 0.0)
-            ask_cum += sz
-            asks.append(OrderBookLevel(price=px, size=sz, total=ask_cum))
+            px_d = dec(item.get("price", "0"))
+            sz_d = dec(item.get("quantity", "0"))
+            ask_cum_d += sz_d
+            asks.append(
+                OrderBookLevel(
+                    price=json_num(px_d, places=Q4),
+                    size=json_num(sz_d, places=Q8),
+                    total=json_num(ask_cum_d, places=Q8),
+                )
+            )
 
-        spread = round(asks[0].price - bids[0].price, 4) if bids and asks else 0.0
+        spread = (
+            json_num(dec(asks[0].price) - dec(bids[0].price), places=Q4)
+            if bids and asks
+            else 0.0
+        )
         return OrderBookSnapshot(symbol=symbol.upper(), spread=spread, bids=bids, asks=asks)
 
     async def start_sfeed_stream(

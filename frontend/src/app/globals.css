@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --font-inter: Arial, Helvetica, sans-serif;
-  --font-space-grotesk: Arial, Helvetica, sans-serif;
-  --font-jetbrains-mono: Consolas, "Courier New", monospace;
+  --font-inter: 'Inter', 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-space-grotesk: 'Inter', 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-jetbrains-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @import "../styles/tokens.css";
 @config "../../tailwind.config.mjs";
@@ -28,15 +28,24 @@ body { background: var(--bg-canvas); color: var(--text-primary); }
 
 .ql-panel {
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-surface);
 }
 
+.ql-hairline {
+  border: 1px solid var(--border-subtle);
+}
+
+.ql-swiss-container {
+  margin-inline: auto;
+  max-width: 1440px;
+  padding: var(--space-gutter);
+}
+
 .ql-dock {
-  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
-  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
-  box-shadow: 0 12px 36px color-mix(in srgb, var(--bg-canvas) 42%, transparent);
-  backdrop-filter: blur(18px);
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  backdrop-filter: blur(12px);
 }
 
 h1,
@@ -55,6 +64,26 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
+.ql-table-compact tbody tr {
+  height: 34px;
+}
+
+.ql-table-compact th,
+.ql-table-compact td {
+  padding-block: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ql-table-standard tbody tr {
+  height: 40px;
+}
+
+.ql-table-standard th,
+.ql-table-standard td {
+  padding-block: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
 .tabular-nums,
 .financial-number,
 [data-financial],
@@ -68,9 +97,22 @@ button {
   cursor: pointer;
 }
 
+@keyframes qlFillHighlight {
+  0% {
+    background-color: color-mix(in srgb, var(--accent-blue) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.ql-fill-highlight {
+  animation: qlFillHighlight 250ms ease-out;
+}
+
 @keyframes qlFlashUp {
   0% {
-    background-color: color-mix(in srgb, var(--accent-emerald) 28%, transparent);
+    background-color: color-mix(in srgb, var(--accent-emerald) 18%, transparent);
   }
   100% {
     background-color: transparent;
@@ -79,7 +121,7 @@ button {
 
 @keyframes qlFlashDown {
   0% {
-    background-color: color-mix(in srgb, var(--accent-crimson) 28%, transparent);
+    background-color: color-mix(in srgb, var(--accent-crimson) 18%, transparent);
   }
   100% {
     background-color: transparent;
@@ -87,9 +129,21 @@ button {
 }
 
 .ql-flash-up {
-  animation: qlFlashUp 550ms ease-out;
+  animation: qlFlashUp 250ms ease-out;
 }
 
 .ql-flash-down {
-  animation: qlFlashDown 550ms ease-out;
+  animation: qlFlashDown 250ms ease-out;
+}
+
+.z-60 {
+  z-index: var(--z-critical);
+}
+
+@media print {
+  html,
+  body {
+    background: var(--print-bg) !important;
+    color: var(--print-text) !important;
+  }
 }

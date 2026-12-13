@@ -6,11 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ColorType, LineSeries, createChart, type UTCTimestamp } from 'lightweight-charts'
 import { AlertOctagon, ArrowLeft, Download, Search, ShieldAlert, Square } from 'lucide-react'
 import { StepUpConfirmModal } from '@/components/StepUpConfirmModal'
+import { TelemetryStatusBar } from '@/components/TelemetryStatusBar'
 import { TopNav } from '@/components/TopNav'
 import { useTheme } from '@/components/ThemeProvider'
+import { WorkspaceLeftRail } from '@/components/WorkspaceLeftRail'
 import { BracketOrderModal } from '@/components/trading/BracketOrderModal'
 import { KpiSparkCard } from '@/components/ui/KpiSparkCard'
 import { RiskLedPill } from '@/components/ui/RiskLedPill'
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer'
 import {
   cancelLiveDeploymentOrder,
   fetchDeploymentLogs,
@@ -29,6 +32,7 @@ import {
   submitPaperOrder,
   triggerRiskKillSwitch,
 } from '@/lib/api'
+import { getThemeToken } from '@/lib/themePalette'
 import type {
   DeploymentLogItem,
   DeploymentVsExpectationResponse,
@@ -43,11 +47,6 @@ import type {
 
 type SuiteTab = 'stats' | 'orders' | 'portfolio' | 'risk' | 'logs'
 type EquityWindow = '1D' | '1W' | '1M' | '3M' | 'YTD' | '1Y' | 'ALL'
-
-function cssToken(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
 
 export default function LiveDeploymentSuitePage() {
   const params = useParams<{ deploymentId: string }>()
@@ -67,6 +66,7 @@ export default function LiveDeploymentSuitePage() {
   const [logQuery, setLogQuery] = useState('')
   const [logLevel, setLogLevel] = useState('')
   const [bracketOpen, setBracketOpen] = useState(false)
+  const [logsDrawerOpen, setLogsDrawerOpen] = useState(false)
   const [stepUpState, setStepUpState] = useState<{
     action: StepUpAction
     orderId?: string
@@ -134,11 +134,11 @@ export default function LiveDeploymentSuitePage() {
     const host = chartHostRef.current
     if (!host || visibleCurve.length === 0 || tab !== 'stats') return
 
-    const surface = cssToken('--bg-surface', theme === 'dark' ? '#101318' : '#FFFFFF')
-    const muted = cssToken('--text-muted', theme === 'dark' ? '#8A94A6' : '#475569')
-    const border = cssToken('--border-subtle', theme === 'dark' ? '#1E242D' : '#DCE2EA')
-    const liveColor = cssToken('--accent-emerald', '#10B981')
-    const baseColor = cssToken('--accent-blue', '#3B82F6')
+    const surface = getThemeToken(theme, '--bg-surface')
+    const muted = getThemeToken(theme, '--text-muted')
+    const border = getThemeToken(theme, '--border-subtle')
+    const liveColor = getThemeToken(theme, '--accent-emerald')
+    const baseColor = getThemeToken(theme, '--accent-blue')
 
     const chart = createChart(host, {
       layout: { background: { type: ColorType.Solid, color: surface }, textColor: muted },
@@ -153,7 +153,7 @@ export default function LiveDeploymentSuitePage() {
     const baseSeries = chart.addSeries(LineSeries, { color: baseColor, lineWidth: 2, title: 'Backtest Baseline' })
     if (vsExpectation && vsExpectation.series.length >= 2) {
       const band2Upper = chart.addSeries(LineSeries, {
-        color: cssToken('--text-muted', '#8A94A6'),
+        color: getThemeToken(theme, '--text-muted'),
         lineWidth: 1,
         lineStyle: 3,
         title: '+2σ',
@@ -162,7 +162,7 @@ export default function LiveDeploymentSuitePage() {
         vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.upper_2sigma })),
       )
       const band2Lower = chart.addSeries(LineSeries, {
-        color: cssToken('--text-muted', '#8A94A6'),
+        color: getThemeToken(theme, '--text-muted'),
         lineWidth: 1,
         lineStyle: 3,
         title: '-2σ',
@@ -171,7 +171,7 @@ export default function LiveDeploymentSuitePage() {
         vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.lower_2sigma })),
       )
       const expectedLine = chart.addSeries(LineSeries, {
-        color: cssToken('--accent-blue', '#3B82F6'),
+        color: getThemeToken(theme, '--accent-blue'),
         lineWidth: 2,
         lineStyle: 2,
         title: 'Expected Trajectory',
@@ -180,7 +180,7 @@ export default function LiveDeploymentSuitePage() {
         vsExpectation.series.map((p) => ({ time: p.timestamp as UTCTimestamp, value: p.expected_equity })),
       )
       const actualLine = chart.addSeries(LineSeries, {
-        color: cssToken('--accent-emerald', '#10B981'),
+        color: getThemeToken(theme, '--accent-emerald'),
         lineWidth: 2,
         title: 'Actual Equity',
       })
@@ -271,7 +271,7 @@ export default function LiveDeploymentSuitePage() {
   const dep = summary?.deployment
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="grid h-full min-h-0 w-full grid-cols-[minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)_28px] overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <TopNav
         activeWorkspaceSection="live"
         environment={dep?.mode === 'LIVE' ? 'live' : 'paper'}
@@ -279,8 +279,11 @@ export default function LiveDeploymentSuitePage() {
         onKillSwitchToggle={() => void handleKillSwitch()}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+      <div className="flex min-h-0 min-w-0 overflow-hidden">
+        <WorkspaceLeftRail />
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6 lg:px-8 lg:py-8">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <div>
             <Link
               href="/live"
@@ -300,8 +303,15 @@ export default function LiveDeploymentSuitePage() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
+              onClick={() => setLogsDrawerOpen(true)}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 font-medium hover:border-[var(--accent-blue)]"
+            >
+              Logs Drawer
+            </button>
+            <button
+              type="button"
               onClick={() => setBracketOpen(true)}
-              className="rounded-md bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-white"
+              className="rounded-md bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-[var(--text-on-accent)]"
             >
               Bracket Order
             </button>
@@ -323,7 +333,7 @@ export default function LiveDeploymentSuitePage() {
             <button
               type="button"
               onClick={() => void handleKillSwitch()}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-crimson)] px-3 py-1.5 font-semibold text-white"
+              className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-crimson)] px-3 py-1.5 font-semibold text-[var(--text-on-accent)]"
             >
               <AlertOctagon className="h-3.5 w-3.5" />
               Kill Switch
@@ -359,7 +369,7 @@ export default function LiveDeploymentSuitePage() {
               onClick={() => setTab(id)}
               className={`rounded-md px-3 py-1.5 font-medium transition ${
                 tab === id
-                  ? 'bg-[var(--accent-blue)] text-white'
+                  ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                   : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
               }`}
             >
@@ -417,7 +427,7 @@ export default function LiveDeploymentSuitePage() {
                             onClick={() => setWindowRange(win)}
                             className={`rounded px-2 py-0.5 font-mono text-[10px] ${
                               windowRange === win
-                                ? 'bg-[var(--accent-blue)] text-white'
+                                ? 'bg-[var(--accent-blue)] text-[var(--text-on-accent)]'
                                 : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
                             }`}
                           >
@@ -707,7 +717,7 @@ export default function LiveDeploymentSuitePage() {
                         a.click()
                         URL.revokeObjectURL(url)
                       }}
-                      className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 font-mono text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded bg-[var(--accent-blue)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--text-on-accent)]"
                     >
                       <Download className="h-3 w-3" /> Download .log
                     </button>
@@ -766,7 +776,19 @@ export default function LiveDeploymentSuitePage() {
             )}
           </>
         )}
+          </div>
       </main>
+      </div>
+
+      <TelemetryStatusBar
+        indexTicks={[]}
+        wsStatus="connected"
+        wsLatencyMs={null}
+        providerStatus={null}
+        telemetry={null}
+        refreshingIp={false}
+        onRefreshIp={() => {}}
+      />
 
       <BracketOrderModal
         open={bracketOpen}
@@ -776,6 +798,68 @@ export default function LiveDeploymentSuitePage() {
         onClose={() => setBracketOpen(false)}
         onSubmit={handleBracketSubmit}
       />
+
+      <SlideOverDrawer
+        open={logsDrawerOpen}
+        title={`Per-Run Logs & Risk Telemetry — ${dep?.symbol || deploymentId.slice(0, 8)}`}
+        subtitle={`Mode: ${dep?.mode || 'PAPER'} · Broker: ${dep?.broker_id || 'quantloom_local'}`}
+        onClose={() => setLogsDrawerOpen(false)}
+        width="lg"
+      >
+        <div className="space-y-4">
+          {riskNews && (
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-xs">
+              <div>
+                <p className="text-[10px] uppercase text-[var(--text-muted)]">Reconciler</p>
+                <p className="mt-0.5 font-semibold tabular-nums">{riskNews.guardrails.reconciler_state}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-[var(--text-muted)]">Daily Loss Used</p>
+                <p className="mt-0.5 font-semibold tabular-nums">
+                  {riskNews.guardrails.daily_loss_pct.toFixed(2)}% / {riskNews.guardrails.daily_loss_limit_pct.toFixed(2)}%
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-[var(--text-muted)]">Orders / Sec Cap</p>
+                <p className="mt-0.5 font-semibold tabular-nums">
+                  {riskNews.guardrails.orders_per_sec} / {riskNews.guardrails.ops_limit}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-[var(--text-muted)]">Kotak Session</p>
+                <p className="mt-0.5 font-semibold tabular-nums">{riskNews.guardrails.kotak_session_state}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px]">
+            {logItems.length === 0 && logs.length === 0 ? (
+              <p className="text-[var(--text-muted)]">No execution log entries recorded yet.</p>
+            ) : (
+              <>
+                {logItems.slice(0, 100).map((item) => (
+                  <div key={`drawer-${item.id}`} className="flex gap-2 border-b border-[var(--border-subtle)]/50 pb-1">
+                    <span className="shrink-0 text-[var(--text-muted)] tabular-nums">
+                      {item.created_at.slice(11, 19)}
+                    </span>
+                    <span className="shrink-0 font-semibold text-[var(--accent-cyan)]">
+                      [{item.level}]
+                    </span>
+                    <span className="whitespace-pre-wrap break-words text-[var(--text-primary)]">
+                      {item.message}
+                    </span>
+                  </div>
+                ))}
+                {logs.slice(0, 50).map((ln, idx) => (
+                  <div key={`drawer-ws-${idx}`} className="text-[var(--text-primary)]">
+                    {ln}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+      </SlideOverDrawer>
 
       <StepUpConfirmModal
         open={Boolean(stepUpState)}

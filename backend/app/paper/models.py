@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     DateTime,
-    Float,
     ForeignKey,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -52,10 +53,18 @@ class PaperPortfolio(Base):
     name: Mapped[str] = mapped_column(String(120), default="QuantLoom Paper Ledger")
     broker_mode: Mapped[str] = mapped_column(String(32), default="quantloom_local")
     currency: Mapped[str] = mapped_column(String(8), default="USD")
-    initial_cash: Mapped[float] = mapped_column(Float, default=100000.0)
-    cash_balance: Mapped[float] = mapped_column(Float, default=100000.0)
-    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0)
-    slippage_bps: Mapped[float] = mapped_column(Float, default=5.0)
+    initial_cash: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("100000.0")
+    )
+    cash_balance: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("100000.0")
+    )
+    realized_pnl: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    slippage_bps: Mapped[Decimal] = mapped_column(
+        Numeric(12, 4, asdecimal=True), default=Decimal("5.0")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -76,16 +85,28 @@ class PaperOrder(Base):
     symbol: Mapped[str] = mapped_column(String(32), index=True)
     side: Mapped[str] = mapped_column(String(8))
     order_type: Mapped[str] = mapped_column(String(16))
-    qty: Mapped[float] = mapped_column(Float)
-    filled_qty: Mapped[float] = mapped_column(Float, default=0.0)
-    limit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
-    stop_price: Mapped[float | None] = mapped_column(Float, nullable=True)
-    take_profit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
-    stop_loss_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    qty: Mapped[Decimal] = mapped_column(Numeric(24, 10, asdecimal=True))
+    filled_qty: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    limit_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 10, asdecimal=True), nullable=True
+    )
+    stop_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 10, asdecimal=True), nullable=True
+    )
+    take_profit_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 10, asdecimal=True), nullable=True
+    )
+    stop_loss_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 10, asdecimal=True), nullable=True
+    )
     bracket_group_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     parent_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="OPEN", index=True)
-    avg_fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    avg_fill_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 10, asdecimal=True), nullable=True
+    )
     reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(
@@ -105,9 +126,15 @@ class PaperPosition(Base):
     )
     symbol: Mapped[str] = mapped_column(String(32), index=True)
     side: Mapped[str] = mapped_column(String(8), default="LONG")
-    qty: Mapped[float] = mapped_column(Float, default=0.0)
-    avg_entry_price: Mapped[float] = mapped_column(Float, default=0.0)
-    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0)
+    qty: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    avg_entry_price: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    realized_pnl: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utc_now,
@@ -128,11 +155,17 @@ class PaperFill(Base):
     symbol: Mapped[str] = mapped_column(String(32), index=True)
     side: Mapped[str] = mapped_column(String(8))
     order_type: Mapped[str] = mapped_column(String(16))
-    qty: Mapped[float] = mapped_column(Float)
-    fill_price: Mapped[float] = mapped_column(Float)
-    commission: Mapped[float] = mapped_column(Float, default=0.0)
-    slippage_cost: Mapped[float] = mapped_column(Float, default=0.0)
-    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0)
+    qty: Mapped[Decimal] = mapped_column(Numeric(24, 10, asdecimal=True))
+    fill_price: Mapped[Decimal] = mapped_column(Numeric(24, 10, asdecimal=True))
+    commission: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    slippage_cost: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
+    realized_pnl: Mapped[Decimal] = mapped_column(
+        Numeric(24, 10, asdecimal=True), default=Decimal("0.0")
+    )
     broker_mode: Mapped[str] = mapped_column(String(32), default="quantloom_local")
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
@@ -216,6 +249,37 @@ async def init_paper_db(engine: AsyncEngine) -> None:
                     if col_name not in run_cols:
                         sync_conn.execute(  # type: ignore[attr-defined]
                             text(f"ALTER TABLE backtest_runs ADD COLUMN {col_name} {col_type}")
+                        )
+            if inspector.has_table("users"):
+                u_cols = {c["name"] for c in inspector.get_columns("users")}
+                for col_name, col_def in [
+                    ("totp_enabled", "BOOLEAN DEFAULT FALSE"),
+                    ("totp_secret_encrypted", "TEXT"),
+                ]:
+                    if col_name not in u_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+                        )
+            if inspector.has_table("security_audit_logs"):
+                s_cols = {c["name"] for c in inspector.get_columns("security_audit_logs")}
+                for col_name, col_def in [
+                    ("chain_seq", "INTEGER DEFAULT 0"),
+                    ("prev_hash", f"VARCHAR(64) DEFAULT '{'0' * 64}'"),
+                    ("entry_hash", "VARCHAR(64) DEFAULT ''"),
+                ]:
+                    if col_name not in s_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE security_audit_logs ADD COLUMN {col_name} {col_def}")
+                        )
+            if inspector.has_table("risk_audit_logs"):
+                r_cols = {c["name"] for c in inspector.get_columns("risk_audit_logs")}
+                for col_name, col_def in [
+                    ("prev_hash", f"VARCHAR(64) DEFAULT '{'0' * 64}'"),
+                    ("entry_hash", "VARCHAR(64) DEFAULT ''"),
+                ]:
+                    if col_name not in r_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE risk_audit_logs ADD COLUMN {col_name} {col_def}")
                         )
 
         await conn.run_sync(_migrate_columns)

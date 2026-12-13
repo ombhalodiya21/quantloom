@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..paper.models import PaperStrategyRun
 from ..projects.models import Project
-from .audit import append_audit_event
+from ..risk.manager import verify_risk_audit_chain
+from .audit import append_audit_event, verify_security_audit_chain
 from .dependencies import require_global_admin
 from .models import ApiToken, EmailVerificationToken, SecurityAuditLog, User
 from .router import _issue_link, db_session, verification_resend_limiter
@@ -258,14 +259,28 @@ async def admin_audit_logs(
         "items": [
             {
                 "id": row.id,
+                "chain_seq": row.chain_seq,
                 "actor_user_id": row.actor_user_id,
                 "event_type": row.event_type,
                 "target_type": row.target_type,
                 "target_id": row.target_id,
                 "details": row.details,
+                "prev_hash": row.prev_hash,
+                "entry_hash": row.entry_hash,
                 "created_at": row.created_at,
             }
             for row in rows
         ],
         "total": total,
+    }
+
+
+@router.get("/audit-logs/verify")
+async def admin_verify_audit_chains(_admin_id: AdminId, session: DbSession):
+    sec_chain = await verify_security_audit_chain(session)
+    risk_chain = await verify_risk_audit_chain(session)
+    return {
+        "valid": bool(sec_chain["valid"] and risk_chain["valid"]),
+        "security_chain": sec_chain,
+        "risk_chain": risk_chain,
     }

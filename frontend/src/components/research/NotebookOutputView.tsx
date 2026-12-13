@@ -9,15 +9,10 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts'
 import { useTheme } from '@/components/ThemeProvider'
+import { getThemeToken } from '@/lib/themePalette'
 import type { NotebookChartOutput, NotebookOutput } from '@/lib/types'
 
 const LINE_VARS = ['--accent-blue', '--accent-emerald', '--accent-amber', '--accent-cyan'] as const
-
-function readCssVar(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return val || fallback
-}
 
 function NotebookChartRenderer({ output }: { output: NotebookChartOutput }) {
   const { theme } = useTheme()
@@ -27,9 +22,9 @@ function NotebookChartRenderer({ output }: { output: NotebookChartOutput }) {
     const host = hostRef.current
     if (!host) return
 
-    const surface = readCssVar('--bg-surface', theme === 'dark' ? '#101318' : '#FFFFFF')
-    const muted = readCssVar('--text-muted', theme === 'dark' ? '#8A94A6' : '#475569')
-    const border = readCssVar('--border-subtle', theme === 'dark' ? '#1E242D' : '#DCE2EA')
+    const surface = getThemeToken(theme, '--bg-surface')
+    const muted = getThemeToken(theme, '--text-muted')
+    const border = getThemeToken(theme, '--border-subtle')
 
     const chart = createChart(host, {
       layout: { background: { type: ColorType.Solid, color: surface }, textColor: muted },
@@ -41,8 +36,8 @@ function NotebookChartRenderer({ output }: { output: NotebookChartOutput }) {
     })
 
     if (output.chart_type === 'candlestick' && output.candles?.length) {
-      const upColor = readCssVar('--accent-emerald', '#10B981')
-      const downColor = readCssVar('--accent-crimson', '#EF4444')
+      const upColor = getThemeToken(theme, '--accent-emerald')
+      const downColor = getThemeToken(theme, '--accent-crimson')
       const series = chart.addSeries(CandlestickSeries, {
         upColor,
         downColor,
@@ -61,7 +56,7 @@ function NotebookChartRenderer({ output }: { output: NotebookChartOutput }) {
       )
     } else if (output.series?.length) {
       output.series.forEach((line, idx) => {
-        const color = readCssVar(LINE_VARS[idx % LINE_VARS.length], '#3B82F6')
+        const color = getThemeToken(theme, LINE_VARS[idx % LINE_VARS.length])
         const series = chart.addSeries(LineSeries, { color, lineWidth: 2, title: line.name })
         series.setData(
           line.points.map((pt) => ({

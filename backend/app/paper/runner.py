@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..backtest.sandbox import StrategyValidationError, validate_strategy_ast
 from ..market_data.hub import MarketDataRegistry
+from ..quant.decimal_utils import Q8, dec, json_num
 from .engine import PaperOrderError, PaperTradingEngine
 from .models import PaperStrategyRun
 
@@ -301,7 +302,9 @@ class PaperStrategyManager:
                 raw_positions = snap.get("positions")
                 pos_list = raw_positions if isinstance(raw_positions, list) else []
                 pos_map = {
-                    str(p["symbol"]): (float(p["qty"]) if p["side"] == "LONG" else -float(p["qty"]))
+                    str(p["symbol"]): json_num(
+                        dec(p["qty"]) if p["side"] == "LONG" else -dec(p["qty"]), places=Q8
+                    )
                     for p in pos_list
                     if isinstance(p, dict)
                 }
@@ -341,7 +344,7 @@ class PaperStrategyManager:
                             symbol=str(raw_order["symbol"]),
                             side=str(raw_order["side"]),
                             order_type=str(raw_order.get("order_type", "MARKET")),
-                            qty=float(raw_order["qty"]),
+                            qty=json_num(dec(raw_order["qty"]), places=Q8),
                             limit_price=raw_order.get("limit_price"),
                             broker_mode=managed.broker_mode,
                             portfolio_id=managed.portfolio_id,

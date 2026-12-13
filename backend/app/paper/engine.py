@@ -12,23 +12,24 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..market_data.base import LiveTick
 from ..market_data.hub import MarketDataRegistry
+from ..quant.decimal_utils import BPS_DIV as _BPS_DIV
+from ..quant.decimal_utils import ONE as _ONE
+from ..quant.decimal_utils import Q2 as _Q2
+from ..quant.decimal_utils import Q4 as _Q4
+from ..quant.decimal_utils import Q6 as _Q6
+from ..quant.decimal_utils import Q8 as _Q8
+from ..quant.decimal_utils import ZERO as _ZERO
+from ..quant.decimal_utils import dec as _dec
+from ..quant.decimal_utils import json_num
 from .brokers import AlpacaPaperBroker, BinanceTestnetBroker, PaperBrokerError
 from .models import PaperFill, PaperOrder, PaperPortfolio, PaperPosition
 
-_ZERO = Decimal("0")
-_Q2 = Decimal("0.01")
-_Q4 = Decimal("0.0001")
-_Q6 = Decimal("0.000001")
-_Q8 = Decimal("0.00000001")
-_QTY_EPS = Decimal("0.00000001")
+_QTY_EPS = _Q8
+_MIN_PX = _Q4
 
 
-def _dec(value: float | int | str | Decimal) -> Decimal:
-    return value if isinstance(value, Decimal) else Decimal(str(value))
-
-
-def _q(value: Decimal, step: Decimal) -> float:
-    return float(value.quantize(step, rounding=ROUND_HALF_UP))
+def _q(value: Decimal, step: Decimal) -> int | float:
+    return json_num(value, places=step)
 
 
 class PaperOrderError(ValueError):
@@ -46,8 +47,8 @@ def _compute_commission_dec(broker_mode: str, notional: Decimal) -> Decimal:
     return (gross * rate).quantize(_Q6, rounding=ROUND_HALF_UP)
 
 
-def _compute_commission(broker_mode: str, notional: float) -> float:
-    return float(_compute_commission_dec(broker_mode, _dec(notional)))
+def _compute_commission(broker_mode: str, notional: float | Decimal) -> int | float:
+    return json_num(_compute_commission_dec(broker_mode, _dec(notional)), places=_Q6)
 
 
 class PaperTradingEngine:
@@ -92,40 +93,56 @@ class PaperTradingEngine:
                 name="QuantLoom Local Paper Ledger",
                 broker_mode="quantloom_local",
                 currency="USD",
-                initial_cash=100000.0,
-                cash_balance=100000.0,
-                realized_pnl=0.0,
-                slippage_bps=5.0,
+                initial_cash=Decimal("100000.0"),
+                cash_balance=Decimal("100000.0"),
+                realized_pnl=_ZERO,
+                slippage_bps=Decimal("5.0"),
             )
             session.add(portfolio)
             await session.flush()
         return portfolio
 
-    def _current_mark(self, symbol: str) -> tuple[float, float, float]:
-        """Return (last_price, bid, ask) for symbol using hub tick or reference fallback."""
+    def _current_mark(self, symbol: str) -> tuple[Decimal, Decimal, Decimal]:
+        """Return (last_price, bid, ask) in Decimal using hub tick or reference fallback."""
         clean = symbol.strip().upper()
         tick = self.market_registry.get_latest_tick(clean)
         if tick is not None:
-            px = float(tick.price)
-            spread = max(0.0001 if px < 10 else 0.01, px * 0.0003)
-            bid = float(tick.bid) if tick.bid is not None else round(px - spread, 4)
-            ask = float(tick.ask) if tick.ask is not None else round(px + spread, 4)
+            px = _dec(tick.price)
+            min_spread = _Q4 if px < Decimal("10") else _Q2
+            spread = max(min_spread, px * Decimal("0.0003"))
+            bid = (
+                _dec(tick.bid)
+                if tick.bid is not None
+                else (px - spread).quantize(_Q4, rounding=ROUND_HALF_UP)
+            )
+            ask = (
+                _dec(tick.ask)
+                if tick.ask is not None
+                else (px + spread).quantize(_Q4, rounding=ROUND_HALF_UP)
+            )
             return px, bid, ask
 
         last_px = self.market_registry.get_latest_price(clean)
-        px = float(last_px) if last_px is not None else 150.0
-        spread = max(0.0001 if px < 10 else 0.01, px * 0.0003)
-        return px, round(px - spread, 4), round(px + spread, 4)
+        px = _dec(last_px) if last_px is not None else Decimal("150.0")
+        min_spread = _Q4 if px < Decimal("10") else _Q2
+        spread = max(min_spread, px * Decimal("0.0003"))
+        return (
+            px,
+            (px - spread).quantize(_Q4, rounding=ROUND_HALF_UP),
+            (px + spread).quantize(_Q4, rounding=ROUND_HALF_UP),
+        )
 
     async def reset_portfolio(
         self,
         *,
-        initial_cash: float = 100000.0,
+        initial_cash: float | Decimal = Decimal("100000.0"),
         currency: str = "USD",
         broker_mode: str = "quantloom_local",
-        slippage_bps: float = 5.0,
+        slippage_bps: float | Decimal = Decimal("5.0"),
         portfolio_id: str = "default",
     ) -> dict[str, object]:
+        init_d = _dec(initial_cash)
+        slip_d = _dec(slippage_bps)
         async with self._lock, self.session_factory() as session:
             portfolio = await self._ensure_portfolio_locked(session, portfolio_id)
             await session.execute(delete(PaperFill).where(PaperFill.portfolio_id == portfolio_id))
@@ -133,12 +150,12 @@ class PaperTradingEngine:
             await session.execute(
                 delete(PaperPosition).where(PaperPosition.portfolio_id == portfolio_id)
             )
-            portfolio.initial_cash = float(initial_cash)
-            portfolio.cash_balance = float(initial_cash)
-            portfolio.realized_pnl = 0.0
+            portfolio.initial_cash = init_d
+            portfolio.cash_balance = init_d
+            portfolio.realized_pnl = _ZERO
             portfolio.currency = currency.upper()
             portfolio.broker_mode = broker_mode
-            portfolio.slippage_bps = float(slippage_bps)
+            portfolio.slippage_bps = slip_d
             await session.commit()
 
         return await self.get_snapshot(portfolio_id=portfolio_id)
@@ -180,17 +197,23 @@ class PaperTradingEngine:
         clean_symbol = symbol.strip().upper()
         clean_side = side.strip().upper()
         clean_type = order_type.strip().upper()
-        if qty <= 0:
+        qty_d = _dec(qty)
+        limit_d = _dec(limit_price) if limit_price is not None else None
+        stop_d = _dec(stop_price) if stop_price is not None else None
+        tp_d = _dec(take_profit_price) if take_profit_price is not None else None
+        sl_d = _dec(stop_loss_price) if stop_loss_price is not None else None
+
+        if qty_d <= _ZERO:
             raise PaperOrderError("Order quantity must be positive.")
         if clean_side not in {"BUY", "SELL"}:
             raise PaperOrderError(f"Unsupported order side '{side}'.")
         if clean_type not in {"MARKET", "LIMIT", "STOP_LOSS", "BRACKET"}:
             raise PaperOrderError(f"Unsupported order type '{order_type}'.")
-        if clean_type == "LIMIT" and (limit_price is None or limit_price <= 0):
+        if clean_type == "LIMIT" and (limit_d is None or limit_d <= _ZERO):
             raise PaperOrderError("LIMIT orders require a positive limit_price.")
-        if clean_type == "STOP_LOSS" and (stop_price is None or stop_price <= 0):
+        if clean_type == "STOP_LOSS" and (stop_d is None or stop_d <= _ZERO):
             raise PaperOrderError("STOP_LOSS orders require a positive stop_price.")
-        if clean_type == "BRACKET" and take_profit_price is None and stop_loss_price is None:
+        if clean_type == "BRACKET" and tp_d is None and sl_d is None:
             raise PaperOrderError(
                 "BRACKET orders require take_profit_price and/or stop_loss_price."
             )
@@ -207,9 +230,9 @@ class PaperTradingEngine:
                     symbol=clean_symbol,
                     side=clean_side,
                     order_type=clean_type,
-                    qty=qty,
-                    limit_price=limit_price,
-                    stop_price=stop_price,
+                    qty=json_num(qty_d, places=_Q8),
+                    limit_price=json_num(limit_d, places=_Q6) if limit_d is not None else None,
+                    stop_price=json_num(stop_d, places=_Q6) if stop_d is not None else None,
                     api_key=api_key,
                     api_secret=api_secret,
                 )
@@ -221,14 +244,18 @@ class PaperTradingEngine:
                     symbol=clean_symbol,
                     side=clean_side,
                     order_type=clean_type,
-                    qty=float(qty),
-                    filled_qty=receipt.filled_qty,
-                    limit_price=limit_price,
-                    stop_price=stop_price,
-                    take_profit_price=take_profit_price,
-                    stop_loss_price=stop_loss_price,
+                    qty=qty_d,
+                    filled_qty=_dec(receipt.filled_qty),
+                    limit_price=limit_d,
+                    stop_price=stop_d,
+                    take_profit_price=tp_d,
+                    stop_loss_price=sl_d,
                     status=receipt.status,
-                    avg_fill_price=receipt.avg_fill_price,
+                    avg_fill_price=(
+                        _dec(receipt.avg_fill_price)
+                        if receipt.avg_fill_price is not None
+                        else None
+                    ),
                     reason=receipt.message,
                 )
                 session.add(order)
@@ -237,8 +264,8 @@ class PaperTradingEngine:
                         session=session,
                         portfolio=portfolio,
                         order=order,
-                        fill_px=receipt.avg_fill_price,
-                        slippage_cost=0.0,
+                        fill_px=_dec(receipt.avg_fill_price),
+                        slippage_cost=_ZERO,
                         check_cash=False,
                     )
                 await session.commit()
@@ -249,11 +276,11 @@ class PaperTradingEngine:
                     symbol=clean_symbol,
                     side=clean_side,
                     order_type=clean_type,
-                    qty=qty,
-                    limit_price=limit_price,
-                    stop_price=stop_price,
-                    take_profit_price=take_profit_price,
-                    stop_loss_price=stop_loss_price,
+                    qty=json_num(qty_d, places=_Q8),
+                    limit_price=json_num(limit_d, places=_Q6) if limit_d is not None else None,
+                    stop_price=json_num(stop_d, places=_Q6) if stop_d is not None else None,
+                    take_profit_price=json_num(tp_d, places=_Q6) if tp_d is not None else None,
+                    stop_loss_price=json_num(sl_d, places=_Q6) if sl_d is not None else None,
                     api_key=api_key,
                     api_secret=api_secret,
                 )
@@ -265,14 +292,18 @@ class PaperTradingEngine:
                     symbol=clean_symbol,
                     side=clean_side,
                     order_type=clean_type,
-                    qty=float(qty),
-                    filled_qty=receipt.filled_qty,
-                    limit_price=limit_price,
-                    stop_price=stop_price,
-                    take_profit_price=take_profit_price,
-                    stop_loss_price=stop_loss_price,
+                    qty=qty_d,
+                    filled_qty=_dec(receipt.filled_qty),
+                    limit_price=limit_d,
+                    stop_price=stop_d,
+                    take_profit_price=tp_d,
+                    stop_loss_price=sl_d,
                     status=receipt.status,
-                    avg_fill_price=receipt.avg_fill_price,
+                    avg_fill_price=(
+                        _dec(receipt.avg_fill_price)
+                        if receipt.avg_fill_price is not None
+                        else None
+                    ),
                     reason=receipt.message,
                 )
                 session.add(order)
@@ -281,8 +312,8 @@ class PaperTradingEngine:
                         session=session,
                         portfolio=portfolio,
                         order=order,
-                        fill_px=receipt.avg_fill_price,
-                        slippage_cost=0.0,
+                        fill_px=_dec(receipt.avg_fill_price),
+                        slippage_cost=_ZERO,
                         check_cash=False,
                     )
                 await session.commit()
@@ -297,12 +328,12 @@ class PaperTradingEngine:
                 symbol=clean_symbol,
                 side=clean_side,
                 order_type=clean_type,
-                qty=float(qty),
-                filled_qty=0.0,
-                limit_price=limit_price,
-                stop_price=stop_price,
-                take_profit_price=take_profit_price,
-                stop_loss_price=stop_loss_price,
+                qty=qty_d,
+                filled_qty=_ZERO,
+                limit_price=limit_d,
+                stop_price=stop_d,
+                take_profit_price=tp_d,
+                stop_loss_price=sl_d,
                 bracket_group_id=group_id,
                 status="OPEN",
                 reason="Submitted to QuantLoom matching engine",
@@ -311,31 +342,31 @@ class PaperTradingEngine:
             await session.flush()
 
             last_px, bid, ask = self._current_mark(clean_symbol)
-            slip_rate = max(0.0, float(portfolio.slippage_bps)) / 10000.0
+            slip_rate = max(_ZERO, _dec(portfolio.slippage_bps)) / _BPS_DIV
 
-            immediate_fill_px: float | None = None
-            immediate_slip = 0.0
+            immediate_fill_px: Decimal | None = None
+            immediate_slip = _ZERO
 
-            if clean_type == "MARKET" or (clean_type == "BRACKET" and limit_price is None):
+            if clean_type == "MARKET" or (clean_type == "BRACKET" and limit_d is None):
                 ref_px = ask if clean_side == "BUY" else bid
                 immediate_fill_px = (
-                    ref_px * (1.0 + slip_rate)
+                    ref_px * (_ONE + slip_rate)
                     if clean_side == "BUY"
-                    else max(0.0001, ref_px * (1.0 - slip_rate))
+                    else max(_MIN_PX, ref_px * (_ONE - slip_rate))
                 )
-                immediate_slip = abs(immediate_fill_px - ref_px) * qty
-            elif clean_type in {"LIMIT", "BRACKET"} and limit_price is not None:
-                if clean_side == "BUY" and ask <= limit_price:
-                    immediate_fill_px = min(ask, limit_price)
-                elif clean_side == "SELL" and bid >= limit_price:
-                    immediate_fill_px = max(bid, limit_price)
-            elif clean_type == "STOP_LOSS" and stop_price is not None:
-                if clean_side == "BUY" and ask >= stop_price:
-                    immediate_fill_px = ask * (1.0 + slip_rate)
-                    immediate_slip = abs(immediate_fill_px - ask) * qty
-                elif clean_side == "SELL" and bid <= stop_price:
-                    immediate_fill_px = max(0.0001, bid * (1.0 - slip_rate))
-                    immediate_slip = abs(bid - immediate_fill_px) * qty
+                immediate_slip = abs(immediate_fill_px - ref_px) * qty_d
+            elif clean_type in {"LIMIT", "BRACKET"} and limit_d is not None:
+                if clean_side == "BUY" and ask <= limit_d:
+                    immediate_fill_px = min(ask, limit_d)
+                elif clean_side == "SELL" and bid >= limit_d:
+                    immediate_fill_px = max(bid, limit_d)
+            elif clean_type == "STOP_LOSS" and stop_d is not None:
+                if clean_side == "BUY" and ask >= stop_d:
+                    immediate_fill_px = ask * (_ONE + slip_rate)
+                    immediate_slip = abs(immediate_fill_px - ask) * qty_d
+                elif clean_side == "SELL" and bid <= stop_d:
+                    immediate_fill_px = max(_MIN_PX, bid * (_ONE - slip_rate))
+                    immediate_slip = abs(bid - immediate_fill_px) * qty_d
 
             if immediate_fill_px is not None:
                 await self._execute_local_fill_locked(
@@ -353,8 +384,9 @@ class PaperTradingEngine:
     async def on_tick(self, tick: LiveTick) -> None:
         """Match any open LIMIT, STOP_LOSS, or BRACKET orders triggered by live ticks."""
         clean_symbol = tick.symbol.strip().upper()
-        bid = float(tick.bid) if tick.bid is not None else float(tick.price)
-        ask = float(tick.ask) if tick.ask is not None else float(tick.price)
+        tick_px = _dec(tick.price)
+        bid = _dec(tick.bid) if tick.bid is not None else tick_px
+        ask = _dec(tick.ask) if tick.ask is not None else tick_px
 
         async with self._lock, self.session_factory() as session:
             stmt = (
@@ -381,22 +413,25 @@ class PaperTradingEngine:
                     portfolio = await self._ensure_portfolio_locked(session, order.portfolio_id)
                     portfolios[order.portfolio_id] = portfolio
 
-                slip_rate = max(0.0, float(portfolio.slippage_bps)) / 10000.0
-                fill_px: float | None = None
-                slip_cost = 0.0
+                slip_rate = max(_ZERO, _dec(portfolio.slippage_bps)) / _BPS_DIV
+                fill_px: Decimal | None = None
+                slip_cost = _ZERO
+                order_qty_d = _dec(order.qty)
 
                 if order.order_type in {"LIMIT", "BRACKET"} and order.limit_price is not None:
-                    if order.side == "BUY" and ask <= order.limit_price:
-                        fill_px = min(ask, order.limit_price)
-                    elif order.side == "SELL" and bid >= order.limit_price:
-                        fill_px = max(bid, order.limit_price)
+                    limit_d = _dec(order.limit_price)
+                    if order.side == "BUY" and ask <= limit_d:
+                        fill_px = min(ask, limit_d)
+                    elif order.side == "SELL" and bid >= limit_d:
+                        fill_px = max(bid, limit_d)
                 elif order.order_type == "STOP_LOSS" and order.stop_price is not None:
-                    if order.side == "BUY" and ask >= order.stop_price:
-                        fill_px = ask * (1.0 + slip_rate)
-                        slip_cost = abs(fill_px - ask) * order.qty
-                    elif order.side == "SELL" and bid <= order.stop_price:
-                        fill_px = max(0.0001, bid * (1.0 - slip_rate))
-                        slip_cost = abs(bid - fill_px) * order.qty
+                    stop_d = _dec(order.stop_price)
+                    if order.side == "BUY" and ask >= stop_d:
+                        fill_px = ask * (_ONE + slip_rate)
+                        slip_cost = abs(fill_px - ask) * order_qty_d
+                    elif order.side == "SELL" and bid <= stop_d:
+                        fill_px = max(_MIN_PX, bid * (_ONE - slip_rate))
+                        slip_cost = abs(bid - fill_px) * order_qty_d
 
                 if fill_px is not None:
                     try:
@@ -406,7 +441,7 @@ class PaperTradingEngine:
                             order=order,
                             fill_px=fill_px,
                             slippage_cost=slip_cost,
-                            last_mark=float(tick.price),
+                            last_mark=tick_px,
                         )
                     except PaperOrderError as exc:
                         order.status = "REJECTED"
@@ -420,9 +455,9 @@ class PaperTradingEngine:
         session: AsyncSession,
         portfolio: PaperPortfolio,
         order: PaperOrder,
-        fill_px: float,
-        slippage_cost: float,
-        last_mark: float,
+        fill_px: Decimal,
+        slippage_cost: Decimal,
+        last_mark: Decimal,
     ) -> None:
         _ = last_mark
         await self._record_fill_and_position_locked(
@@ -495,8 +530,8 @@ class PaperTradingEngine:
         session: AsyncSession,
         portfolio: PaperPortfolio,
         order: PaperOrder,
-        fill_px: float,
-        slippage_cost: float,
+        fill_px: Decimal | float,
+        slippage_cost: Decimal | float,
         check_cash: bool,
     ) -> None:
         qty_d = _dec(order.qty)
@@ -546,9 +581,9 @@ class PaperTradingEngine:
             else:
                 new_signed_d = signed_pos_d - qty_d
 
-        portfolio.cash_balance = float(cash_d.quantize(_Q8, rounding=ROUND_HALF_UP))
-        portfolio.realized_pnl = float(
-            (_dec(portfolio.realized_pnl) + realized_pnl_d).quantize(_Q8, rounding=ROUND_HALF_UP)
+        portfolio.cash_balance = cash_d.quantize(_Q8, rounding=ROUND_HALF_UP)
+        portfolio.realized_pnl = (_dec(portfolio.realized_pnl) + realized_pnl_d).quantize(
+            _Q8, rounding=ROUND_HALF_UP
         )
 
         if abs(new_signed_d) <= _QTY_EPS:
@@ -562,9 +597,9 @@ class PaperTradingEngine:
                     portfolio_id=portfolio.id,
                     symbol=order.symbol,
                     side=new_side,
-                    qty=_q(new_abs_d, _Q6),
-                    avg_entry_price=_q(rounded_px_d, _Q6),
-                    realized_pnl=_q(realized_pnl_d, _Q6),
+                    qty=new_abs_d.quantize(_Q6, rounding=ROUND_HALF_UP),
+                    avg_entry_price=rounded_px_d,
+                    realized_pnl=realized_pnl_d.quantize(_Q6, rounding=ROUND_HALF_UP),
                 )
                 session.add(pos)
             else:
@@ -576,20 +611,21 @@ class PaperTradingEngine:
                     weighted_entry = (
                         prev_abs_d * _dec(pos.avg_entry_price) + qty_d * rounded_px_d
                     ) / new_abs_d
-                    pos.avg_entry_price = _q(weighted_entry, _Q6)
+                    pos.avg_entry_price = weighted_entry.quantize(_Q6, rounding=ROUND_HALF_UP)
                 elif (signed_pos_d >= _ZERO and new_signed_d < _ZERO) or (
                     signed_pos_d <= _ZERO and new_signed_d > _ZERO
                 ):
-                    pos.avg_entry_price = _q(rounded_px_d, _Q6)
+                    pos.avg_entry_price = rounded_px_d
                 pos.side = new_side
-                pos.qty = _q(new_abs_d, _Q6)
-                pos.realized_pnl = _q(_dec(pos.realized_pnl) + realized_pnl_d, _Q6)
+                pos.qty = new_abs_d.quantize(_Q6, rounding=ROUND_HALF_UP)
+                pos.realized_pnl = (_dec(pos.realized_pnl) + realized_pnl_d).quantize(
+                    _Q6, rounding=ROUND_HALF_UP
+                )
 
-        rounded_px = _q(rounded_px_d, _Q6)
         order.status = "FILLED"
-        order.filled_qty = _q(qty_d, _Q6)
-        order.avg_fill_price = rounded_px
-        order.reason = f"Filled @ {rounded_px:.4f}"
+        order.filled_qty = qty_d.quantize(_Q6, rounding=ROUND_HALF_UP)
+        order.avg_fill_price = rounded_px_d
+        order.reason = f"Filled @ {rounded_px_d:.4f}"
 
         session.add(
             PaperFill(
@@ -599,11 +635,11 @@ class PaperTradingEngine:
                 symbol=order.symbol,
                 side=order.side,
                 order_type=order.order_type,
-                qty=_q(qty_d, _Q6),
-                fill_price=rounded_px,
-                commission=_q(commission_d, _Q6),
-                slippage_cost=_q(_dec(slippage_cost), _Q6),
-                realized_pnl=_q(realized_pnl_d, _Q4),
+                qty=qty_d.quantize(_Q6, rounding=ROUND_HALF_UP),
+                fill_price=rounded_px_d,
+                commission=commission_d.quantize(_Q6, rounding=ROUND_HALF_UP),
+                slippage_cost=_dec(slippage_cost).quantize(_Q6, rounding=ROUND_HALF_UP),
+                realized_pnl=realized_pnl_d.quantize(_Q4, rounding=ROUND_HALF_UP),
                 broker_mode=order.broker_mode,
                 executed_at=datetime.now(UTC),
             )
@@ -741,7 +777,7 @@ class PaperTradingEngine:
             "equity": _q(equity_d, _Q2),
             "unrealized_pnl": _q(total_unrealized_d, _Q2),
             "realized_pnl": _q(_dec(portfolio.realized_pnl), _Q2),
-            "slippage_bps": portfolio.slippage_bps,
+            "slippage_bps": _q(_dec(portfolio.slippage_bps), _Q4),
             "positions": pos_items,
             "open_orders": [self._order_to_dict(o) for o in open_orders],
             "fills": [self._fill_to_dict(f) for f in fills],
@@ -777,15 +813,31 @@ class PaperTradingEngine:
             "symbol": order.symbol,
             "side": order.side,
             "order_type": order.order_type,
-            "qty": order.qty,
-            "filled_qty": order.filled_qty,
-            "limit_price": order.limit_price,
-            "stop_price": order.stop_price,
-            "take_profit_price": order.take_profit_price,
-            "stop_loss_price": order.stop_loss_price,
+            "qty": _q(_dec(order.qty), _Q6),
+            "filled_qty": _q(_dec(order.filled_qty), _Q6),
+            "limit_price": (
+                _q(_dec(order.limit_price), _Q6) if order.limit_price is not None else None
+            ),
+            "stop_price": (
+                _q(_dec(order.stop_price), _Q6) if order.stop_price is not None else None
+            ),
+            "take_profit_price": (
+                _q(_dec(order.take_profit_price), _Q6)
+                if order.take_profit_price is not None
+                else None
+            ),
+            "stop_loss_price": (
+                _q(_dec(order.stop_loss_price), _Q6)
+                if order.stop_loss_price is not None
+                else None
+            ),
             "bracket_group_id": order.bracket_group_id,
             "status": order.status,
-            "avg_fill_price": order.avg_fill_price,
+            "avg_fill_price": (
+                _q(_dec(order.avg_fill_price), _Q6)
+                if order.avg_fill_price is not None
+                else None
+            ),
             "reason": order.reason,
             "created_at": order.created_at.isoformat(),
         }
@@ -798,11 +850,11 @@ class PaperTradingEngine:
             "symbol": fill.symbol,
             "side": fill.side,
             "order_type": fill.order_type,
-            "qty": fill.qty,
-            "fill_price": fill.fill_price,
-            "commission": fill.commission,
-            "slippage_cost": fill.slippage_cost,
-            "realized_pnl": fill.realized_pnl,
+            "qty": _q(_dec(fill.qty), _Q6),
+            "fill_price": _q(_dec(fill.fill_price), _Q6),
+            "commission": _q(_dec(fill.commission), _Q6),
+            "slippage_cost": _q(_dec(fill.slippage_cost), _Q6),
+            "realized_pnl": _q(_dec(fill.realized_pnl), _Q4),
             "broker_mode": fill.broker_mode,
             "executed_at": fill.executed_at.isoformat(),
         }
