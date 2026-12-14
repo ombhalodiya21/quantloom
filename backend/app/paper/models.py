@@ -244,11 +244,23 @@ async def init_paper_db(engine: AsyncEngine) -> None:
                     ("trades_json", "JSON"),
                     ("tax_breakdown_json", "JSON"),
                     ("logs_json", "JSON"),
+                    ("currency", "VARCHAR(12) DEFAULT 'USD'"),
+                    ("margin_mode", "VARCHAR(24) DEFAULT 'CASH'"),
                 ]
                 for col_name, col_type in additions:
                     if col_name not in run_cols:
                         sync_conn.execute(  # type: ignore[attr-defined]
                             text(f"ALTER TABLE backtest_runs ADD COLUMN {col_name} {col_type}")
+                        )
+            if inspector.has_table("optimization_jobs"):
+                opt_cols = {c["name"] for c in inspector.get_columns("optimization_jobs")}
+                for col_name, col_type in [
+                    ("walk_forward_matrix_json", "JSON"),
+                    ("spp_summary_json", "JSON"),
+                ]:
+                    if col_name not in opt_cols:
+                        sync_conn.execute(  # type: ignore[attr-defined]
+                            text(f"ALTER TABLE optimization_jobs ADD COLUMN {col_name} {col_type}")
                         )
             if inspector.has_table("users"):
                 u_cols = {c["name"] for c in inspector.get_columns("users")}

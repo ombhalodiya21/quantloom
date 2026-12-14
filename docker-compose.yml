@@ -71,8 +71,19 @@ services:
       - "8025:8025"
     restart: unless-stopped
 
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: quantloom-valkey-dev
+    profiles: ["queue", "valkey"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - quantloom_valkey_data:/data
+    restart: unless-stopped
+
 volumes:
   quantloom_dev_data:
   quantloom_dev_logs:
+  quantloom_valkey_data:
   frontend_node_modules:
   frontend_next_cache:

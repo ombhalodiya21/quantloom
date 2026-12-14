@@ -920,13 +920,87 @@ export interface BacktestCompareResponse {
   deltas: BacktestCompareDeltaRow[]
 }
 
-export type OptimizationMode = 'GRID' | 'GENETIC' | 'RANDOM'
+export type OptimizationMode = 'GRID' | 'GENETIC' | 'RANDOM' | 'WFM'
 export type OptimizationObjective =
   | 'sharpe'
   | 'calmar'
   | 'total_return'
   | 'profit_factor'
   | 'deflated_sharpe'
+
+export interface SppParamSensitivityItem {
+  param: string
+  best_value: number | string | null
+  distinct_values: number
+  score_spread: number
+}
+
+export interface SppSummary {
+  sample_count: number
+  best_score: number
+  median_score: number
+  mean_score: number
+  p10_score: number
+  p90_score: number
+  iqr: number
+  positive_pct: number
+  cliff_retention_pct: number
+  neighborhood_retention_pct: number
+  stability_score: number
+  verdict: 'ROBUST' | 'MODERATE' | 'FRAGILE' | 'INSUFFICIENT_DATA'
+  param_sensitivity: SppParamSensitivityItem[]
+}
+
+export interface CscvPboSummary {
+  pbo: number
+  median_logit: number
+  combinations_evaluated: number
+  num_slices: number
+  num_trials: number
+  verdict: 'LOW OVERFIT RISK' | 'MODERATE' | 'HIGH OVERFIT RISK' | 'INSUFFICIENT_DATA'
+}
+
+export interface WalkForwardFold {
+  fold: number
+  best_params: Record<string, number>
+  is_sharpe: number
+  oos_sharpe: number
+  is_return_pct: number
+  oos_return_pct: number
+  wfe_pct: number
+}
+
+export interface WalkForwardCell {
+  windows: number
+  oos_ratio: number
+  is_bars: number
+  oos_bars: number
+  avg_is_sharpe: number
+  avg_oos_sharpe: number
+  avg_wfe_pct: number
+  cumulative_oos_return_pct: number
+  passed: boolean
+  skipped: boolean
+  folds: WalkForwardFold[]
+}
+
+export interface WalkForwardMatrix {
+  windows: number[]
+  oos_ratios: number[]
+  evaluated_cells: number
+  passed_cells: number
+  pass_rate_pct: number
+  avg_wfe_pct: number
+  stability_score: number
+  verdict: 'PASS' | 'MARGINAL' | 'FAIL'
+  recommended_cell: {
+    windows: number
+    oos_ratio: number
+    avg_oos_sharpe: number
+    avg_wfe_pct: number
+  } | null
+  cells: WalkForwardCell[]
+}
 
 export interface ParamRangeSpec {
   name: string
@@ -959,6 +1033,8 @@ export interface OptimizationJobSummary {
   best_run_id?: string | null
   convergence?: OptimizationConvergencePoint[]
   best_dsr?: number | null
+  cscv_pbo?: CscvPboSummary | null
+  dispatch_mode?: 'arq_valkey' | 'asyncio_local' | string
   ga_config?: {
     population_size: number
     generations: number
@@ -966,6 +1042,8 @@ export interface OptimizationJobSummary {
     mutation_rate: string
     elitism: number
   } | null
+  spp_summary?: SppSummary | null
+  wfm_verdict?: string | null
   created_at: string
   updated_at: string
 }
@@ -1003,6 +1081,7 @@ export interface OptimizationJobDetail extends OptimizationJobSummary {
   code: string
   trials: OptimizationTrial[]
   heatmap: OptimizationHeatmap | null
+  walk_forward_matrix?: WalkForwardMatrix | null
 }
 
 export interface NotebookDataFrameOutput {

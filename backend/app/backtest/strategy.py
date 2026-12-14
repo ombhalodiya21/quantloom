@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ..quant.decimal_utils import Q6, Q8, ZERO, dec, json_num
+from .margin import MultiCurrencyLedger, convert_currency_dec, infer_symbol_currency
+from .scheduler import ScheduleRegistry, resolve_exchange_for_symbol
 
 
 class BarEvent(BaseModel):
@@ -100,14 +102,40 @@ class BacktestResult(BaseModel):
 class StrategyContext:
     """Execution context exposed to strategies with strictly non-future bar history."""
 
-    def __init__(self, symbol: str, timeframe: str, initial_capital: float | Decimal) -> None:
+    def __init__(
+        self,
+        symbol: str,
+        timeframe: str,
+        initial_capital: float | Decimal,
+        *,
+        base_currency: str | None = None,
+        margin_mode: str = "CASH",
+        exchange: str | None = None,
+        india_segment: str | None = None,
+        fx_usd_rates: dict[str, Decimal] | None = None,
+    ) -> None:
         self.symbol = symbol.strip().upper()
         self.timeframe = timeframe
+        self.india_segment = india_segment
+        self.asset_currency = infer_symbol_currency(self.symbol, india_segment=india_segment)
+        self.base_currency = (base_currency or self.asset_currency).strip().upper()
+        self.margin_mode = margin_mode
         init_dec = dec(initial_capital)
         self.initial_capital: float | int = json_num(init_dec, places=Q8)
+        self.cash_dec: Decimal = init_dec
         self.cash: float | int = json_num(init_dec, places=Q8)
+        self.positions_dec: dict[str, Decimal] = {}
         self.positions: dict[str, float] = {}
         self.avg_entry_prices: dict[str, float] = {}
+        self.avg_entry_dec: dict[str, Decimal] = {}
+        self.ledger = MultiCurrencyLedger(
+            base_currency=self.base_currency,
+            cash_by_currency={self.base_currency: init_dec},
+            fx_usd_rates=dict(fx_usd_rates) if fx_usd_rates else {},
+        )
+        self.schedule = ScheduleRegistry(
+            default_exchange=exchange or resolve_exchange_for_symbol(self.symbol, india_segment)
+        )
         self.history: list[BarEvent] = []
         self.logs: list[str] = []
         self._pending_orders: list[OrderRequest] = []
@@ -118,8 +146,25 @@ class StrategyContext:
         return self.positions.get(target, 0.0)
 
     def equity(self, current_price: float | Decimal) -> float:
-        qty_d = dec(self.positions.get(self.symbol, ZERO))
-        eq_d = dec(self.cash) + qty_d * dec(current_price)
+        qty_d = self.positions_dec.get(self.symbol, dec(self.positions.get(self.symbol, ZERO)))
+        px_d = dec(current_price)
+        if self.margin_mode != "CASH":
+            avg_d = self.avg_entry_dec.get(self.symbol, px_d)
+            unrealized_asset = (px_d - avg_d) * qty_d
+            unrealized_base = convert_currency_dec(
+                unrealized_asset,
+                self.asset_currency,
+                self.base_currency,
+                fx_usd_rates=self.ledger.fx_usd_rates,
+            )
+            return json_num(self.cash_dec + unrealized_base, places=Q8)
+        pos_val_base = convert_currency_dec(
+            qty_d * px_d,
+            self.asset_currency,
+            self.base_currency,
+            fx_usd_rates=self.ledger.fx_usd_rates,
+        )
+        eq_d = self.cash_dec + pos_val_base
         return json_num(eq_d, places=Q8)
 
     def log(self, message: str) -> None:

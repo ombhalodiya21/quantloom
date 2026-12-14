@@ -3,8 +3,9 @@
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Award, CheckCircle2, Play, Plus, Sliders, Square, Terminal, Trash2 } from 'lucide-react'
+import { ArrowLeft, Award, CheckCircle2, Layers, Play, Plus, ShieldCheck, Sliders, Square, Terminal, Trash2 } from 'lucide-react'
 import { TopNav } from '@/components/TopNav'
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer'
 import { STRATEGY_TEMPLATES } from '@/components/ide/templates'
 import {
   cancelOptimizationJob,
@@ -25,6 +26,7 @@ import type {
   OptimizationTrial,
   ParamRangeSpec,
   ProjectFileRecord,
+  WalkForwardCell,
 } from '@/lib/types'
 
 function countAxisPoints(spec: ParamRangeSpec): number {
@@ -89,6 +91,8 @@ export default function ProjectOptimizePage() {
   const [jobs, setJobs] = useState<OptimizationJobSummary[]>([])
   const [activeJob, setActiveJob] = useState<OptimizationJobDetail | null>(null)
   const [selectedTrial, setSelectedTrial] = useState<OptimizationTrial | null>(null)
+  const [selectedWfmCell, setSelectedWfmCell] = useState<WalkForwardCell | null>(null)
+  const [sppDrawerOpen, setSppDrawerOpen] = useState(false)
   const [sortCol, setSortCol] = useState<'objective' | 'return' | 'sharpe' | 'drawdown'>('objective')
   const [submitting, setSubmitting] = useState(false)
   const [applyFeedback, setApplyFeedback] = useState<string | null>(null)
@@ -99,10 +103,14 @@ export default function ProjectOptimizePage() {
     return paramSpecs.reduce((acc, spec) => acc * countAxisPoints(spec), 1)
   }, [paramSpecs])
 
-  const loadJobDetail = useCallback(async (jobId: string) => {
+  const loadJobDetail = useCallback(async (jobId: string, resetDrawer = false) => {
     try {
       const detail = await fetchOptimizationJob(jobId)
       setActiveJob(detail)
+      if (resetDrawer) {
+        setSelectedWfmCell(null)
+        setSelectedTrial(null)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load optimization job.')
     }
@@ -143,7 +151,7 @@ export default function ProjectOptimizePage() {
       ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(String(evt.data)) as { type?: string }
-          if (msg.type === 'progress' || msg.type === 'done' || msg.type === 'snapshot') {
+          if (msg.type === 'progress' || msg.type === 'done' || msg.type === 'wfm_done' || msg.type === 'snapshot') {
             void loadJobDetail(activeJob.id)
           }
         } catch {
@@ -378,6 +386,7 @@ export default function ProjectOptimizePage() {
                 >
                   <option value="GRID">GRID (Exhaustive &le; 200)</option>
                   <option value="GENETIC">GENETIC (DEAP Evolutionary)</option>
+                  <option value="WFM">WFM (Walk-Forward Matrix + SPP)</option>
                   <option value="RANDOM">RANDOM (Seeded Sample)</option>
                 </select>
               </label>
@@ -629,7 +638,7 @@ export default function ProjectOptimizePage() {
                     <button
                       key={job.id}
                       type="button"
-                      onClick={() => void loadJobDetail(job.id)}
+                      onClick={() => void loadJobDetail(job.id, true)}
                       className={`flex items-center justify-between rounded border px-2.5 py-1.5 text-left font-mono text-[11px] ${
                         activeJob?.id === job.id
                           ? 'border-[var(--accent-blue)] bg-[var(--bg-elevated)]'
@@ -669,12 +678,126 @@ export default function ProjectOptimizePage() {
                     />
                   </div>
                   {(activeJob.best_dsr !== null && activeJob.best_dsr !== undefined) && (
-                    <div className="mt-2 font-mono text-[11px] text-[var(--accent-cyan)] tabular-nums">
-                      Overfitting-Adjusted Winning DSR (N={activeJob.completed_runs} trials):{' '}
-                      <strong>{(activeJob.best_dsr * 100).toFixed(1)}%</strong>
+                    <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--accent-cyan)]">
+                        Overfitting-Adjusted DSR (N={activeJob.completed_runs}):{' '}
+                        <strong>{(activeJob.best_dsr * 100).toFixed(1)}%</strong>
+                      </span>
+                      {activeJob.cscv_pbo && (
+                        <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--text-secondary)]">
+                          CSCV PBO: <strong>{(activeJob.cscv_pbo.pbo * 100).toFixed(1)}%</strong> ({activeJob.cscv_pbo.verdict})
+                        </span>
+                      )}
+                      {activeJob.spp_summary && activeJob.spp_summary.sample_count > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSppDrawerOpen(true)}
+                          className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--accent-blue)] hover:border-[var(--accent-blue)]"
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          SPP Stability: {activeJob.spp_summary.stability_score.toFixed(0)}/100 ({activeJob.spp_summary.verdict})
+                        </button>
+                      )}
+                      {activeJob.dispatch_mode && (
+                        <span className="text-[10px] uppercase text-[var(--text-muted)]">
+                          Queue: {activeJob.dispatch_mode}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
+
+                {activeJob.walk_forward_matrix && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+                          <Layers className="h-4 w-4 text-[var(--accent-blue)]" />
+                          Walk-Forward Stability Matrix
+                        </h2>
+                        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                          Pass Rate: {activeJob.walk_forward_matrix.pass_rate_pct.toFixed(1)}% ({activeJob.walk_forward_matrix.passed_cells}/{activeJob.walk_forward_matrix.evaluated_cells} cells) &bull; Avg WFE: {activeJob.walk_forward_matrix.avg_wfe_pct.toFixed(1)}% &bull; Stability: {activeJob.walk_forward_matrix.stability_score.toFixed(1)}/100
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                          activeJob.walk_forward_matrix.verdict === 'PASS'
+                            ? 'border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                            : activeJob.walk_forward_matrix.verdict === 'MARGINAL'
+                              ? 'border-[var(--accent-amber)] text-[var(--accent-amber)]'
+                              : 'border-[var(--accent-crimson)] text-[var(--accent-crimson)]'
+                        }`}
+                      >
+                        {activeJob.walk_forward_matrix.verdict}
+                      </span>
+                    </div>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+                        <thead>
+                          <tr>
+                            <th className="border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-left text-[var(--text-muted)]">
+                              Folds \ OOS %
+                            </th>
+                            {activeJob.walk_forward_matrix.oos_ratios.map((ratio) => (
+                              <th
+                                key={ratio}
+                                className="border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-center text-[var(--text-muted)]"
+                              >
+                                {Math.round(ratio * 100)}% OOS
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeJob.walk_forward_matrix.windows.map((win) => (
+                            <tr key={win}>
+                              <td className="border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-semibold">
+                                {win} Windows
+                              </td>
+                              {activeJob.walk_forward_matrix?.oos_ratios.map((ratio) => {
+                                const cell = activeJob.walk_forward_matrix?.cells.find(
+                                  (c) => c.windows === win && Math.abs(c.oos_ratio - ratio) < 0.02,
+                                )
+                                if (!cell || cell.skipped) {
+                                  return (
+                                    <td
+                                      key={`${win}-${ratio}`}
+                                      className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-center text-[var(--text-muted)]"
+                                    >
+                                      N/A
+                                    </td>
+                                  )
+                                }
+                                return (
+                                  <td
+                                    key={`${win}-${ratio}`}
+                                    className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1 text-center"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedWfmCell(cell)}
+                                      className={`w-full rounded border px-2 py-1 text-left transition-colors ${
+                                        cell.passed
+                                          ? 'border-[var(--accent-emerald)] bg-[var(--bg-elevated)] text-[var(--accent-emerald)] hover:opacity-85'
+                                          : 'border-[var(--accent-crimson)] bg-[var(--bg-elevated)] text-[var(--accent-crimson)] hover:opacity-85'
+                                      }`}
+                                    >
+                                      <div className="font-semibold">WFE {cell.avg_wfe_pct.toFixed(0)}%</div>
+                                      <div className="text-[10px] text-[var(--text-secondary)]">
+                                        OOS Sh {cell.avg_oos_sharpe.toFixed(2)} &bull; {cell.cumulative_oos_return_pct >= 0 ? '+' : ''}
+                                        {cell.cumulative_oos_return_pct.toFixed(1)}%
+                                      </div>
+                                    </button>
+                                  </td>
+                                )
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
                 {activeJob.convergence && activeJob.convergence.length > 0 && (
                   <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
@@ -899,6 +1022,169 @@ export default function ProjectOptimizePage() {
           </section>
         </div>
       </main>
+
+      <SlideOverDrawer
+        open={Boolean(selectedWfmCell)}
+        title={
+          selectedWfmCell
+            ? `WFM Fold Breakdown (${selectedWfmCell.windows} Windows @ ${Math.round(selectedWfmCell.oos_ratio * 100)}% OOS)`
+            : 'Walk-Forward Fold Details'
+        }
+        subtitle={
+          selectedWfmCell
+            ? `IS ${selectedWfmCell.is_bars} bars / OOS ${selectedWfmCell.oos_bars} bars • Avg WFE ${selectedWfmCell.avg_wfe_pct.toFixed(1)}%`
+            : undefined
+        }
+        onClose={() => setSelectedWfmCell(null)}
+        width="lg"
+      >
+        {selectedWfmCell && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3 font-mono text-xs tabular-nums">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">AVG IS SHARPE</div>
+                <div className="mt-1 text-sm font-semibold">{selectedWfmCell.avg_is_sharpe.toFixed(3)}</div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">AVG OOS SHARPE</div>
+                <div className="mt-1 text-sm font-semibold">{selectedWfmCell.avg_oos_sharpe.toFixed(3)}</div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">CUMULATIVE OOS</div>
+                <div
+                  className={`mt-1 text-sm font-semibold ${
+                    selectedWfmCell.cumulative_oos_return_pct >= 0
+                      ? 'text-[var(--accent-emerald)]'
+                      : 'text-[var(--accent-crimson)]'
+                  }`}
+                >
+                  {selectedWfmCell.cumulative_oos_return_pct >= 0 ? '+' : ''}
+                  {selectedWfmCell.cumulative_oos_return_pct.toFixed(2)}%
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded border border-[var(--border-subtle)]">
+              <table className="w-full border-collapse font-mono text-xs tabular-nums">
+                <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Fold</th>
+                    <th className="px-3 py-2 text-left">Selected Params</th>
+                    <th className="px-3 py-2 text-right">IS Sharpe</th>
+                    <th className="px-3 py-2 text-right">OOS Sharpe</th>
+                    <th className="px-3 py-2 text-right">OOS Ret</th>
+                    <th className="px-3 py-2 text-right">WFE</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedWfmCell.folds.map((f) => (
+                    <tr key={f.fold} className="border-b border-[var(--border-subtle)] last:border-b-0">
+                      <td className="px-3 py-2 font-semibold">Fold #{f.fold}</td>
+                      <td className="px-3 py-2 text-[11px]">
+                        {Object.entries(f.best_params)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join(', ')}
+                      </td>
+                      <td className="px-3 py-2 text-right">{f.is_sharpe.toFixed(2)}</td>
+                      <td className="px-3 py-2 text-right">{f.oos_sharpe.toFixed(2)}</td>
+                      <td
+                        className={`px-3 py-2 text-right ${
+                          f.oos_return_pct >= 0 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-crimson)]'
+                        }`}
+                      >
+                        {f.oos_return_pct >= 0 ? '+' : ''}
+                        {f.oos_return_pct.toFixed(2)}%
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold">{f.wfe_pct.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </SlideOverDrawer>
+
+      <SlideOverDrawer
+        open={sppDrawerOpen && Boolean(activeJob?.spp_summary)}
+        title="System-Parameter Permutations (SPP) & CSCV PBO"
+        subtitle="Parameter neighborhood stability, cliff retention, and sensitivity dispersion"
+        onClose={() => setSppDrawerOpen(false)}
+        width="lg"
+      >
+        {activeJob?.spp_summary && (
+          <div className="space-y-4 font-mono text-xs tabular-nums">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">STABILITY SCORE</div>
+                <div className="mt-1 text-base font-semibold">
+                  {activeJob.spp_summary.stability_score.toFixed(1)}/100
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">MEDIAN / BEST</div>
+                <div className="mt-1 text-base font-semibold">
+                  {activeJob.spp_summary.median_score.toFixed(2)} / {activeJob.spp_summary.best_score.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">NEIGHBOR RETENTION</div>
+                <div className="mt-1 text-base font-semibold">
+                  {activeJob.spp_summary.neighborhood_retention_pct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] text-[var(--text-muted)]">P10 / P90 SPREAD</div>
+                <div className="mt-1 text-base font-semibold">
+                  {activeJob.spp_summary.p10_score.toFixed(2)} .. {activeJob.spp_summary.p90_score.toFixed(2)}
+                </div>
+              </div>
+            </div>
+
+            {activeJob.cscv_pbo && (
+              <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="text-[10px] uppercase text-[var(--text-muted)]">
+                  CSCV Combinatorial Symmetric Cross-Validation ({activeJob.cscv_pbo.combinations_evaluated} splits across {activeJob.cscv_pbo.num_slices} slices)
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-4">
+                  <span>
+                    PBO: <strong>{(activeJob.cscv_pbo.pbo * 100).toFixed(1)}%</strong>
+                  </span>
+                  <span>
+                    Median Logit &omega;: <strong>{activeJob.cscv_pbo.median_logit.toFixed(3)}</strong>
+                  </span>
+                  <span className="font-semibold text-[var(--accent-blue)]">{activeJob.cscv_pbo.verdict}</span>
+                </div>
+              </div>
+            )}
+
+            {activeJob.spp_summary.param_sensitivity.length > 0 && (
+              <div className="overflow-x-auto rounded border border-[var(--border-subtle)]">
+                <table className="w-full border-collapse">
+                  <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Parameter</th>
+                      <th className="px-3 py-2 text-right">Best Value</th>
+                      <th className="px-3 py-2 text-right">Levels Tested</th>
+                      <th className="px-3 py-2 text-right">Score Spread</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeJob.spp_summary.param_sensitivity.map((item) => (
+                      <tr key={item.param} className="border-b border-[var(--border-subtle)] last:border-b-0">
+                        <td className="px-3 py-2 font-semibold">{item.param}</td>
+                        <td className="px-3 py-2 text-right">{String(item.best_value ?? '—')}</td>
+                        <td className="px-3 py-2 text-right">{item.distinct_values}</td>
+                        <td className="px-3 py-2 text-right">{item.score_spread.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </SlideOverDrawer>
     </div>
   )
 }

@@ -77,6 +77,8 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       LLM_MODEL: ${LLM_MODEL:-gemini-2.0-flash}
+      VALKEY_URL: ${VALKEY_URL:-}
+      REDIS_URL: ${REDIS_URL:-}
     deploy:
       resources:
         limits:
@@ -175,6 +177,22 @@ services:
     logging: *default-logging
     restart: "no"
 
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: quantloom-valkey-prod
+    profiles: ["queue", "valkey"]
+    networks:
+      - quantloom_internal
+    volumes:
+      - quantloom_valkey_data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging: *default-logging
+    restart: unless-stopped
+
 networks:
   quantloom_internal:
     driver: bridge
@@ -184,5 +202,6 @@ volumes:
   quantloom_paper_data:
   quantloom_broker_config:
   quantloom_audit_logs:
+  quantloom_valkey_data:
   caddy_data:
   caddy_config:

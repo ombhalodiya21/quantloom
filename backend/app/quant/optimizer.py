@@ -41,6 +41,13 @@ from ..projects.models import OptimizationJob, OptimizationTrial
 from ..projects.router import require_project_role
 from ..quant_math.dsr import compute_dsr_from_equity_curve
 from ..security import require_api_auth, verify_websocket_security
+from ..workers.arq_worker import enqueue_optimization_job, get_queue_backend_status
+from .wfm import (
+    compute_cscv_pbo,
+    compute_spp_analysis,
+    compute_walk_forward_matrix,
+    extract_returns_from_equity,
+)
 
 logger = logging.getLogger("quantloom.quant.optimizer")
 router = APIRouter(tags=["optimizer"])
@@ -95,7 +102,7 @@ class OptimizationCreateRequest(BaseModel):
     provider: str = Field(default="auto", pattern="^(auto|binance|alpaca|finnhub|kotak_neo)$")
     start_date: str | None = None
     end_date: str | None = None
-    mode: Literal["GRID", "GENETIC", "RANDOM"] = "GRID"
+    mode: Literal["GRID", "GENETIC", "RANDOM", "WFM"] = "GRID"
     objective: Literal[
         "sharpe", "calmar", "total_return", "profit_factor", "deflated_sharpe"
     ] = "sharpe"
@@ -106,6 +113,28 @@ class OptimizationCreateRequest(BaseModel):
     crossover_rate: Decimal = Field(default=Decimal("0.7"), ge=Decimal("0.1"), le=Decimal("1.0"))
     mutation_rate: Decimal = Field(default=Decimal("0.25"), ge=Decimal("0.01"), le=Decimal("1.0"))
     elitism: int = Field(default=1, ge=0, le=5)
+    wfm_windows: list[int] = Field(default_factory=lambda: [3, 4, 5], min_length=1, max_length=5)
+    wfm_oos_ratios: list[Decimal] = Field(
+        default_factory=lambda: [Decimal("0.20"), Decimal("0.25"), Decimal("0.33")],
+        min_length=1,
+        max_length=5,
+    )
+
+    @field_validator("wfm_windows")
+    @classmethod
+    def validate_wfm_windows(cls, values: list[int]) -> list[int]:
+        for w in values:
+            if w < 2 or w > 8:
+                raise ValueError("Each WFM window count must be between 2 and 8.")
+        return values
+
+    @field_validator("wfm_oos_ratios")
+    @classmethod
+    def validate_wfm_oos_ratios(cls, values: list[Decimal]) -> list[Decimal]:
+        for r in values:
+            if r < Decimal("0.05") or r > Decimal("0.50"):
+                raise ValueError("Each WFM OOS ratio must be between 0.05 and 0.50.")
+        return values
     max_concurrency: int = Field(default=4, ge=1, le=6)
     seed: int = Field(default=42, ge=0, le=999_999)
     initial_capital: Decimal = Field(default=Decimal("100000"), gt=_ZERO, le=Decimal("100000000"))
@@ -139,11 +168,11 @@ def expand_param_values(spec: ParamRangeSpec) -> list[int | float]:
 def build_trial_param_sets(
     *,
     param_space: list[ParamRangeSpec],
-    mode: Literal["GRID", "GENETIC", "RANDOM"],
+    mode: Literal["GRID", "GENETIC", "RANDOM", "WFM"],
     max_trials: int = 36,
     seed: int = 42,
 ) -> tuple[list[dict[str, int | float]], int]:
-    """Build deterministic GRID, GENETIC seed, or RANDOM trial parameter combinations."""
+    """Build deterministic GRID, GENETIC seed, WFM, or RANDOM trial parameter combinations."""
     axes = [expand_param_values(spec) for spec in param_space]
     names = [spec.name for spec in param_space]
     total_combos = 1
@@ -156,6 +185,13 @@ def build_trial_param_sets(
                 f"Grid space expands to {total_combos} trials (limit 200). "
                 "Increase step sizes or switch to RANDOM mode."
             )
+        trials = [
+            dict(zip(names, combo, strict=True))
+            for combo in itertools.islice(itertools.product(*axes), max_trials)
+        ]
+        return trials, total_combos
+
+    if mode == "WFM" and total_combos <= 200:
         trials = [
             dict(zip(names, combo, strict=True))
             for combo in itertools.islice(itertools.product(*axes), max_trials)
@@ -296,6 +332,7 @@ async def _broadcast_job_event(job_id: str, payload: dict[str, Any]) -> None:
 
 def _job_summary_dict(job: OptimizationJob) -> dict[str, Any]:
     cfg = dict(job.config_json or {})
+    wfm = job.walk_forward_matrix_json
     return {
         "id": job.id,
         "project_id": job.project_id,
@@ -312,9 +349,63 @@ def _job_summary_dict(job: OptimizationJob) -> dict[str, Any]:
         "best_run_id": job.best_run_id,
         "convergence": cfg.get("convergence", []),
         "best_dsr": cfg.get("best_dsr"),
+        "cscv_pbo": cfg.get("cscv_pbo"),
+        "dispatch_mode": cfg.get("dispatch_mode", "asyncio_local"),
         "ga_config": cfg.get("ga_config"),
+        "spp_summary": job.spp_summary_json,
+        "wfm_verdict": wfm.get("verdict") if isinstance(wfm, dict) else None,
         "created_at": job.created_at.isoformat(),
         "updated_at": job.updated_at.isoformat(),
+    }
+
+
+async def _finalize_job_analytics(
+    *,
+    session: AsyncSession,
+    job_id: str,
+    job_row: OptimizationJob,
+    trial_returns_matrix: list[list[Decimal]],
+    best_equity: list[dict[str, Any]],
+    n_trials_for_dsr: int,
+    extra_config: dict[str, Any] | None = None,
+    wfm_matrix: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute final DSR, CSCV PBO, SPP stability, and persist onto OptimizationJob."""
+    best_dsr_val = None
+    if best_equity and len(best_equity) >= 2:
+        dsr_res = compute_dsr_from_equity_curve(
+            [pt["value"] for pt in best_equity],
+            n_trials=max(1, n_trials_for_dsr),
+        )
+        best_dsr_val = dsr_res.deflated_sharpe_ratio
+
+    trials = (
+        await session.scalars(
+            select(OptimizationTrial)
+            .where(OptimizationTrial.job_id == job_id)
+            .order_by(OptimizationTrial.trial_idx.asc())
+        )
+    ).all()
+    trial_dicts = [_trial_dict(t) for t in trials]
+    spp_summary = compute_spp_analysis(trial_dicts, list(job_row.param_space_json or []))
+    cscv_pbo = compute_cscv_pbo(trial_returns_matrix) if len(trial_returns_matrix) >= 2 else None
+
+    updated_cfg = dict(job_row.config_json or {})
+    if extra_config:
+        updated_cfg.update(extra_config)
+    updated_cfg["best_dsr"] = best_dsr_val
+    if cscv_pbo is not None:
+        updated_cfg["cscv_pbo"] = cscv_pbo
+    job_row.config_json = updated_cfg
+    job_row.spp_summary_json = spp_summary
+    if wfm_matrix is not None:
+        job_row.walk_forward_matrix_json = wfm_matrix
+
+    return {
+        "best_dsr": best_dsr_val,
+        "cscv_pbo": cscv_pbo,
+        "spp_summary": spp_summary,
+        "walk_forward_matrix": wfm_matrix,
     }
 
 
@@ -442,6 +533,7 @@ async def execute_genetic_optimization_job(
     toolbox.register("select", tools.selTournament, tournsize=min(3, population_size))
 
     eval_cache: dict[tuple[int, ...], tuple[Decimal, dict[str, Any]]] = {}
+    trial_returns_matrix: list[list[Decimal]] = []
     best_score: Decimal | None = None
     best_equity: list[dict[str, Any]] = []
     trial_counter = 0
@@ -487,6 +579,8 @@ async def execute_genetic_optimization_job(
                 dumped = res.model_dump()
                 metrics_dict = dict(dumped.get("metrics") or {})
                 eq_curve = list(dumped.get("equity_curve") or [])
+                if len(eq_curve) >= 2:
+                    trial_returns_matrix.append(extract_returns_from_equity(eq_curve))
                 logs_list = [f"[GEN {gen_idx}] {line}" for line in list(dumped.get("logs") or [])]
                 obj_dec = compute_objective_score(
                     metrics_dict,
@@ -502,6 +596,8 @@ async def execute_genetic_optimization_job(
                 error_msg = f"{type(exc).__name__}: {exc}"
 
             eval_cache[key] = (obj_dec, metrics_dict)
+            if status_val == "SUCCEEDED" and len(eq_curve) >= 2:
+                trial_returns_matrix.append(extract_returns_from_equity(eq_curve))
             async with db_lock, session_factory() as session:
                 current_idx = trial_counter
                 trial_counter += 1
@@ -611,23 +707,20 @@ async def execute_genetic_optimization_job(
                     del mutant.fitness.values
             population = [toolbox.clone(e) for e in elite] + offspring
     finally:
-        best_dsr_val = None
-        if best_equity and len(best_equity) >= 2:
-            dsr_res = compute_dsr_from_equity_curve(
-                [pt["value"] for pt in best_equity],
-                n_trials=max(1, len(eval_cache)),
-            )
-            best_dsr_val = dsr_res.deflated_sharpe_ratio
-
         async with session_factory() as session:
             job_row = await session.get(OptimizationJob, job_id)
             if job_row is not None:
                 job_row.total_runs = max(job_row.completed_runs, 1)
                 job_row.status = "CANCELLED" if cancel_event.is_set() else "COMPLETED"
-                updated_cfg = dict(job_row.config_json or {})
-                updated_cfg["convergence"] = convergence
-                updated_cfg["best_dsr"] = best_dsr_val
-                job_row.config_json = updated_cfg
+                analytics = await _finalize_job_analytics(
+                    session=session,
+                    job_id=job_id,
+                    job_row=job_row,
+                    trial_returns_matrix=trial_returns_matrix,
+                    best_equity=best_equity,
+                    n_trials_for_dsr=max(1, len(eval_cache)),
+                    extra_config={"convergence": convergence},
+                )
                 job_row.updated_at = datetime.now(UTC)
                 final_payload = {
                     "type": "done",
@@ -638,7 +731,9 @@ async def execute_genetic_optimization_job(
                     "total_runs": job_row.total_runs,
                     "best_run_id": job_row.best_run_id,
                     "convergence": convergence,
-                    "best_dsr": best_dsr_val,
+                    "best_dsr": analytics["best_dsr"],
+                    "cscv_pbo": analytics["cscv_pbo"],
+                    "spp_summary": analytics["spp_summary"],
                 }
                 await session.commit()
                 await _broadcast_job_event(job_id, final_payload)
@@ -651,6 +746,7 @@ async def execute_optimization_job(
     trial_param_sets: list[dict[str, int | float]],
     session_factory: async_sessionmaker[AsyncSession],
     max_concurrency: int = 4,
+    mark_complete: bool = True,
 ) -> None:
     """Execute optimization trials concurrently inside the sandbox worker pool."""
     cancel_event = _JOB_CANCEL_EVENTS.setdefault(job_id, asyncio.Event())
@@ -687,6 +783,7 @@ async def execute_optimization_job(
     best_score: Decimal | None = None
     best_trial_id: str | None = None
     best_equity: list[dict[str, Any]] = []
+    trial_returns_matrix: list[list[Decimal]] = []
 
     init_cap_val = json.loads(str(_dec(cfg.get("initial_capital"), default=Decimal("100000"))))
     slip_val = json.loads(str(_dec(cfg.get("slippage_bps"), default=Decimal("5"))))
@@ -725,6 +822,8 @@ async def execute_optimization_job(
                 dumped = res.model_dump()
                 metrics_dict = dict(dumped.get("metrics") or {})
                 eq_curve = list(dumped.get("equity_curve") or [])
+                if len(eq_curve) >= 2:
+                    trial_returns_matrix.append(extract_returns_from_equity(eq_curve))
                 logs_list = list(res.logs)
                 obj_dec = compute_objective_score(
                     metrics_dict,
@@ -786,33 +885,134 @@ async def execute_optimization_job(
             return_exceptions=True,
         )
     finally:
-        best_dsr_val = None
-        if best_equity and len(best_equity) >= 2:
-            dsr_res = compute_dsr_from_equity_curve(
-                [pt["value"] for pt in best_equity],
-                n_trials=max(1, len(trial_param_sets)),
-            )
-            best_dsr_val = dsr_res.deflated_sharpe_ratio
         async with session_factory() as session:
             job_row = await session.get(OptimizationJob, job_id)
             if job_row is not None:
-                job_row.status = "CANCELLED" if cancel_event.is_set() else "COMPLETED"
-                updated_cfg = dict(job_row.config_json or {})
-                updated_cfg["best_dsr"] = best_dsr_val
-                job_row.config_json = updated_cfg
+                if cancel_event.is_set():
+                    job_row.status = "CANCELLED"
+                elif mark_complete:
+                    job_row.status = "COMPLETED"
+                analytics = await _finalize_job_analytics(
+                    session=session,
+                    job_id=job_id,
+                    job_row=job_row,
+                    trial_returns_matrix=trial_returns_matrix,
+                    best_equity=best_equity,
+                    n_trials_for_dsr=max(1, len(trial_param_sets)),
+                )
                 job_row.updated_at = datetime.now(UTC)
                 final_payload = {
-                    "type": "done",
+                    "type": "done" if mark_complete or cancel_event.is_set() else "trials_done",
                     "job_id": job_id,
                     "status": job_row.status,
                     "completed_runs": job_row.completed_runs,
                     "failed_runs": job_row.failed_runs,
                     "total_runs": job_row.total_runs,
                     "best_run_id": job_row.best_run_id,
-                    "best_dsr": best_dsr_val,
+                    "best_dsr": analytics["best_dsr"],
+                    "cscv_pbo": analytics["cscv_pbo"],
+                    "spp_summary": analytics["spp_summary"],
                 }
                 await session.commit()
                 await _broadcast_job_event(job_id, final_payload)
+
+
+async def execute_wfm_optimization_job(
+    *,
+    job_id: str,
+    bars: list[OHLCVBar],
+    trial_param_sets: list[dict[str, int | float]],
+    session_factory: async_sessionmaker[AsyncSession],
+    window_counts: tuple[int, ...] = (3, 4, 5),
+    oos_ratios: tuple[Decimal, ...] = (Decimal("0.20"), Decimal("0.25"), Decimal("0.33")),
+    max_concurrency: int = 4,
+) -> None:
+    """Run parameter trials + full multi-grid Walk-Forward Matrix + SPP/CSCV PBO analysis."""
+    await execute_optimization_job(
+        job_id=job_id,
+        bars=bars,
+        trial_param_sets=trial_param_sets,
+        session_factory=session_factory,
+        max_concurrency=max_concurrency,
+        mark_complete=False,
+    )
+    cancel_event = _JOB_CANCEL_EVENTS.setdefault(job_id, asyncio.Event())
+    if cancel_event.is_set():
+        return
+
+    async with session_factory() as session:
+        job_row = await session.get(OptimizationJob, job_id)
+        if job_row is None:
+            return
+        code = job_row.code
+        symbol = job_row.symbol
+        timeframe = job_row.timeframe
+        objective = job_row.objective
+        cfg = dict(job_row.config_json or {})
+        top_trials = (
+            await session.scalars(
+                select(OptimizationTrial)
+                .where(
+                    OptimizationTrial.job_id == job_id,
+                    OptimizationTrial.status == "SUCCEEDED",
+                )
+                .order_by(desc(OptimizationTrial.objective_score))
+                .limit(6)
+            )
+        ).all()
+        wfm_candidates = [dict(t.params_json) for t in top_trials] or trial_param_sets[:6]
+
+    init_cap_val = json.loads(str(_dec(cfg.get("initial_capital"), default=Decimal("100000"))))
+    slip_val = json.loads(str(_dec(cfg.get("slippage_bps"), default=Decimal("5"))))
+    comm_pct_val = json.loads(str(_dec(cfg.get("commission_pct"), default=Decimal("0.1"))))
+    comm_model = str(cfg.get("commission_model", "binance_spot"))
+    india_seg = cfg.get("india_segment")
+
+    wfm_matrix: dict[str, Any] | None = None
+    try:
+        wfm_matrix = await asyncio.to_thread(
+            compute_walk_forward_matrix,
+            code=code,
+            bars=bars,
+            param_sets=wfm_candidates,
+            symbol=symbol,
+            timeframe=timeframe,
+            objective=objective,
+            window_counts=window_counts,
+            oos_ratios=oos_ratios,
+            initial_capital=init_cap_val,
+            slippage_bps=slip_val,
+            commission_model=comm_model,
+            commission_pct=comm_pct_val,
+            india_segment=india_seg,
+            code_renderer=inject_strategy_params,
+        )
+    finally:
+        async with session_factory() as session:
+            job_row = await session.get(OptimizationJob, job_id)
+            if job_row is not None:
+                job_row.status = "CANCELLED" if cancel_event.is_set() else "COMPLETED"
+                if wfm_matrix is not None:
+                    job_row.walk_forward_matrix_json = wfm_matrix
+                job_row.updated_at = datetime.now(UTC)
+                updated_cfg = dict(job_row.config_json or {})
+                await session.commit()
+                await _broadcast_job_event(
+                    job_id,
+                    {
+                        "type": "done",
+                        "job_id": job_id,
+                        "status": job_row.status,
+                        "completed_runs": job_row.completed_runs,
+                        "failed_runs": job_row.failed_runs,
+                        "total_runs": job_row.total_runs,
+                        "best_run_id": job_row.best_run_id,
+                        "best_dsr": updated_cfg.get("best_dsr"),
+                        "cscv_pbo": updated_cfg.get("cscv_pbo"),
+                        "spp_summary": job_row.spp_summary_json,
+                        "walk_forward_matrix": job_row.walk_forward_matrix_json,
+                    },
+                )
 
 
 async def _authorize_job_access(
@@ -872,6 +1072,7 @@ async def create_optimization_job(
     if len(bars) < 2:
         raise HTTPException(status_code=400, detail="Insufficient OHLCV bars for optimization.")
 
+    initial_dispatch = str(get_queue_backend_status().get("backend", "asyncio_local"))
     job_id = str(uuid.uuid4())
     job = OptimizationJob(
         id=job_id,
@@ -890,6 +1091,7 @@ async def create_optimization_job(
             "india_segment": payload.india_segment,
             "estimated_grid_size": total_combos,
             "seed": payload.seed,
+            "dispatch_mode": initial_dispatch,
             "ga_config": {
                 "population_size": payload.population_size,
                 "generations": payload.generations,
@@ -898,6 +1100,12 @@ async def create_optimization_job(
                 "elitism": payload.elitism,
             }
             if payload.mode == "GENETIC"
+            else None,
+            "wfm_config": {
+                "windows": payload.wfm_windows,
+                "oos_ratios": [str(r) for r in payload.wfm_oos_ratios],
+            }
+            if payload.mode == "WFM"
             else None,
             "convergence": [],
         },
@@ -917,39 +1125,44 @@ async def create_optimization_job(
 
     _JOB_CANCEL_EVENTS[job_id] = asyncio.Event()
     session_factory = request.app.state.paper_session_factory
-    if payload.mode == "GENETIC":
-        task = asyncio.create_task(
-            execute_genetic_optimization_job(
-                job_id=job_id,
-                bars=bars,
-                param_space=payload.param_space,
-                session_factory=session_factory,
-                population_size=payload.population_size,
-                generations=payload.generations,
-                crossover_rate=payload.crossover_rate,
-                mutation_rate=payload.mutation_rate,
-                elitism=payload.elitism,
-                seed=payload.seed,
-                max_concurrency=payload.max_concurrency,
-            )
-        )
-    else:
-        task = asyncio.create_task(
-            execute_optimization_job(
-                job_id=job_id,
-                bars=bars,
-                trial_param_sets=trial_sets,
-                session_factory=session_factory,
-                max_concurrency=payload.max_concurrency,
-            )
-        )
-    _JOB_TASKS[job_id] = task
-
-    def _cleanup_task(_t: asyncio.Task[None], jid: str = job_id) -> None:
-        _JOB_TASKS.pop(jid, None)
-
-    task.add_done_callback(_cleanup_task)
+    dispatch_mode = await enqueue_optimization_job(
+        job_id=job_id,
+        mode=payload.mode,
+        bars=bars,
+        param_space=payload.param_space,
+        trial_sets=trial_sets,
+        session_factory=session_factory,
+        ga_options={
+            "population_size": payload.population_size,
+            "generations": payload.generations,
+            "crossover_rate": str(payload.crossover_rate),
+            "mutation_rate": str(payload.mutation_rate),
+            "elitism": payload.elitism,
+            "seed": payload.seed,
+        },
+        wfm_options={
+            "window_counts": payload.wfm_windows,
+            "oos_ratios": [str(r) for r in payload.wfm_oos_ratios],
+        },
+        max_concurrency=payload.max_concurrency,
+        task_registry=_JOB_TASKS,
+    )
+    if dispatch_mode != initial_dispatch:
+        fresh_job = await session.get(OptimizationJob, job_id)
+        if fresh_job is not None:
+            updated_cfg = dict(fresh_job.config_json or {})
+            updated_cfg["dispatch_mode"] = dispatch_mode
+            fresh_job.config_json = updated_cfg
+            await session.commit()
+            await session.refresh(fresh_job)
+            return _job_summary_dict(fresh_job)
     return _job_summary_dict(job)
+
+
+@router.get("/api/optimizations/queue-status", dependencies=[Depends(require_api_auth)])
+async def optimization_queue_status() -> dict[str, Any]:
+    """Report ARQ/Valkey vs local bounded asyncio worker queue status."""
+    return get_queue_backend_status()
 
 
 @router.get("/api/optimizations", dependencies=[Depends(require_api_auth)])
@@ -1004,6 +1217,7 @@ async def get_optimization_job(
         "code": job.code,
         "trials": [_trial_dict(t) for t in trials],
         "heatmap": _build_heatmap_2d(job.param_space_json or [], list(trials)),
+        "walk_forward_matrix": job.walk_forward_matrix_json,
     }
 
 

@@ -1240,6 +1240,8 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
             taker_fee_bps=payload.taker_fee_bps,
             funding_rate_bps=payload.funding_rate_bps,
             india_segment=payload.india_segment,
+            base_currency=payload.base_currency,
+            margin_mode=payload.margin_mode,
         )
     except StrategyValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1277,6 +1279,13 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
     )
     from decimal import Decimal as _Dec
 
+    from app.backtest.margin import infer_symbol_currency
+
+    resolved_currency = (
+        payload.base_currency
+        or infer_symbol_currency(clean_symbol, india_segment=payload.india_segment)
+    )
+
     run_analytics = build_run_analytics(
         equity_curve=list(result_dump.get("equity_curve") or []),
         drawdown_series=list(result_dump.get("drawdown_series") or []),
@@ -1309,6 +1318,8 @@ async def run_backtest(request: Request, payload: BacktestRunRequest) -> Backtes
                 benchmark_symbol=resolved_bench,
                 commission_model=payload.commission_model,
                 india_segment=payload.india_segment,
+                currency=resolved_currency,
+                margin_mode=payload.margin_mode,
                 status="SUCCEEDED",
                 sharpe=float(result.metrics.sharpe_ratio),
                 max_drawdown=float(result.metrics.max_drawdown_pct),

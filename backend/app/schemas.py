@@ -135,6 +135,14 @@ class BacktestRunRequest(BaseModel):
         default=None,
         pattern="^(NSE_EQ_CNC|NSE_EQ_MIS|NFO_FUT|NFO_OPT)$",
     )
+    base_currency: str | None = Field(
+        default=None,
+        pattern="^(USD|INR|USDT|EUR|GBP|SGD)$",
+    )
+    margin_mode: str = Field(
+        default="CASH",
+        pattern="^(CASH|MIS_INTRADAY|NFO_SPAN|BINANCE_PERP)$",
+    )
     limit: int = Field(default=250, ge=20, le=500)
     trials: int = Field(default=1, ge=1, le=100_000)
     name: str | None = Field(default=None, max_length=160)

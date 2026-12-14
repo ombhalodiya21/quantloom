@@ -2,10 +2,12 @@ import builtins
 import json
 import sys
 import traceback
-from typing import Any
+from typing import Any, cast
 
 from ..market_data.base import OHLCVBar
 from .engine import run_event_driven_backtest
+from .framework import ModularAlgorithm
+from .margin import MarginMode
 from .sandbox import ALLOWED_IMPORT_MODULES, StrategyValidationError, validate_strategy_ast
 from .strategy import BarEvent, Strategy, StrategyContext
 
@@ -43,6 +45,7 @@ def _safe_builtins() -> dict[str, Any]:
         "all",
         "any",
         "bool",
+        "classmethod",
         "dict",
         "enumerate",
         "float",
@@ -52,13 +55,17 @@ def _safe_builtins() -> dict[str, Any]:
         "list",
         "max",
         "min",
+        "object",
         "pow",
+        "property",
         "range",
         "round",
         "set",
         "sorted",
+        "staticmethod",
         "str",
         "sum",
+        "super",
         "tuple",
         "zip",
         "Exception",
@@ -85,7 +92,11 @@ def _instantiate_strategy(code: str) -> Strategy:
 
     strategy_cls: type[Strategy] | None = None
     for value in namespace.values():
-        if isinstance(value, type) and issubclass(value, Strategy) and value is not Strategy:
+        if (
+            isinstance(value, type)
+            and issubclass(value, Strategy)
+            and value not in (Strategy, ModularAlgorithm)
+        ):
             strategy_cls = value
 
     if strategy_cls is None:
@@ -136,6 +147,10 @@ def main() -> None:
         code = str(payload["code"])
         bars = [OHLCVBar.model_validate(item) for item in payload["bars"]]
         strategy = _instantiate_strategy(code)
+        raw_margin_mode = str(payload.get("margin_mode", "CASH")).strip().upper()
+        valid_margins = {"CASH", "MIS_INTRADAY", "NFO_SPAN", "BINANCE_PERP"}
+        safe_mode = raw_margin_mode if raw_margin_mode in valid_margins else "CASH"
+        margin_mode = cast(MarginMode, safe_mode)
         result = run_event_driven_backtest(
             strategy=strategy,
             bars=bars,
@@ -159,6 +174,8 @@ def main() -> None:
             ),
             funding_rate_bps=str(payload.get("funding_rate_bps", "0.0")),
             india_segment=payload.get("india_segment"),
+            base_currency=payload.get("base_currency"),
+            margin_mode=margin_mode,
         )
         sys.stdout.write(json.dumps(result.model_dump()))
     except Exception as exc:

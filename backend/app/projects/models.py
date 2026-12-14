@@ -164,6 +164,8 @@ class BacktestRun(Base):
     )
     commission_model: Mapped[str | None] = mapped_column(String(32), nullable=True)
     india_segment: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    margin_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="CASH")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="SUCCEEDED")
     sharpe: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_drawdown: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -212,6 +214,8 @@ class OptimizationJob(Base):
     failed_runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
     best_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    walk_forward_matrix_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    spp_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, index=True
     )

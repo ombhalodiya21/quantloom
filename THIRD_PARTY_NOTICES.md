@@ -39,6 +39,8 @@ QuantLoom is clean-room open-source software built on top of open-source librari
 | **HTTPX** (`httpx`) | BSD-3-Clause | Encode OSS — async HTTP client. |
 | **websockets** (`websockets`) | BSD-3-Clause | Aymeric Augustin — async WebSocket client/server library. |
 | **cryptography** (`cryptography`) | Apache-2.0 / BSD-3-Clause | PyCA — Fernet symmetric encryption for BYOK vault. |
+| **ARQ** (`arq`) | MIT License | Samuel Colvin — async Redis/Valkey job queue and background worker runtime. |
+| **redis-py** (`redis`) | MIT License | Redis Ltd. & Contributors — async RESP client powering ARQ/Valkey worker queues. |
 | **PyOTP** (`pyotp`) | MIT License | Mark Percival & PyOTP Contributors — RFC 6238 TOTP generation. |
 | **nh3** (`nh3`) | MIT / Apache-2.0 | Rust-backed Ammonia HTML/XSS sanitizer for user-submitted content. |
 | **Kotak Neo Python SDK** (`kotakneoapi` / `neo_api_client`) | MIT License | Kotak Neo API SDK integration using user-supplied BYOK credentials. |

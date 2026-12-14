@@ -29,6 +29,9 @@ ALLOWED_IMPORT_MODULES = {
     "numpy",
     "pandas",
     "app.backtest.strategy",
+    "app.backtest.framework",
+    "app.backtest.margin",
+    "app.backtest.scheduler",
     "app.backtest",
 }
 
@@ -344,6 +347,8 @@ def run_sandboxed_backtest(
     taker_fee_bps: float | None = None,
     funding_rate_bps: float = 0.0,
     india_segment: str | None = None,
+    base_currency: str | None = None,
+    margin_mode: str = "CASH",
 ) -> BacktestResult:
     """Validate AST and execute the strategy inside an isolated subprocess or container."""
     validate_strategy_ast(code)
@@ -363,6 +368,8 @@ def run_sandboxed_backtest(
         "taker_fee_bps": taker_fee_bps,
         "funding_rate_bps": funding_rate_bps,
         "india_segment": india_segment,
+        "base_currency": base_currency,
+        "margin_mode": margin_mode,
     }
 
     backend_root = Path(__file__).resolve().parents[2]

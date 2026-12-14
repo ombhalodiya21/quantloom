@@ -321,6 +321,7 @@ def compute_overfit_assessment(
     equity_curve: list[dict[str, Any]],
     n_trials: int = 1,
     periods_per_year: Decimal = Decimal("252"),
+    trial_returns_matrix: list[list[Decimal]] | None = None,
 ) -> dict[str, Any]:
     """Compute Bailey & Lopez de Prado DSR, combinatorial PBO estimate & risk label."""
     values = [json_num(dec(pt.get("value")), places=_Q4) for pt in equity_curve]
@@ -332,17 +333,24 @@ def compute_overfit_assessment(
     )
     dsr_dec = dec(dsr_res.deflated_sharpe_ratio)
 
-    # Sub-period combinatorial out-of-sample degradation estimate (4 folds)
-    dec_vals = [dec(pt.get("value")) for pt in equity_curve]
-    rets = _extract_returns(dec_vals)
-    fold_pbo = Decimal("0.5") - (dsr_dec - Decimal("0.5")) * Decimal("0.6")
-    if len(rets) >= 16:
-        chunk = len(rets) // 4
-        fold_means = [_mean_dec(rets[i * chunk : (i + 1) * chunk]) for i in range(4)]
-        median_fold = sorted(fold_means)[2]
-        underperf = sum(1 for m in fold_means if m <= _ZERO or m < median_fold)
-        empirical_pbo = Decimal(underperf) / Decimal(4)
-        fold_pbo = ((_ONE - dsr_dec) * Decimal("0.55")) + (empirical_pbo * Decimal("0.45"))
+    cscv_result: dict[str, Any] | None = None
+    if trial_returns_matrix and len(trial_returns_matrix) >= 2:
+        from app.quant.wfm import compute_cscv_pbo
+
+        cscv_result = compute_cscv_pbo(trial_returns_matrix)
+        fold_pbo = dec(cscv_result.get("pbo", 0.5))
+    else:
+        # Sub-period combinatorial out-of-sample degradation estimate (4 folds)
+        dec_vals = [dec(pt.get("value")) for pt in equity_curve]
+        rets = _extract_returns(dec_vals)
+        fold_pbo = Decimal("0.5") - (dsr_dec - Decimal("0.5")) * Decimal("0.6")
+        if len(rets) >= 16:
+            chunk = len(rets) // 4
+            fold_means = [_mean_dec(rets[i * chunk : (i + 1) * chunk]) for i in range(4)]
+            median_fold = sorted(fold_means)[2]
+            underperf = sum(1 for m in fold_means if m <= _ZERO or m < median_fold)
+            empirical_pbo = Decimal(underperf) / Decimal(4)
+            fold_pbo = ((_ONE - dsr_dec) * Decimal("0.55")) + (empirical_pbo * Decimal("0.45"))
 
     pbo_clamped = max(Decimal("0.01"), min(Decimal("0.99"), fold_pbo))
     if dsr_dec >= Decimal("0.80") and pbo_clamped <= Decimal("0.35"):
@@ -364,6 +372,7 @@ def compute_overfit_assessment(
         "kurtosis": dsr_res.kurtosis,
         "n_trials": dsr_res.n_trials,
         "sample_size": dsr_res.sample_size,
+        "cscv": cscv_result,
     }
 
 

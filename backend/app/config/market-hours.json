@@ -1,0 +1,87 @@
+{
+  "version": "2026.1",
+  "exchanges": {
+    "NSE": {
+      "name": "National Stock Exchange of India (Equities)",
+      "timezone": "Asia/Kolkata",
+      "weekdays": [0, 1, 2, 3, 4],
+      "pre_open": "09:00",
+      "open": "09:15",
+      "close": "15:30",
+      "mis_square_off": "15:10",
+      "continuous": false,
+      "holidays_file": "nse_holidays_2026.json",
+      "holidays": []
+    },
+    "NFO": {
+      "name": "NSE Futures & Options",
+      "timezone": "Asia/Kolkata",
+      "weekdays": [0, 1, 2, 3, 4],
+      "pre_open": "09:00",
+      "open": "09:15",
+      "close": "15:30",
+      "mis_square_off": "15:10",
+      "continuous": false,
+      "holidays_file": "nse_holidays_2026.json",
+      "holidays": []
+    },
+    "NYSE": {
+      "name": "New York Stock Exchange",
+      "timezone": "America/New_York",
+      "weekdays": [0, 1, 2, 3, 4],
+      "pre_open": "04:00",
+      "open": "09:30",
+      "close": "16:00",
+      "mis_square_off": "15:45",
+      "continuous": false,
+      "holidays_file": null,
+      "holidays": [
+        "2026-01-01",
+        "2026-01-19",
+        "2026-02-16",
+        "2026-04-03",
+        "2026-05-25",
+        "2026-06-19",
+        "2026-07-03",
+        "2026-09-07",
+        "2026-11-26",
+        "2026-12-25"
+      ]
+    },
+    "NASDAQ": {
+      "name": "NASDAQ Stock Market",
+      "timezone": "America/New_York",
+      "weekdays": [0, 1, 2, 3, 4],
+      "pre_open": "04:00",
+      "open": "09:30",
+      "close": "16:00",
+      "mis_square_off": "15:45",
+      "continuous": false,
+      "holidays_file": null,
+      "holidays": [
+        "2026-01-01",
+        "2026-01-19",
+        "2026-02-16",
+        "2026-04-03",
+        "2026-05-25",
+        "2026-06-19",
+        "2026-07-03",
+        "2026-09-07",
+        "2026-11-26",
+        "2026-12-25"
+      ]
+    },
+    "CRYPTO_24X7": {
+      "name": "Global Spot & Perpetual Crypto (24/7)",
+      "timezone": "UTC",
+      "weekdays": [0, 1, 2, 3, 4, 5, 6],
+      "pre_open": "00:00",
+      "open": "00:00",
+      "close": "23:59",
+      "mis_square_off": null,
+      "continuous": true,
+      "holidays_file": null,
+      "holidays": []
+    }
+  }
+}

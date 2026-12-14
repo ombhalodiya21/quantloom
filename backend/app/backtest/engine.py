@@ -12,6 +12,12 @@ from ..quant.decimal_utils import ZERO as _ZERO
 from ..quant.decimal_utils import dec as _dec
 from ..quant.decimal_utils import dec_sqrt, json_num
 from ..quant.india_charges import calculate_india_charges
+from .margin import (
+    MarginMode,
+    convert_currency_dec,
+    estimate_margin_requirement,
+    infer_symbol_currency,
+)
 from .strategy import (
     BacktestMetrics,
     BacktestResult,
@@ -179,6 +185,11 @@ def run_event_driven_backtest(
     taker_fee_bps: Decimal | float | str | None = None,
     funding_rate_bps: Decimal | float | str = Decimal("0"),
     india_segment: str | None = None,
+    base_currency: str | None = None,
+    margin_mode: MarginMode = "CASH",
+    leverage: Decimal | float | str = Decimal("1"),
+    fx_usd_rates: dict[str, Decimal] | None = None,
+    exchange: str | None = None,
 ) -> BacktestResult:
     """Run deterministic chronological replay with zero look-ahead bias & strict Decimal ledger."""
     if not bars:
@@ -194,6 +205,7 @@ def run_event_driven_backtest(
     slip_bps_d = _dec(slippage_bps)
     comm_pct_d = _dec(commission_pct)
     funding_bps_d = _dec(funding_rate_bps)
+    leverage_d = max(_ONE, _dec(leverage))
     vol_cap_d = (
         min(_ONE, max(_ZERO, _dec(max_volume_participation)))
         if max_volume_participation is not None
@@ -205,10 +217,17 @@ def run_event_driven_backtest(
         key=lambda item: normalize_utc_timestamp(item.timestamp, default_tz="UTC"),
     )
     clean_symbol = symbol.strip().upper()
+    asset_ccy = infer_symbol_currency(clean_symbol, india_segment=india_segment)
+    base_ccy = (base_currency or asset_ccy).strip().upper()
     context = StrategyContext(
         symbol=clean_symbol,
         timeframe=timeframe,
         initial_capital=init_cap_d,
+        base_currency=base_ccy,
+        margin_mode=margin_mode,
+        exchange=exchange,
+        india_segment=india_segment,
+        fx_usd_rates=fx_usd_rates,
     )
     strategy.bind_context(context)
     strategy.initialize(context)
@@ -252,11 +271,31 @@ def run_event_driven_backtest(
             india_segment=india_segment,
         )
         slip_cost_d = slip_per_unit_d * qty_d
-        cash_d += notional_d - fee_d
+        fee_base_d = convert_currency_dec(
+            fee_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+        )
+        notional_base_d = convert_currency_dec(
+            notional_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+        )
         current_pos_d = positions_d.get(sym, _ZERO)
+        entry_px_d = (
+            open_lot["entry_price"]
+            if open_lot is not None and isinstance(open_lot["entry_price"], Decimal)
+            else avg_entries_d.get(sym, fill_px_d)
+        )
+        gross_pnl_asset_d = (fill_px_d - entry_px_d) * qty_d
+        gross_pnl_base_d = convert_currency_dec(
+            gross_pnl_asset_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+        )
+        if margin_mode == "CASH":
+            cash_d += notional_base_d - fee_base_d
+        else:
+            cash_d += gross_pnl_base_d - fee_base_d
+            ratio_closed = (qty_d / current_pos_d) if current_pos_d > _ZERO else _ONE
+            context.ledger.release_margin(sym, ratio_closed=ratio_closed)
         remaining_d = current_pos_d - qty_d
         positions_d[sym] = remaining_d if remaining_d > _Q8 else _ZERO
-        total_commission_d += fee_d
+        total_commission_d += fee_base_d
 
         fills.append(
             FillRecord(
@@ -272,11 +311,6 @@ def run_event_driven_backtest(
             )
         )
 
-        entry_px_d = (
-            open_lot["entry_price"]
-            if open_lot is not None and isinstance(open_lot["entry_price"], Decimal)
-            else avg_entries_d.get(sym, fill_px_d)
-        )
         entry_ts = int(open_lot["entry_time"]) if open_lot is not None else bar_ts
         entry_fee_d = (
             open_lot["entry_commission"]
@@ -288,12 +322,14 @@ def run_event_driven_backtest(
             if open_lot is not None and isinstance(open_lot["entry_slippage"], Decimal)
             else _ZERO
         )
-        gross_pnl_d = (fill_px_d - entry_px_d) * qty_d
-        trade_fee_d = entry_fee_d + fee_d
+        gross_pnl_d = gross_pnl_base_d
+        trade_fee_d = entry_fee_d + fee_base_d
         trade_slip_d = entry_slip_d + slip_cost_d
         net_pnl_d = gross_pnl_d - trade_fee_d
         trade_net_pnls_d.append(net_pnl_d)
-        cost_basis_d = entry_px_d * qty_d
+        cost_basis_d = convert_currency_dec(
+            entry_px_d * qty_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+        )
         ret_pct_d = (net_pnl_d / cost_basis_d * _HUNDRED) if cost_basis_d > _ZERO else _ZERO
 
         trades.append(
@@ -367,9 +403,17 @@ def run_event_driven_backtest(
             pos_now = positions_d.get(clean_symbol, _ZERO)
             if pos_now > _Q8:
                 periods = Decimal(funding_bucket - last_funding_bucket)
-                funding_fee = pos_now * _dec(bar.close) * (funding_bps_d / _BPS_DIV) * periods
-                cash_d -= funding_fee
-                total_commission_d += max(_ZERO, funding_fee)
+                funding_fee_asset = (
+                    pos_now * _dec(bar.close) * (funding_bps_d / _BPS_DIV) * periods
+                )
+                funding_fee_base = convert_currency_dec(
+                    funding_fee_asset,
+                    asset_ccy,
+                    base_ccy,
+                    fx_usd_rates=context.ledger.fx_usd_rates,
+                )
+                cash_d -= funding_fee_base
+                total_commission_d += max(_ZERO, funding_fee_base)
         last_funding_bucket = funding_bucket
 
         # 1. Execute orders submitted on prior bars (t-1 or earlier) at bar t open/limit
@@ -427,29 +471,84 @@ def run_event_driven_backtest(
                     taker_fee_bps=taker_fee_bps,
                     india_segment=india_segment,
                 )
-                if notional_d + fee_d > cash_d:
-                    fee_buffer = _ONE + max(Decimal("0.001"), comm_pct_d / _HUNDRED)
-                    affordable_d = cash_d / (fill_px_d * fee_buffer)
-                    if affordable_d <= _Q8:
-                        context.log(f"SKIP BUY {sym}: insufficient cash ({cash_d:.2f})")
-                        continue
-                    qty_d = affordable_d.quantize(_Q6, rounding=ROUND_HALF_UP)
-                    notional_d = qty_d * fill_px_d
-                    fee_d = calculate_commission_dec(
-                        commission_model,
-                        "BUY",
-                        notional_d,
-                        comm_pct_d,
-                        order_type=order.order_type,
-                        maker_fee_bps=maker_fee_bps,
-                        taker_fee_bps=taker_fee_bps,
-                        india_segment=india_segment,
-                    )
+                notional_base_d = convert_currency_dec(
+                    notional_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+                )
+                fee_base_d = convert_currency_dec(
+                    fee_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+                )
+
+                if margin_mode == "CASH":
+                    if notional_base_d + fee_base_d > cash_d:
+                        fee_buffer = _ONE + max(Decimal("0.001"), comm_pct_d / _HUNDRED)
+                        fill_px_base_d = convert_currency_dec(
+                            fill_px_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+                        )
+                        affordable_d = cash_d / (max(_MIN_PX, fill_px_base_d) * fee_buffer)
+                        if affordable_d <= _Q8:
+                            context.log(
+                                f"SKIP BUY {sym}: insufficient cash ({cash_d:.2f} {base_ccy})"
+                            )
+                            continue
+                        qty_d = affordable_d.quantize(_Q6, rounding=ROUND_HALF_UP)
+                        notional_d = qty_d * fill_px_d
+                        fee_d = calculate_commission_dec(
+                            commission_model,
+                            "BUY",
+                            notional_d,
+                            comm_pct_d,
+                            order_type=order.order_type,
+                            maker_fee_bps=maker_fee_bps,
+                            taker_fee_bps=taker_fee_bps,
+                            india_segment=india_segment,
+                        )
+                        notional_base_d = convert_currency_dec(
+                            notional_d,
+                            asset_ccy,
+                            base_ccy,
+                            fx_usd_rates=context.ledger.fx_usd_rates,
+                        )
+                        fee_base_d = convert_currency_dec(
+                            fee_d, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+                        )
+                    else:
+                        qty_d = exec_qty_d
+                    cash_d -= notional_base_d + fee_base_d
                 else:
                     qty_d = exec_qty_d
+                    margin_req = estimate_margin_requirement(
+                        notional=notional_d,
+                        margin_mode=margin_mode,
+                        asset_currency=asset_ccy,
+                        base_currency=base_ccy,
+                        leverage=leverage_d,
+                        fx_usd_rates=context.ledger.fx_usd_rates,
+                    )
+                    held_now_d = positions_d.get(sym, _ZERO)
+                    unrl_asset = (
+                        (_dec(bar.close) - avg_entries_d.get(sym, _dec(bar.close))) * held_now_d
+                        if held_now_d > _ZERO
+                        else _ZERO
+                    )
+                    unrl_base = convert_currency_dec(
+                        unrl_asset, asset_ccy, base_ccy, fx_usd_rates=context.ledger.fx_usd_rates
+                    )
+                    free_margin = max(
+                        _ZERO,
+                        cash_d + unrl_base - context.ledger.total_margin_used_base(),
+                    )
+                    required_total = margin_req.initial_margin_base + fee_base_d
+                    if required_total > free_margin:
+                        context.log(
+                            f"SKIP BUY {sym}: insufficient {margin_mode} margin "
+                            f"(need={required_total:.2f} {base_ccy}, "
+                            f"free={free_margin:.2f} {base_ccy})"
+                        )
+                        continue
+                    context.ledger.reserve_margin(sym, margin_req.initial_margin_base)
+                    cash_d -= fee_base_d
 
                 slip_cost_d = slip_per_unit_d * qty_d
-                cash_d -= notional_d + fee_d
                 new_pos_d = current_pos_d + qty_d
                 prev_avg_d = avg_entries_d.get(sym, fill_px_d)
                 avg_entry_d = (
@@ -459,7 +558,7 @@ def run_event_driven_backtest(
                 )
                 positions_d[sym] = new_pos_d
                 avg_entries_d[sym] = avg_entry_d
-                total_commission_d += fee_d
+                total_commission_d += fee_base_d
 
                 if order.stop_loss is not None or order.take_profit is not None:
                     position_exits[sym] = (
@@ -483,10 +582,26 @@ def run_event_driven_backtest(
                 if open_lot is None:
                     open_lot = {
                         "entry_time": bar.timestamp,
-                        "entry_price": fill_px_d,
-                        "qty": qty_d,
-                        "entry_commission": fee_d,
+                        "entry_price": avg_entry_d,
+                        "qty": new_pos_d,
+                        "entry_commission": fee_base_d,
                         "entry_slippage": slip_cost_d,
+                    }
+                else:
+                    prev_comm = open_lot.get("entry_commission", _ZERO)
+                    prev_slip = open_lot.get("entry_slippage", _ZERO)
+                    open_lot = {
+                        "entry_time": open_lot["entry_time"],
+                        "entry_price": avg_entry_d,
+                        "qty": new_pos_d,
+                        "entry_commission": (
+                            prev_comm if isinstance(prev_comm, Decimal) else _ZERO
+                        )
+                        + fee_base_d,
+                        "entry_slippage": (
+                            prev_slip if isinstance(prev_slip, Decimal) else _ZERO
+                        )
+                        + slip_cost_d,
                     }
             else:
                 if current_pos_d <= _Q8:
@@ -505,17 +620,39 @@ def run_event_driven_backtest(
                 )
 
         # Sync StrategyContext view cleanly from Decimal state
+        context.cash_dec = cash_d
         context.cash = _q(cash_d, _Q8)
+        context.positions_dec = dict(positions_d)
         context.positions = {k: _q(v, _Q8) for k, v in positions_d.items()}
+        context.avg_entry_dec = dict(avg_entries_d)
         context.avg_entry_prices = {k: _q(v, _Q6) for k, v in avg_entries_d.items()}
+        context.ledger.cash_by_currency[base_ccy] = cash_d
         context._pending_orders = still_pending
 
-        # 2. Append completed bar t to history strictly before on_bar
+        # 2. Append completed bar t to history strictly before scheduled hooks & on_bar
         context.history.append(bar)
+        context.schedule.evaluate_bar(utc_ts, context, bar)
         strategy.on_bar(context, bar)
 
-        # 3. Mark equity at bar t close in exact Decimal
-        mark_eq_d = cash_d + positions_d.get(clean_symbol, _ZERO) * _dec(bar.close)
+        # 3. Mark equity at bar t close in exact Decimal base currency
+        held_close_d = positions_d.get(clean_symbol, _ZERO)
+        if margin_mode == "CASH":
+            mark_val_base = convert_currency_dec(
+                held_close_d * _dec(bar.close),
+                asset_ccy,
+                base_ccy,
+                fx_usd_rates=context.ledger.fx_usd_rates,
+            )
+            mark_eq_d = cash_d + mark_val_base
+        else:
+            avg_c_d = avg_entries_d.get(clean_symbol, _dec(bar.close))
+            unrl_c_base = convert_currency_dec(
+                (_dec(bar.close) - avg_c_d) * held_close_d,
+                asset_ccy,
+                base_ccy,
+                fx_usd_rates=context.ledger.fx_usd_rates,
+            )
+            mark_eq_d = cash_d + unrl_c_base
         equity_dec_series.append(mark_eq_d)
         equity_curve.append(
             CurvePoint(timestamp=bar.timestamp, value=_q(mark_eq_d, _Q4))  # type: ignore[arg-type]
