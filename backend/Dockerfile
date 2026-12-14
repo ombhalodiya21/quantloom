@@ -17,8 +17,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-RUN apt-get update && \
-    apt-get upgrade -y --no-install-recommends && \
+ARG APT_SECURITY_EPOCH=2026-12-14
+
+RUN echo "${APT_SECURITY_EPOCH}" >/dev/null && \
+    apt-get update && \
+    apt-get dist-upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/python3.11/ensurepip && \
     groupadd --system --gid 1001 quantloom && \
     useradd --system --uid 1001 --gid quantloom --home /app quantloom && \

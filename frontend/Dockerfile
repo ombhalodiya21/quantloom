@@ -30,7 +30,10 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 
-RUN apk update && \
+ARG APT_SECURITY_EPOCH=2026-12-14
+
+RUN echo "${APT_SECURITY_EPOCH}" >/dev/null && \
+    apk update && \
     apk upgrade --no-cache && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack && \
     addgroup -S -g 1001 nodejs && adduser -S -u 1001 -G nodejs nextjs
