@@ -23,6 +23,7 @@ from yfinance.exceptions import YFRateLimitError
 import core.providers.binance_provider as binance_provider_module
 import core.providers.yfinance_provider as yfinance_provider_module
 from app import create_app
+from core.calendar import MarketCalendar
 from core.config import Settings
 from core.contracts import AssetClass, OHLCVBar
 from core.feed_router import FeedRouter
@@ -60,6 +61,13 @@ def _bar(
         volume=1000.0,
         source=source,
     )
+
+
+class AlwaysOpenCalendar(MarketCalendar):
+    """Calendar stub for feed tests that exercise cache/provider behavior only."""
+
+    def is_market_open(self, market: Any, at: Any) -> bool:
+        return True
 
 
 class FakeProvider(BaseFeedProvider):
@@ -200,6 +208,7 @@ def test_feed_router_fetches_then_serves_from_duckdb_cache(tmp_path: Path) -> No
         store=store,
         registry=registry,
         free_providers={AssetClass.INDIA_EQUITY: provider},
+        calendar=AlwaysOpenCalendar(),
     )
 
     bars, provenance, warnings = asyncio.run(
@@ -256,6 +265,7 @@ def test_feed_router_serves_stale_cache_on_rate_limit(tmp_path: Path) -> None:
         store=store,
         registry=registry,
         free_providers={AssetClass.INDIA_EQUITY: provider},
+        calendar=AlwaysOpenCalendar(),
     )
 
     bars, provenance, warnings = asyncio.run(
@@ -472,6 +482,7 @@ def test_market_instruments_and_bars_endpoints(tmp_path: Path) -> None:
         provider = FakeProvider(
             bars=[_bar(timestamp=datetime.now(UTC) - timedelta(seconds=5))]
         )
+        application.state.feed_router.calendar = AlwaysOpenCalendar()
         application.state.feed_router.free_providers[AssetClass.INDIA_EQUITY] = provider
 
         bars_response = client.get(

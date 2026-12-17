@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from core.calendar import MarketCalendar
 from core.contracts import AssetClass, Instrument, OHLCVBar, Provenance, utc_now
 from core.providers.base import (
     BaseFeedProvider,
@@ -50,17 +52,24 @@ def _bar_to_dict(bar: OHLCVBar) -> dict[str, Any]:
     return bar.model_dump(mode="json")
 
 
+def _normalize_now(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _cache_age_seconds(
     store: MarketStore,
     canonical_id: str,
     timeframe: str,
     bars: list[OHLCVBar],
+    now: datetime,
 ) -> float:
     """Age in seconds since the bars were ingested (or newest bar timestamp fallback)."""
     getter = getattr(store, "get_bars_cache_timestamp", None)
     ingested_at = getter(canonical_id, timeframe) if callable(getter) else None
     reference = ingested_at if ingested_at is not None else bars[-1].timestamp
-    age = (utc_now() - reference).total_seconds()
+    age = (now - _normalize_now(reference)).total_seconds()
     return max(0.0, age)
 
 
@@ -74,11 +83,17 @@ class FeedRouter:
         mode: FeedMode = "free",
         free_providers: Mapping[AssetClass, BaseFeedProvider] | None = None,
         live_providers: Mapping[AssetClass, BaseFeedProvider] | None = None,
+        calendar: MarketCalendar | None = None,
+        clock: Callable[[], datetime] | None = None,
+        respect_market_hours: bool = True,
     ) -> None:
         if mode not in ("free", "byo_api"):
             raise ValueError(f"Unsupported feed mode: {mode}")
         self.store = store
         self.registry = registry or InstrumentRegistry()
+        self.calendar = calendar or MarketCalendar()
+        self._clock = clock or utc_now
+        self.respect_market_hours = respect_market_hours
         self.mode: FeedMode = mode
         self.free_providers: dict[AssetClass, BaseFeedProvider] = (
             _default_free_providers()
@@ -117,12 +132,15 @@ class FeedRouter:
         timeframe: str = "1d",
         limit: int = 300,
         max_cache_age_sec: int = 300,
+        now: datetime | None = None,
     ) -> tuple[list[dict[str, Any]], Provenance, list[str]]:
         """Return normalized bars, provenance, and warnings for ``canonical_id``.
 
         Cache-first: fresh DuckDB rows are served without touching a provider.
-        If the upstream fails or rate-limits and stale rows exist, stale rows are
-        returned with ``freshness="stale"`` and an explanatory warning.
+        While the instrument's market is closed, DuckDB cache is served without
+        polling upstream providers (stale rows carry an explanatory warning).
+        If the upstream fails or rate-limits while open and stale rows exist,
+        stale rows are returned with ``freshness="stale"``.
         """
         started_at = time.perf_counter()
         instrument: Instrument | None = self.registry.get(canonical_id)
@@ -146,11 +164,18 @@ class FeedRouter:
                 [],
             )
 
+        current = _normalize_now(now if now is not None else self._clock())
+        market = self.calendar.market_for_instrument(instrument)
+        market_open = (not self.respect_market_hours) or self.calendar.is_market_open(
+            market, current
+        )
+
         cached_all = self.store.get_bars(canonical_id, timeframe)
         cached_bars = cached_all[-limit:] if cached_all else []
+        age_sec: float | None = None
         if cached_bars:
             age_sec = _cache_age_seconds(
-                self.store, canonical_id, timeframe, cached_bars
+                self.store, canonical_id, timeframe, cached_bars, current
             )
             if age_sec <= max_cache_age_sec:
                 latency_ms = max(
@@ -165,6 +190,30 @@ class FeedRouter:
                     latency_ms=latency_ms,
                 )
                 return [_bar_to_dict(bar) for bar in cached_bars], provenance, []
+
+        if not market_open:
+            latency_ms = max(
+                0.0,
+                round((time.perf_counter() - started_at) * 1000.0, 3),
+            )
+            provenance = Provenance(
+                source="duckdb-cache",
+                tier="cache",
+                freshness="stale",
+                fetched_at=utc_now(),
+                latency_ms=latency_ms,
+            )
+            if cached_bars:
+                warnings = [
+                    f"Market '{market.value}' is closed; serving cached bars "
+                    "without polling upstream."
+                ]
+                return [_bar_to_dict(bar) for bar in cached_bars], provenance, warnings
+            warnings = [
+                f"Market '{market.value}' is closed and no cached bars are "
+                "available; upstream polling was skipped."
+            ]
+            return [], provenance, warnings
 
         provider, warnings = self._select_provider(instrument.asset_class)
         if provider is None:

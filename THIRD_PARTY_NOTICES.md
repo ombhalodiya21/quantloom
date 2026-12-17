@@ -40,6 +40,7 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | CCXT (`ccxt`) | MIT | CCXT Contributors |
 | yfinance (`yfinance`) | Apache-2.0 | Ran Aroussi and yfinance Contributors |
 | curl_cffi (`curl_cffi`) | MIT | Lexiforest and curl_cffi Contributors |
+| tzdata (`tzdata`) | Apache-2.0 | Python Software Foundation / IANA tz database |
 | websockets (`websockets`) | BSD-3-Clause | Aymeric Augustin and websockets Contributors |
 | HTTPX (`httpx`) | BSD-3-Clause | Encode OSS Ltd. |
 | PyArrow (`pyarrow`) | Apache-2.0 | Apache Software Foundation |
