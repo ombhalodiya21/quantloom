@@ -36,7 +36,9 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | DuckDB (`duckdb`) | MIT | DuckDB Foundation & Stichting DuckDB |
 | SciPy (`scipy`) | BSD-3-Clause | SciPy Developers |
 | NumPy (`numpy`) | BSD-3-Clause | NumPy Developers |
+| Pandas (`pandas`) | BSD-3-Clause | Pandas Development Team |
 | CCXT (`ccxt`) | MIT | CCXT Contributors |
+| yfinance (`yfinance`) | Apache-2.0 | Ran Aroussi and yfinance Contributors |
 | HTTPX (`httpx`) | BSD-3-Clause | Encode OSS Ltd. |
 | PyArrow (`pyarrow`) | Apache-2.0 | Apache Software Foundation |
 | cryptography (`cryptography`) | Apache-2.0 / BSD-3-Clause | PyCA |
