@@ -25,6 +25,7 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | Lucide (`lucide-react`) | ISC | Lucide Contributors |
 | Vitest (`vitest`) | MIT | VoidZero Inc. & Vitest Contributors |
 | React Testing Library (`@testing-library/react`) | MIT | Kent C. Dodds & Testing Library Contributors |
+| fake-indexeddb (`fake-indexeddb`) | Apache-2.0 | Jeremy Scheff / fake-indexeddb Contributors |
 
 ## Backend Dependencies
 
