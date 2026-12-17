@@ -7,7 +7,22 @@
       name="description"
       content="QuantLoom v2.0 — Local-First, Dual-Deploy Multi-Asset Decision OS"
     />
-    <title>QuantLoom v2.0 — Decision OS</title>
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <title>QuantLoom — Multi-Asset Decision OS</title>
+    <script>
+      // Blocking first-paint theme restore: prevents a white flash in dark mode.
+      (function () {
+        try {
+          var stored = localStorage.getItem("quantloom-theme");
+          var theme = stored === "light" || stored === "dark" ? stored : "dark";
+          document.documentElement.classList.toggle("dark", theme === "dark");
+          document.documentElement.dataset.theme = theme;
+        } catch (error) {
+          document.documentElement.classList.add("dark");
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
