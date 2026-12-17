@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quantloom"
+version = "2.0.0a1"
+description = "QuantLoom v2.0 — Local-First, Dual-Deploy Multi-Asset Decision OS"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [
+  { name = "Om Bhalodiya" },
+]
+dependencies = [
+  "fastapi>=0.168.1",
+  "uvicorn[standard]>=0.35.0",
+  "pydantic>=2.11.0",
+  "pydantic-settings>=2.10.0",
+  "duckdb==2.0.1",
+  "scipy>=1.15.0",
+  "numpy>=2.0.0",
+  "ccxt>=4.5.0",
+  "httpx>=0.28.0",
+  "pyarrow>=20.0.0",
+  "cryptography>=44.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=9.0.0",
+  "httpx2>=2.15.0",
+  "ruff>=0.17.0",
+  "pip-licenses>=6.0.0",
+]
+
+[tool.setuptools]
+py-modules = ["app"]
+
+[tool.setuptools.packages.find]
+include = ["core*", "modules*"]
+exclude = ["salvaged*", "tests*", "web*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["salvaged", "web", ".venv", "backend", ".pytest_cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q -p no:cacheprovider"

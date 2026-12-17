@@ -1,0 +1,14 @@
+title = "QuantLoom gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Narrow allowlist for two historical non-secret false positives in v1 commits:
+# 1. A sample curl Idempotency-Key header from old docs.
+# 2. A browser localStorage key constant from the removed v1 broker settings UI.
+[allowlist]
+description = "Historical v1 non-secret example strings"
+regexes = [
+  '''spy-trend-2025''',
+  '''quantloom_byok_brokers_v1''',
+]
