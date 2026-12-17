@@ -1,0 +1,80 @@
+"""Phase 1 contract tests for the clean-room QuantLoom v2.0 skeleton."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app import app
+from core.config import APP_VERSION, Settings
+
+
+def _make_settings(**overrides: object) -> Settings:
+    return Settings(_env_file=None, **overrides)
+
+
+def test_health_endpoint_contract() -> None:
+    with TestClient(app) as client:
+        response = client.get("/api/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["version"] == APP_VERSION == "2.0.0-alpha.1"
+    assert payload["mode"] in {"local", "public"}
+    assert payload["auth_required"] is False
+    assert isinstance(payload["broker_execution_enabled"], bool)
+
+
+def test_public_mode_forces_broker_execution_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUANTLOOM_MODE", "public")
+    monkeypatch.setenv("QUANTLOOM_BROKER_EXECUTION_ENABLED", "true")
+    settings = Settings(_env_file=None)
+
+    assert settings.mode == "public"
+    assert settings.broker_execution_enabled is False
+
+    # Even explicit construction or later mutation cannot enable execution in public mode.
+    explicit = _make_settings(mode="public", broker_execution_enabled=True)
+    assert explicit.broker_execution_enabled is False
+    explicit.broker_execution_enabled = True
+    assert explicit.broker_execution_enabled is False
+
+
+def test_invalid_mode_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _make_settings(mode="staging")
+
+
+def test_public_app_health_reports_broker_execution_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import create_app
+
+    monkeypatch.setenv("QUANTLOOM_MODE", "public")
+    monkeypatch.setenv("QUANTLOOM_BROKER_EXECUTION_ENABLED", "true")
+    public_app = create_app(Settings(_env_file=None))
+
+    with TestClient(public_app) as client:
+        response = client.get("/api/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["mode"] == "public"
+    assert payload["auth_required"] is False
+    assert payload["broker_execution_enabled"] is False
+
+
+def test_route_surface_is_minimal_phase1_only() -> None:
+    route_paths = {str(getattr(route, "path", "")) for route in app.routes}
+    assert "/api/health" in route_paths
+    # Phase 2 adds local user-state routes and the /ws/market hub on top of health
+    # plus the optional built-frontend mount.
+    assert route_paths <= {
+        "/api/health",
+        "/api/state/watchlists",
+        "/api/state/watchlists/{canonical_id}",
+        "/ws/market",
+        "",
+    }

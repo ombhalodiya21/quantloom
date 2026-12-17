@@ -1,0 +1,194 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * QuantLoom v2.0 Design Tokens
+ * Canonical visual specification: docs/BRAND_AND_UI.md
+ *
+ * Daylight Light Theme is the :root default. Black-Glass Dark Theme is applied
+ * with the .dark class on <html>. All text tokens meet WCAG AA (> 4.5:1) on
+ * their intended surfaces.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --ql-bg: #f8fafc;
+  --ql-surface: #ffffff;
+  --ql-surface-muted: #f1f5f9;
+  --ql-surface-elevated: #ffffff;
+
+  /* Borders */
+  --ql-border: #cbd5e1;
+  --ql-border-strong: #94a3b8;
+
+  /* Ink */
+  --ql-fg: #0f172a;
+  --ql-muted: #475569;
+  --ql-subtle: #64748b;
+
+  /* Primary indigo / violet accents */
+  --ql-accent: #4338ca;
+  --ql-accent-strong: #3730a3;
+  --ql-accent-soft: #eef2ff;
+  --ql-accent-violet: #6d28d9;
+  --ql-focus-ring: #4338ca;
+
+  /* Dark amber highlights */
+  --ql-amber: #b45309;
+  --ql-amber-soft: #fffbeb;
+  --ql-amber-border: #fcd34d;
+
+  /* Semantic market direction */
+  --ql-success: #047857;
+  --ql-success-soft: #ecfdf5;
+  --ql-success-border: #6ee7b7;
+  --ql-danger: #be123c;
+  --ql-danger-soft: #fff1f2;
+  --ql-danger-border: #fda4af;
+
+  /* Data provenance badges */
+  --ql-provenance-live-ws-bg: #ecfdf5;
+  --ql-provenance-live-ws-fg: #047857;
+  --ql-provenance-live-ws-border: #6ee7b7;
+  --ql-provenance-delayed-bg: #fffbeb;
+  --ql-provenance-delayed-fg: #92400e;
+  --ql-provenance-delayed-border: #fcd34d;
+  --ql-provenance-cached-bg: #eef2ff;
+  --ql-provenance-cached-fg: #4338ca;
+  --ql-provenance-cached-border: #a5b4fc;
+  --ql-provenance-stale-bg: #fff1f2;
+  --ql-provenance-stale-fg: #be123c;
+  --ql-provenance-stale-border: #fda4af;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Black-glass surfaces */
+  --ql-bg: #070b14;
+  --ql-surface: #0f172a;
+  --ql-surface-muted: #131c2e;
+  --ql-surface-elevated: #0f172a;
+
+  /* Crisp borders */
+  --ql-border: #1e293b;
+  --ql-border-strong: #334155;
+
+  /* Ink */
+  --ql-fg: #f8fafc;
+  --ql-muted: #94a3b8;
+  --ql-subtle: #7c8ba1;
+
+  /* Primary indigo / violet accents */
+  --ql-accent: #818cf8;
+  --ql-accent-strong: #6366f1;
+  --ql-accent-soft: #1e1b4b;
+  --ql-accent-violet: #a78bfa;
+  --ql-focus-ring: #818cf8;
+
+  /* Dark amber highlights */
+  --ql-amber: #fbbf24;
+  --ql-amber-soft: #2a1c05;
+  --ql-amber-border: #92400e;
+
+  /* Semantic market direction */
+  --ql-success: #34d399;
+  --ql-success-soft: #052e24;
+  --ql-success-border: #065f46;
+  --ql-danger: #fb7185;
+  --ql-danger-soft: #3b1220;
+  --ql-danger-border: #9f1239;
+
+  /* Data provenance badges */
+  --ql-provenance-live-ws-bg: #052e24;
+  --ql-provenance-live-ws-fg: #34d399;
+  --ql-provenance-live-ws-border: #065f46;
+  --ql-provenance-delayed-bg: #2a1c05;
+  --ql-provenance-delayed-fg: #fbbf24;
+  --ql-provenance-delayed-border: #92400e;
+  --ql-provenance-cached-bg: #1e1b4b;
+  --ql-provenance-cached-fg: #a5b4fc;
+  --ql-provenance-cached-border: #4338ca;
+  --ql-provenance-stale-bg: #3b1220;
+  --ql-provenance-stale-fg: #fb7185;
+  --ql-provenance-stale-border: #9f1239;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--ql-bg);
+  color: var(--ql-fg);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/*
+ * Numeric alignment contract: use one of these classes on every price, Greeks,
+ * open-interest, quantity, or P&L cell so digits stay column-aligned and do
+ * not shift during live updates.
+ */
+.tabular-nums,
+.ql-num,
+.ql-price,
+.ql-greek,
+.ql-oi,
+.ql-pnl {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* Provenance badge contract: label tokens LIVE_WS, DELAYED, CACHED, STALE. */
+.ql-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.25rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ql-badge-live-ws {
+  background-color: var(--ql-provenance-live-ws-bg);
+  color: var(--ql-provenance-live-ws-fg);
+  border-color: var(--ql-provenance-live-ws-border);
+}
+
+.ql-badge-delayed {
+  background-color: var(--ql-provenance-delayed-bg);
+  color: var(--ql-provenance-delayed-fg);
+  border-color: var(--ql-provenance-delayed-border);
+}
+
+.ql-badge-cached {
+  background-color: var(--ql-provenance-cached-bg);
+  color: var(--ql-provenance-cached-fg);
+  border-color: var(--ql-provenance-cached-border);
+}
+
+.ql-badge-stale {
+  background-color: var(--ql-provenance-stale-bg);
+  color: var(--ql-provenance-stale-fg);
+  border-color: var(--ql-provenance-stale-border);
+}

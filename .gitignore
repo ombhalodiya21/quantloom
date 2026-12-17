@@ -1,50 +1,54 @@
+# ============================================================
+# QuantLoom v2.0 .gitignore
+# ============================================================
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.vault
+*.salt
+
+# Local runtime data (SQLite, Parquet, exports)
+data/
+
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
-env/
 build/
 dist/
-.pytest_cache/
+.pytest_cache*/
+.pytest-tmp-cleanup/
 .ruff_cache/
 .mypy_cache/
 .coverage
 .coverage.*
 htmlcov/
 
-# Node.js and Next.js
+# Node / web
+web/node_modules/
+web/dist/
 node_modules/
-.next/
-out/
-frontend/dist/
-frontend/tsconfig.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Environment and secrets
-.env
-.env.*
-!.env.example
-.local_dev_emails.log
-
-# Local databases
+# Local databases & logs
 *.db
 *.db-wal
 *.db-shm
 *.sqlite*
-
-# Logs and temporary files
 *.log
 *.tmp
 *.bak
 *.old
-pytest_out.txt
-*_out.txt
 
-# Operating systems and editors
+# Tooling & OS artifacts
+.agents/
+skills-lock.json
 .DS_Store
 Thumbs.db
 *.swp
@@ -53,46 +57,5 @@ Thumbs.db
 *.iml
 .idea/
 .vscode/
-
-# Local application artifacts
-backend/logs/
-logs/
-outputs/
-backups/
-screenshots/
 playwright-report/
 test-results/
-docker-compose.override.yml
-mcp_server/build/
-mcp_server/dist/
-mcp_server/.smoketest/
-mcp_server/src/quantloom_mcp.egg-info/
-
-# Workspace AI tools & local agent artifacts
-AGENTS.md
-GEMINI.md
-CLAUDE.md
-CODEX.md
-.cursorrules
-.windsurfrules
-.clinerules
-.agents/
-.agent/
-.gemini/
-.codex/
-.cursor/
-.claude/
-.windsurf/
-.trae/
-.opencode/
-.kiro/
-.antigravity/
-.github/copilot-instructions.md
-.github/instructions/
-HANDOFF*.md
-PROMPT*.md
-PROMPTS*.md
-WALKTHROUGH*.md
-TASK*.md
-PLAN*.md
-*.prompt.md
