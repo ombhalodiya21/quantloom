@@ -69,5 +69,12 @@ def test_public_app_health_reports_broker_execution_disabled(
 def test_route_surface_is_minimal_phase1_only() -> None:
     route_paths = {str(getattr(route, "path", "")) for route in app.routes}
     assert "/api/health" in route_paths
-    # Phase 1 exposes only health plus the optional built-frontend mount.
-    assert route_paths <= {"/api/health", ""}
+    # Phase 2 adds local user-state routes and the /ws/market hub on top of health
+    # plus the optional built-frontend mount.
+    assert route_paths <= {
+        "/api/health",
+        "/api/state/watchlists",
+        "/api/state/watchlists/{canonical_id}",
+        "/ws/market",
+        "",
+    }

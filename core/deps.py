@@ -1,0 +1,73 @@
+"""FastAPI dependencies backed by application lifespan state."""
+
+from __future__ import annotations
+
+from fastapi import Request, WebSocket
+
+from core.config import Settings
+from core.storage import MarketStore
+from core.user_db import UserStateStore
+from core.ws_hub import MarketWebSocketHub
+
+
+class ApiError(Exception):
+    """Domain/API error serialized to the standard ``ApiErrorResponse`` shape."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+
+
+def get_app_settings(request: Request) -> Settings:
+    """Return the settings object resolved at application startup."""
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def get_market_store(request: Request) -> MarketStore:
+    """Return the lifespan-managed DuckDB/Parquet market store."""
+    store: MarketStore = request.app.state.market_store
+    return store
+
+
+def get_user_state_store(request: Request) -> UserStateStore:
+    """Return the local SQLite user-state store, or 403 in public mode.
+
+    Public deployments keep visitor state in browser IndexedDB (Dexie), so the
+    server-side user-state routes must return HTTP 403 with the standard error
+    envelope instead of mutating local storage.
+    """
+    settings: Settings = request.app.state.settings
+    if not settings.user_db_enabled:
+        raise ApiError(
+            403,
+            "PUBLIC_MODE_USER_STATE_DISABLED",
+            "Server-side user state is disabled in public mode. "
+            "Use browser IndexedDB (Dexie) for local state.",
+            retryable=False,
+        )
+    store: UserStateStore | None = getattr(request.app.state, "user_store", None)
+    if store is None:
+        raise ApiError(
+            503,
+            "USER_STATE_UNAVAILABLE",
+            "Local user state store is unavailable.",
+            retryable=True,
+        )
+    return store
+
+
+def get_ws_hub(websocket: WebSocket) -> MarketWebSocketHub:
+    """Return the lifespan-managed market WebSocket hub."""
+    hub: MarketWebSocketHub = websocket.app.state.ws_hub
+    return hub
