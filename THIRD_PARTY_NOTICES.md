@@ -46,6 +46,7 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | HTTPX (`httpx`) | BSD-3-Clause | Encode OSS Ltd. |
 | PyArrow (`pyarrow`) | Apache-2.0 | Apache Software Foundation |
 | cryptography (`cryptography`) | Apache-2.0 / BSD-3-Clause | PyCA |
+| feedparser (`feedparser`) | BSD-2-Clause | Kurt McKee and feedparser Contributors |
 | pytest (`pytest`) | MIT | pytest-dev Contributors |
 | Ruff (`ruff`) | MIT | Astral Software Inc. |
 | pip-licenses (`pip-licenses`) | MIT | Pierre Sassoulas |
