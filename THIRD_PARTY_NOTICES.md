@@ -39,6 +39,8 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | Pandas (`pandas`) | BSD-3-Clause | Pandas Development Team |
 | CCXT (`ccxt`) | MIT | CCXT Contributors |
 | yfinance (`yfinance`) | Apache-2.0 | Ran Aroussi and yfinance Contributors |
+| curl_cffi (`curl_cffi`) | MIT | Lexiforest and curl_cffi Contributors |
+| websockets (`websockets`) | BSD-3-Clause | Aymeric Augustin and websockets Contributors |
 | HTTPX (`httpx`) | BSD-3-Clause | Encode OSS Ltd. |
 | PyArrow (`pyarrow`) | Apache-2.0 | Apache Software Foundation |
 | cryptography (`cryptography`) | Apache-2.0 / BSD-3-Clause | PyCA |

@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import Request, WebSocket
 
 from core.config import Settings
+from core.feed_router import FeedRouter
 from core.storage import MarketStore
 from core.user_db import UserStateStore
 from core.ws_hub import MarketWebSocketHub
@@ -71,3 +72,16 @@ def get_ws_hub(websocket: WebSocket) -> MarketWebSocketHub:
     """Return the lifespan-managed market WebSocket hub."""
     hub: MarketWebSocketHub = websocket.app.state.ws_hub
     return hub
+
+
+def get_feed_router(request: Request) -> FeedRouter:
+    """Return the lifespan-managed dual-mode feed router."""
+    router: FeedRouter | None = getattr(request.app.state, "feed_router", None)
+    if router is None:
+        raise ApiError(
+            503,
+            "FEED_ROUTER_UNAVAILABLE",
+            "Market data feed router is unavailable.",
+            retryable=True,
+        )
+    return router

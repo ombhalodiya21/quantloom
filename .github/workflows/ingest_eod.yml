@@ -1,0 +1,40 @@
+name: QuantLoom EOD Parquet Ingest
+
+on:
+  schedule:
+    # 22:30 UTC on weekdays (after Indian and US market close).
+    - cron: "30 22 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: eod-ingest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ingest-eod:
+    name: Ingest Daily EOD Bars
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project
+        run: pip install -e .
+
+      - name: Run EOD ingest
+        env:
+          # Optional Cloudflare R2 destination. When these repository secrets
+          # are not configured yet, the script writes local Parquet and safely
+          # skips the R2 upload step.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python scripts/ingest_eod.py

@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
@@ -25,6 +25,8 @@ from core.contracts import (
     ApiErrorDetail,
     ApiErrorResponse,
     ApiResponse,
+    AssetClass,
+    Instrument,
     Provenance,
     WatchlistItem,
     WsClientMessage,
@@ -34,9 +36,13 @@ from core.contracts import (
 from core.deps import (
     ApiError,
     get_app_settings,
+    get_feed_router,
     get_market_store,
     get_user_state_store,
 )
+from core.feed_router import FeedModeRequest, FeedRouter
+from core.providers.base import ProviderRateLimitError, ProviderUnavailableError
+from core.registry import InstrumentRegistry
 from core.storage import MarketStore
 from core.user_db import UserStateStore
 from core.ws_hub import MarketWebSocketHub
@@ -56,6 +62,7 @@ _MAX_WS_VIOLATIONS = 3
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 MarketStoreDep = Annotated[MarketStore, Depends(get_market_store)]
 UserStateStoreDep = Annotated[UserStateStore, Depends(get_user_state_store)]
+FeedRouterDep = Annotated[FeedRouter, Depends(get_feed_router)]
 
 _HTTP_ERROR_MAP: dict[int, tuple[str, bool]] = {
     400: ("BAD_REQUEST", False),
@@ -85,12 +92,18 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=payload.model_dump(mode="json"))
 
 
-def _provenance(started_at: float) -> Provenance:
+def _provenance(
+    started_at: float,
+    *,
+    source: str = "local_state",
+    tier: Literal["free", "byo_api", "cache"] = "cache",
+    freshness: Literal["live", "delayed", "cached", "stale"] = "cached",
+) -> Provenance:
     latency_ms = max(0.0, round((time.perf_counter() - started_at) * 1000.0, 3))
     return Provenance(
-        source="local_state",
-        tier="cache",
-        freshness="cached",
+        source=source,
+        tier=tier,
+        freshness=freshness,
         fetched_at=utc_now(),
         latency_ms=latency_ms,
     )
@@ -121,10 +134,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         market_store = MarketStore(resolved)
         user_store = UserStateStore(resolved) if resolved.user_db_enabled else None
         ws_hub = MarketWebSocketHub()
+        registry = InstrumentRegistry()
+        feed_router = FeedRouter(store=market_store, registry=registry)
         application.state.settings = resolved
         application.state.market_store = market_store
         application.state.user_store = user_store
         application.state.ws_hub = ws_hub
+        application.state.registry = registry
+        application.state.feed_router = feed_router
         try:
             yield
         finally:
@@ -209,6 +226,163 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "active_ws_channels": sorted(hub.active_channels()),
             "active_ws_connections": hub.connection_count(),
         }
+
+    # ------------------------------------------------------------------
+    # Market data (Phase 3: canonical registry + feed router)
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/market/instruments",
+        response_model=ApiResponse[list[Instrument]],
+    )
+    def list_market_instruments(
+        router: FeedRouterDep,
+        asset_class: str | None = None,
+        q: str | None = None,
+    ) -> ApiResponse[list[Instrument]]:
+        started_at = time.perf_counter()
+        parsed_class: AssetClass | None = None
+        if asset_class is not None and asset_class.strip():
+            try:
+                parsed_class = AssetClass(asset_class.strip().lower())
+            except ValueError:
+                raise ApiError(
+                    422,
+                    "VALIDATION_ERROR",
+                    "Unsupported asset_class filter.",
+                    retryable=False,
+                ) from None
+
+        if q is not None and q.strip():
+            matches = router.registry.search(q.strip(), limit=500)
+            if parsed_class is not None:
+                matches = [
+                    item for item in matches if item.asset_class is parsed_class
+                ]
+        else:
+            matches = router.registry.list_by_asset_class(parsed_class)
+
+        return ApiResponse(
+            data=matches,
+            provenance=_provenance(
+                started_at,
+                source="instrument-registry",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.get(
+        "/api/market/bars",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    async def get_market_bars(
+        router: FeedRouterDep,
+        canonical_id: str,
+        timeframe: str = "1d",
+        limit: int = 300,
+        max_cache_age_sec: int = 300,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        if limit <= 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "limit must be a positive integer.",
+                retryable=False,
+            )
+        if max_cache_age_sec < 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "max_cache_age_sec must be non-negative.",
+                retryable=False,
+            )
+        try:
+            bars, provenance, warnings = await router.get_bars(
+                canonical_id,
+                timeframe=timeframe,
+                limit=limit,
+                max_cache_age_sec=max_cache_age_sec,
+            )
+        except KeyError:
+            raise ApiError(
+                404,
+                "INSTRUMENT_NOT_FOUND",
+                f"Instrument '{canonical_id}' was not found.",
+                retryable=False,
+            ) from None
+        except ValueError:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid market data request.",
+                retryable=False,
+            ) from None
+        except ProviderRateLimitError:
+            raise ApiError(
+                429,
+                "MARKET_DATA_RATE_LIMITED",
+                "Upstream market data provider is rate limited. Try again shortly.",
+                retryable=True,
+            ) from None
+        except ProviderUnavailableError:
+            raise ApiError(
+                503,
+                "MARKET_DATA_UNAVAILABLE",
+                "Market data is temporarily unavailable.",
+                retryable=True,
+            ) from None
+
+        return ApiResponse(data=bars, provenance=provenance, warnings=warnings)
+
+    @application.get(
+        "/api/system/feed-mode",
+        response_model=ApiResponse[dict[str, Any]],
+    )
+    def get_feed_mode(
+        router: FeedRouterDep,
+    ) -> ApiResponse[dict[str, Any]]:
+        started_at = time.perf_counter()
+        return ApiResponse(
+            data={"mode": router.mode},
+            provenance=_provenance(
+                started_at,
+                source="feed-router",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.post(
+        "/api/system/feed-mode",
+        response_model=ApiResponse[dict[str, Any]],
+    )
+    def set_feed_mode(
+        payload: FeedModeRequest,
+        router: FeedRouterDep,
+        app_settings: SettingsDep,
+    ) -> ApiResponse[dict[str, Any]]:
+        started_at = time.perf_counter()
+        if payload.mode == "byo_api" and app_settings.mode == "public":
+            raise ApiError(
+                403,
+                "PUBLIC_MODE_BYO_API_DISABLED",
+                "BYO API feed routing is disabled in public mode.",
+                retryable=False,
+            )
+        router.set_mode(payload.mode)
+        return ApiResponse(
+            data={"mode": router.mode},
+            provenance=_provenance(
+                started_at,
+                source="feed-router",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
 
     # ------------------------------------------------------------------
     # Local user state (SQLite) -- 403 in public mode via dependency

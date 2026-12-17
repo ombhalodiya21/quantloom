@@ -277,6 +277,21 @@ class MarketStore:
             con.executemany(_BARS_UPSERT_SQL, rows)
         return len(rows)
 
+    def get_bars_cache_timestamp(
+        self, canonical_id: str, timeframe: str
+    ) -> datetime | None:
+        """Return the latest DuckDB ingestion time for cached bars, if any."""
+        with self._lock, self._connect() as con:
+            row = con.execute(
+                "SELECT MAX(ingested_at) FROM ohlcv_bars "
+                "WHERE canonical_id = ? AND timeframe = ?",
+                [canonical_id, timeframe],
+            ).fetchone()
+        if row is None or row[0] is None:
+            return None
+        value = row[0]
+        return _to_utc(value) if isinstance(value, datetime) else None
+
     def get_bars(
         self,
         canonical_id: str,
