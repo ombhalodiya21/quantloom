@@ -263,7 +263,14 @@ def main(argv: list[str] | None = None) -> int:
     store = MarketStore(settings)
     try:
         registry = InstrumentRegistry()
-        router = FeedRouter(store=store, registry=registry, mode="free")
+        # Batch EOD ingestion intentionally runs after market close, so it
+        # bypasses the interactive FeedRouter market-hours gate.
+        router = FeedRouter(
+            store=store,
+            registry=registry,
+            mode="free",
+            respect_market_hours=False,
+        )
         result = asyncio.run(
             ingest_eod(
                 router,

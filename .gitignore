@@ -10,7 +10,8 @@
 *.salt
 
 # Local runtime data (SQLite, Parquet, exports)
-data/
+data/*
+!data/holidays_2026_2027.json
 
 # Python
 __pycache__/

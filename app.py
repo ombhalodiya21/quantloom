@@ -8,6 +8,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -19,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from core.calendar_master import ContractMaster
+from core.calendar_master import MarketCalendar as CalendarMaster
 from core.config import APP_VERSION, Settings, get_settings
 from core.contracts import (
     CHANNEL_PATTERN,
@@ -33,9 +36,12 @@ from core.contracts import (
     WsServerMessage,
     utc_now,
 )
+from core.corp_actions import CorporateActionEngine
 from core.deps import (
     ApiError,
     get_app_settings,
+    get_calendar_master,
+    get_contract_master,
     get_feed_router,
     get_market_store,
     get_user_state_store,
@@ -63,6 +69,8 @@ SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 MarketStoreDep = Annotated[MarketStore, Depends(get_market_store)]
 UserStateStoreDep = Annotated[UserStateStore, Depends(get_user_state_store)]
 FeedRouterDep = Annotated[FeedRouter, Depends(get_feed_router)]
+CalendarMasterDep = Annotated[CalendarMaster, Depends(get_calendar_master)]
+ContractMasterDep = Annotated[ContractMaster, Depends(get_contract_master)]
 
 _HTTP_ERROR_MAP: dict[int, tuple[str, bool]] = {
     400: ("BAD_REQUEST", False),
@@ -135,12 +143,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user_store = UserStateStore(resolved) if resolved.user_db_enabled else None
         ws_hub = MarketWebSocketHub()
         registry = InstrumentRegistry()
-        feed_router = FeedRouter(store=market_store, registry=registry)
+        calendar_master = CalendarMaster()
+        contract_master = ContractMaster(market_store)
+        corp_actions = CorporateActionEngine(market_store)
+        feed_router = FeedRouter(
+            store=market_store,
+            registry=registry,
+            master_calendar=calendar_master,
+            corp_actions=corp_actions,
+        )
         application.state.settings = resolved
         application.state.market_store = market_store
         application.state.user_store = user_store
         application.state.ws_hub = ws_hub
         application.state.registry = registry
+        application.state.calendar_master = calendar_master
+        application.state.contract_master = contract_master
+        application.state.corp_actions = corp_actions
         application.state.feed_router = feed_router
         try:
             yield
@@ -283,6 +302,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         timeframe: str = "1d",
         limit: int = 300,
         max_cache_age_sec: int = 300,
+        adjusted: bool = False,
     ) -> ApiResponse[list[dict[str, Any]]]:
         if limit <= 0:
             raise ApiError(
@@ -304,6 +324,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 timeframe=timeframe,
                 limit=limit,
                 max_cache_age_sec=max_cache_age_sec,
+                adjusted=adjusted,
             )
         except KeyError:
             raise ApiError(
@@ -335,6 +356,124 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from None
 
         return ApiResponse(data=bars, provenance=provenance, warnings=warnings)
+
+    # ------------------------------------------------------------------
+    # Market calendar, expiries, and dynamic contract master (Phase 4)
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/calendar/status",
+        response_model=ApiResponse[dict[str, Any]],
+    )
+    def get_calendar_status(
+        calendar: CalendarMasterDep,
+    ) -> ApiResponse[dict[str, Any]]:
+        started_at = time.perf_counter()
+        current = utc_now()
+        statuses = {
+            asset_class.value: calendar.is_market_open(asset_class, current)
+            for asset_class in AssetClass
+        }
+        return ApiResponse(
+            data=statuses,
+            provenance=_provenance(
+                started_at,
+                source="market-calendar",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.get(
+        "/api/calendar/expiries",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    def get_calendar_expiries(
+        calendar: CalendarMasterDep,
+        contracts: ContractMasterDep,
+        underlying: str,
+        count: int = 4,
+        from_date: date | None = None,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        started_at = time.perf_counter()
+        normalized = underlying.strip().upper()
+        if not normalized:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "underlying must be a non-empty canonical id.",
+                retryable=False,
+            )
+        if count <= 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "count must be a positive integer.",
+                retryable=False,
+            )
+        start = from_date or utc_now().date()
+        try:
+            expiries = calendar.get_upcoming_expiries(normalized, start, count)
+        except ValueError:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid underlying for expiry lookup.",
+                retryable=False,
+            ) from None
+        data: list[dict[str, Any]] = []
+        for item in expiries:
+            expiry_date = date.fromisoformat(item["expiry_date"])
+            enriched = dict(item)
+            enriched["lot_size"] = contracts.get_lot_size(
+                normalized, expiry_date
+            )
+            data.append(enriched)
+        return ApiResponse(
+            data=data,
+            provenance=_provenance(
+                started_at,
+                source="market-calendar",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.get(
+        "/api/calendar/contract-lot",
+        response_model=ApiResponse[dict[str, Any]],
+    )
+    def get_contract_lot(
+        contracts: ContractMasterDep,
+        canonical_id: str,
+        expiry_date: date | None = None,
+    ) -> ApiResponse[dict[str, Any]]:
+        started_at = time.perf_counter()
+        normalized = canonical_id.strip().upper()
+        if not normalized:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "canonical_id must be a non-empty canonical id.",
+                retryable=False,
+            )
+        lot_size = contracts.get_lot_size(normalized, expiry_date)
+        return ApiResponse(
+            data={
+                "canonical_id": normalized,
+                "expiry_date": expiry_date.isoformat() if expiry_date else None,
+                "lot_size": lot_size,
+            },
+            provenance=_provenance(
+                started_at,
+                source="contract-master",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
 
     @application.get(
         "/api/system/feed-mode",
