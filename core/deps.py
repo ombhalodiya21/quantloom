@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi import Request, WebSocket
 
+from core.calendar_master import ContractMaster
+from core.calendar_master import MarketCalendar as CalendarMaster
 from core.config import Settings
 from core.feed_router import FeedRouter
 from core.storage import MarketStore
@@ -85,3 +87,33 @@ def get_feed_router(request: Request) -> FeedRouter:
             retryable=True,
         )
     return router
+
+
+def get_calendar_master(request: Request) -> CalendarMaster:
+    """Return the lifespan-managed Phase 4 market calendar."""
+    calendar: CalendarMaster | None = getattr(
+        request.app.state, "calendar_master", None
+    )
+    if calendar is None:
+        raise ApiError(
+            503,
+            "CALENDAR_UNAVAILABLE",
+            "Market calendar is unavailable.",
+            retryable=True,
+        )
+    return calendar
+
+
+def get_contract_master(request: Request) -> ContractMaster:
+    """Return the lifespan-managed DuckDB contract master."""
+    contracts: ContractMaster | None = getattr(
+        request.app.state, "contract_master", None
+    )
+    if contracts is None:
+        raise ApiError(
+            503,
+            "CONTRACT_MASTER_UNAVAILABLE",
+            "Contract master is unavailable.",
+            retryable=True,
+        )
+    return contracts

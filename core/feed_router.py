@@ -9,8 +9,10 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
-from core.calendar import MarketCalendar
+from core.calendar import MarketCalendar as CoreMarketCalendar
+from core.calendar_master import MarketCalendar as MasterCalendar
 from core.contracts import AssetClass, Instrument, OHLCVBar, Provenance, utc_now
+from core.corp_actions import CorporateActionEngine
 from core.providers.base import (
     BaseFeedProvider,
     ProviderError,
@@ -24,6 +26,9 @@ from core.storage import MarketStore
 
 FeedMode = Literal["free", "byo_api"]
 SUPPORTED_TIMEFRAMES = frozenset({"1m", "5m", "15m", "1h", "1d"})
+# While an exchange is closed, extend cache TTL so weekend/overnight reads do
+# not trigger unnecessary upstream polling.
+CLOSED_MARKET_TTL_MULTIPLIER = 12
 
 
 class FeedModeRequest(BaseModel):
@@ -83,15 +88,34 @@ class FeedRouter:
         mode: FeedMode = "free",
         free_providers: Mapping[AssetClass, BaseFeedProvider] | None = None,
         live_providers: Mapping[AssetClass, BaseFeedProvider] | None = None,
-        calendar: MarketCalendar | None = None,
+        calendar: CoreMarketCalendar | MasterCalendar | None = None,
         clock: Callable[[], datetime] | None = None,
         respect_market_hours: bool = True,
+        master_calendar: MasterCalendar | None = None,
+        corp_actions: CorporateActionEngine | None = None,
     ) -> None:
         if mode not in ("free", "byo_api"):
             raise ValueError(f"Unsupported feed mode: {mode}")
         self.store = store
         self.registry = registry or InstrumentRegistry()
-        self.calendar = calendar or MarketCalendar()
+        resolved_calendar = calendar
+        if resolved_calendar is not None and not hasattr(
+            resolved_calendar, "market_for_instrument"
+        ):
+            # Phase 4 master calendar injected through the legacy ``calendar`` arg.
+            if master_calendar is None:
+                master_calendar = cast(MasterCalendar, resolved_calendar)
+            resolved_calendar = CoreMarketCalendar()
+        self.calendar: CoreMarketCalendar = resolved_calendar or CoreMarketCalendar()
+        self.master_calendar: MasterCalendar = master_calendar or MasterCalendar()
+        self._legacy_is_custom = type(self.calendar) is not CoreMarketCalendar
+        if corp_actions is not None:
+            self.corp_actions: CorporateActionEngine | None = corp_actions
+        else:
+            try:
+                self.corp_actions = CorporateActionEngine(store)
+            except Exception:
+                self.corp_actions = None
         self._clock = clock or utc_now
         self.respect_market_hours = respect_market_hours
         self.mode: FeedMode = mode
@@ -126,6 +150,45 @@ class FeedRouter:
             provider = self.free_providers.get(asset_class)
         return provider, warnings
 
+    def _is_market_open(
+        self, instrument: Instrument, current: datetime
+    ) -> bool:
+        """Combine Phase 4 session status with the Phase 3 calendar."""
+        master_open = True
+        try:
+            raw = self.master_calendar.is_market_open(
+                instrument.asset_class, current
+            )
+            if isinstance(raw, dict):
+                master_open = bool(raw.get("is_open", False))
+            else:
+                master_open = bool(raw)
+        except Exception:
+            master_open = True
+        try:
+            legacy_market = self.calendar.market_for_instrument(instrument)
+            legacy_open = bool(self.calendar.is_market_open(legacy_market, current))
+        except Exception:
+            legacy_open = True
+        if self._legacy_is_custom:
+            # Preserve explicit test/application overrides of the legacy calendar.
+            return legacy_open
+        return legacy_open and master_open
+
+    def _serialize_bars(
+        self,
+        canonical_id: str,
+        bars: list[OHLCVBar],
+        adjusted: bool,
+    ) -> list[dict[str, Any]]:
+        payload = [_bar_to_dict(bar) for bar in bars]
+        if not adjusted or not payload or self.corp_actions is None:
+            return payload
+        actions = self.corp_actions.get_actions(canonical_id)
+        if not actions:
+            return payload
+        return CorporateActionEngine.adjust_bars(payload, actions)
+
     async def get_bars(
         self,
         canonical_id: str,
@@ -133,6 +196,7 @@ class FeedRouter:
         limit: int = 300,
         max_cache_age_sec: int = 300,
         now: datetime | None = None,
+        adjusted: bool = False,
     ) -> tuple[list[dict[str, Any]], Provenance, list[str]]:
         """Return normalized bars, provenance, and warnings for ``canonical_id``.
 
@@ -166,9 +230,15 @@ class FeedRouter:
 
         current = _normalize_now(now if now is not None else self._clock())
         market = self.calendar.market_for_instrument(instrument)
-        market_open = (not self.respect_market_hours) or self.calendar.is_market_open(
-            market, current
+        market_open = (not self.respect_market_hours) or self._is_market_open(
+            instrument, current
         )
+        effective_max_age = max_cache_age_sec
+        if not market_open:
+            effective_max_age = max(
+                max_cache_age_sec,
+                max_cache_age_sec * CLOSED_MARKET_TTL_MULTIPLIER,
+            )
 
         cached_all = self.store.get_bars(canonical_id, timeframe)
         cached_bars = cached_all[-limit:] if cached_all else []
@@ -177,7 +247,7 @@ class FeedRouter:
             age_sec = _cache_age_seconds(
                 self.store, canonical_id, timeframe, cached_bars, current
             )
-            if age_sec <= max_cache_age_sec:
+            if age_sec <= effective_max_age:
                 latency_ms = max(
                     0.0,
                     round((time.perf_counter() - started_at) * 1000.0, 3),
@@ -189,7 +259,11 @@ class FeedRouter:
                     fetched_at=utc_now(),
                     latency_ms=latency_ms,
                 )
-                return [_bar_to_dict(bar) for bar in cached_bars], provenance, []
+                return (
+                    self._serialize_bars(canonical_id, cached_bars, adjusted),
+                    provenance,
+                    [],
+                )
 
         if not market_open:
             latency_ms = max(
@@ -208,7 +282,11 @@ class FeedRouter:
                     f"Market '{market.value}' is closed; serving cached bars "
                     "without polling upstream."
                 ]
-                return [_bar_to_dict(bar) for bar in cached_bars], provenance, warnings
+                return (
+                    self._serialize_bars(canonical_id, cached_bars, adjusted),
+                    provenance,
+                    warnings,
+                )
             warnings = [
                 f"Market '{market.value}' is closed and no cached bars are "
                 "available; upstream polling was skipped."
@@ -234,7 +312,7 @@ class FeedRouter:
                     latency_ms=latency_ms,
                 )
                 return (
-                    [_bar_to_dict(bar) for bar in cached_bars],
+                    self._serialize_bars(canonical_id, cached_bars, adjusted),
                     provenance,
                     warnings,
                 )
@@ -273,7 +351,7 @@ class FeedRouter:
                     latency_ms=latency_ms,
                 )
                 return (
-                    [_bar_to_dict(bar) for bar in cached_bars],
+                    self._serialize_bars(canonical_id, cached_bars, adjusted),
                     provenance,
                     warnings,
                 )
@@ -298,7 +376,11 @@ class FeedRouter:
             fetched_at=utc_now(),
             latency_ms=latency_ms,
         )
-        return [_bar_to_dict(bar) for bar in ordered], provenance, warnings
+        return (
+            self._serialize_bars(canonical_id, ordered, adjusted),
+            provenance,
+            warnings,
+        )
 
 
 __all__ = [
