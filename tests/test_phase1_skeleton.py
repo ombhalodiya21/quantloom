@@ -71,7 +71,8 @@ def test_route_surface_is_minimal_phase1_only() -> None:
     assert "/api/health" in route_paths
     # Phase 2 adds local user-state routes and the /ws/market hub on top of health
     # plus the optional built-frontend mount. Phase 3 adds market/system routes and
-    # Phase 4 adds calendar/contract-master routes.
+    # Phase 4 adds calendar/contract-master routes. Phase 8 adds Indian F&O chain
+    # and cash-market flow routes.
     assert route_paths <= {
         "/api/health",
         "/api/state/watchlists",
@@ -82,6 +83,10 @@ def test_route_surface_is_minimal_phase1_only() -> None:
         "/api/calendar/status",
         "/api/calendar/expiries",
         "/api/calendar/contract-lot",
+        "/api/fno/chain",
+        "/api/fno/snapshots",
+        "/api/india/flow/delivery",
+        "/api/india/flow/fii-dii",
         "/ws/market",
         "",
     }

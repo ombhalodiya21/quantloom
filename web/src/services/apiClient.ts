@@ -12,9 +12,13 @@ import type {
   ApiResponse,
   AssetClass,
   CalendarStatusMap,
+  DeliveryFlowItem,
   FeedMode,
+  FiiDiiDay,
   HealthPayload,
   Instrument,
+  OptionChainPayload,
+  OptionSnapshotEntry,
   Provenance,
   RawBar,
   Timeframe,
@@ -199,4 +203,50 @@ export function removeWatchlistItem(canonicalId: string): Promise<ApiResponse<un
   return requestApi<unknown>(`/api/state/watchlists/${encodeURIComponent(canonicalId)}`, {
     method: "DELETE",
   });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8: Indian F&O chain + cash-market flow
+// ---------------------------------------------------------------------------
+
+/** `GET /api/fno/chain` — enriched option chain with OI/GEX analytics. */
+export function fetchOptionChain(
+  underlying: string,
+  expiry?: string | null,
+  signal?: AbortSignal,
+): Promise<ApiResponse<OptionChainPayload>> {
+  const query = buildQuery({ underlying, expiry: expiry ?? undefined });
+  return requestApi<OptionChainPayload>(`/api/fno/chain${query}`, { signal });
+}
+
+/** `GET /api/fno/snapshots` — archived intraday option-chain timestamps. */
+export function fetchOptionSnapshots(
+  underlying: string,
+  tradeDate?: string | null,
+  signal?: AbortSignal,
+): Promise<ApiResponse<OptionSnapshotEntry[]>> {
+  const query = buildQuery({
+    underlying,
+    trade_date: tradeDate ?? undefined,
+  });
+  return requestApi<OptionSnapshotEntry[]>(`/api/fno/snapshots${query}`, { signal });
+}
+
+/** `GET /api/india/flow/delivery` — delivery-% spikes vs 20-day baseline. */
+export function fetchDeliveryFlow(
+  minSpike = 1.5,
+  limit = 30,
+  signal?: AbortSignal,
+): Promise<ApiResponse<DeliveryFlowItem[]>> {
+  const query = buildQuery({ min_spike: minSpike, limit });
+  return requestApi<DeliveryFlowItem[]>(`/api/india/flow/delivery${query}`, { signal });
+}
+
+/** `GET /api/india/flow/fii-dii` — FII / DII cash-market activity history. */
+export function fetchFiiDiiFlow(
+  days = 20,
+  signal?: AbortSignal,
+): Promise<ApiResponse<FiiDiiDay[]>> {
+  const query = buildQuery({ days });
+  return requestApi<FiiDiiDay[]>(`/api/india/flow/fii-dii${query}`, { signal });
 }

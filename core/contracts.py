@@ -174,6 +174,9 @@ class OptionContractSnapshot(BaseModel):
     theta: float | None = None
     vega: float | None = None
     rho: float | None = None
+    # Session change fields normalized by Phase 8 option-chain providers.
+    price_change: float | None = None
+    oi_change: float | None = None
     timestamp: datetime = Field(default_factory=utc_now)
 
     @field_validator("timestamp")

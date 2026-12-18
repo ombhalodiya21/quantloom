@@ -11,6 +11,8 @@ from core.feed_router import FeedRouter
 from core.storage import MarketStore
 from core.user_db import UserStateStore
 from core.ws_hub import MarketWebSocketHub
+from modules.derivatives.india_flow import IndiaEquityFlowService
+from modules.derivatives.service import IndiaDerivativesService
 
 
 class ApiError(Exception):
@@ -117,3 +119,33 @@ def get_contract_master(request: Request) -> ContractMaster:
             retryable=True,
         )
     return contracts
+
+
+def get_derivatives_service(request: Request) -> IndiaDerivativesService:
+    """Return the lifespan-managed Phase 8 Indian derivatives service."""
+    service: IndiaDerivativesService | None = getattr(
+        request.app.state, "derivatives_service", None
+    )
+    if service is None:
+        raise ApiError(
+            503,
+            "DERIVATIVES_UNAVAILABLE",
+            "Indian derivatives service is unavailable.",
+            retryable=True,
+        )
+    return service
+
+
+def get_india_flow_service(request: Request) -> IndiaEquityFlowService:
+    """Return the lifespan-managed Phase 8 India cash-flow service."""
+    service: IndiaEquityFlowService | None = getattr(
+        request.app.state, "india_flow_service", None
+    )
+    if service is None:
+        raise ApiError(
+            503,
+            "INDIA_FLOW_UNAVAILABLE",
+            "India delivery / FII-DII flow service is unavailable.",
+            retryable=True,
+        )
+    return service
