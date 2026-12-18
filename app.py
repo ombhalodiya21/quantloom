@@ -42,7 +42,9 @@ from core.deps import (
     get_app_settings,
     get_calendar_master,
     get_contract_master,
+    get_derivatives_service,
     get_feed_router,
+    get_india_flow_service,
     get_market_store,
     get_user_state_store,
 )
@@ -52,6 +54,19 @@ from core.registry import InstrumentRegistry
 from core.storage import MarketStore
 from core.user_db import UserStateStore
 from core.ws_hub import MarketWebSocketHub
+from modules.derivatives.india_flow import (
+    DeliveryFlowItem,
+    FiiDiiDay,
+    IndiaEquityFlowService,
+)
+from modules.derivatives.nse_chain_provider import NSEOptionChainProvider
+from modules.derivatives.service import (
+    IndiaDerivativesService,
+    OptionChainPayload,
+    OptionChainUnavailable,
+    normalize_underlying,
+)
+from modules.derivatives.snapshot_store import FnOSnapshotStore
 
 logger = logging.getLogger("quantloom.app")
 
@@ -71,6 +86,12 @@ UserStateStoreDep = Annotated[UserStateStore, Depends(get_user_state_store)]
 FeedRouterDep = Annotated[FeedRouter, Depends(get_feed_router)]
 CalendarMasterDep = Annotated[CalendarMaster, Depends(get_calendar_master)]
 ContractMasterDep = Annotated[ContractMaster, Depends(get_contract_master)]
+DerivativesServiceDep = Annotated[
+    IndiaDerivativesService, Depends(get_derivatives_service)
+]
+IndiaFlowServiceDep = Annotated[
+    IndiaEquityFlowService, Depends(get_india_flow_service)
+]
 
 _HTTP_ERROR_MAP: dict[int, tuple[str, bool]] = {
     400: ("BAD_REQUEST", False),
@@ -152,6 +173,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             master_calendar=calendar_master,
             corp_actions=corp_actions,
         )
+        fno_snapshots = FnOSnapshotStore(market_store)
+        india_flow_service = IndiaEquityFlowService(market_store)
+        derivatives_service = IndiaDerivativesService(
+            provider=NSEOptionChainProvider(),
+            snapshots=fno_snapshots,
+            contracts=contract_master,
+            calendar=calendar_master,
+        )
         application.state.settings = resolved
         application.state.market_store = market_store
         application.state.user_store = user_store
@@ -161,6 +190,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.contract_master = contract_master
         application.state.corp_actions = corp_actions
         application.state.feed_router = feed_router
+        application.state.fno_snapshots = fno_snapshots
+        application.state.india_flow_service = india_flow_service
+        application.state.derivatives_service = derivatives_service
         try:
             yield
         finally:
@@ -579,6 +611,166 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             data={"canonical_id": canonical_id, "deleted": True},
             provenance=_provenance(started_at),
             warnings=[],
+        )
+
+    # ------------------------------------------------------------------
+    # Phase 8: Indian F&O chain + cash-market flow
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/fno/chain",
+        response_model=ApiResponse[OptionChainPayload],
+    )
+    async def get_fno_chain(
+        service: DerivativesServiceDep,
+        underlying: str = "NFO:NIFTY",
+        expiry: date | None = None,
+    ) -> ApiResponse[OptionChainPayload]:
+        started_at = time.perf_counter()
+        try:
+            result = await service.get_chain(underlying, expiry)
+        except ValueError:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid underlying or expiry for option-chain lookup.",
+                retryable=False,
+            ) from None
+        except OptionChainUnavailable as exc:
+            raise ApiError(
+                503,
+                "OPTION_CHAIN_UNAVAILABLE",
+                str(exc),
+                retryable=True,
+            ) from None
+
+        return ApiResponse(
+            data=result.payload,
+            provenance=_provenance(
+                started_at,
+                source=result.source,
+                tier="cache" if result.freshness == "stale" else "free",
+                freshness=result.freshness,
+            ),
+            warnings=result.warnings,
+        )
+
+    @application.get(
+        "/api/fno/snapshots",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    def list_fno_snapshots(
+        service: DerivativesServiceDep,
+        underlying: str = "NFO:NIFTY",
+        trade_date: date | None = None,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        started_at = time.perf_counter()
+        try:
+            canonical = normalize_underlying(underlying)
+            timestamps = service.list_snapshot_timestamps(canonical, trade_date)
+        except ValueError:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid underlying or trade_date for snapshot lookup.",
+                retryable=False,
+            ) from None
+
+        data = [
+            {"canonical_id": canonical, "snapshot_ts": timestamp}
+            for timestamp in timestamps
+        ]
+        warnings = [] if data else ["No archived snapshots for this session yet."]
+        return ApiResponse(
+            data=data,
+            provenance=_provenance(
+                started_at,
+                source="parquet-snapshot",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=warnings,
+        )
+
+    @application.get(
+        "/api/india/flow/delivery",
+        response_model=ApiResponse[list[DeliveryFlowItem]],
+    )
+    def get_india_delivery_flow(
+        service: IndiaFlowServiceDep,
+        min_spike: float = 1.5,
+        limit: int = 30,
+    ) -> ApiResponse[list[DeliveryFlowItem]]:
+        started_at = time.perf_counter()
+        if min_spike <= 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "min_spike must be a positive number.",
+                retryable=False,
+            )
+        if limit <= 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "limit must be a positive integer.",
+                retryable=False,
+            )
+        records = service.get_delivery_spikes(min_spike=min_spike, limit=limit)
+        items = [DeliveryFlowItem.model_validate(record) for record in records]
+        warnings = (
+            []
+            if items
+            else ["No delivery bhavcopy data is available for the requested filter."]
+        )
+        return ApiResponse(
+            data=items,
+            provenance=_provenance(
+                started_at,
+                source="nse-bhavcopy",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=warnings,
+        )
+
+    @application.get(
+        "/api/india/flow/fii-dii",
+        response_model=ApiResponse[list[FiiDiiDay]],
+    )
+    async def get_india_fii_dii(
+        service: IndiaFlowServiceDep,
+        days: int = 20,
+    ) -> ApiResponse[list[FiiDiiDay]]:
+        started_at = time.perf_counter()
+        if days <= 0:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "days must be a positive integer.",
+                retryable=False,
+            )
+        records = await service.refresh_fii_dii(days=days)
+        items = [FiiDiiDay.model_validate(record) for record in records]
+        fresh = service.last_fii_dii_source == "nse"
+        warnings = (
+            []
+            if items
+            else ["FII/DII activity is unavailable from NSE and the local cache."]
+        )
+        if items and not fresh:
+            warnings.append(
+                "NSE FII/DII refresh failed; serving the last cached activity."
+            )
+        return ApiResponse(
+            data=items,
+            provenance=_provenance(
+                started_at,
+                source="nse-fii-dii" if fresh else "fii-dii-cache",
+                tier="free" if fresh else "cache",
+                freshness="delayed" if fresh else "stale",
+            ),
+            warnings=warnings,
         )
 
     # ------------------------------------------------------------------

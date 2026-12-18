@@ -21,7 +21,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { BrokerDrawer } from "./components/BrokerDrawer";
 import { CommandPalette } from "./components/CommandPalette";
+import { IndiaFlowPanel } from "./components/IndiaFlowPanel";
+import { IntelligenceDock } from "./components/IntelligenceDock";
 import { MarketChart } from "./components/MarketChart";
+import { OptionChainWorkspace } from "./components/OptionChainWorkspace";
 import { TopBar } from "./components/TopBar";
 import { WatchlistRail, type WatchlistSelection } from "./components/WatchlistRail";
 import { useTheme } from "./hooks/useTheme";
@@ -118,7 +121,7 @@ interface TabMilestone {
   cards: MilestoneCard[];
 }
 
-const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command">, TabMilestone> = {
+const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command" | "flow">, TabMilestone> = {
   macro: {
     eyebrow: "Upcoming · Phase 6 – 7",
     title: "Macro Pulse",
@@ -134,24 +137,6 @@ const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command">, TabMilestone> = {
         phase: "Phase 7",
         title: "Macro calendar & catalysts",
         detail: "RBI / Fed events, economic releases, and event-driven catalyst tags.",
-      },
-    ],
-  },
-  flow: {
-    eyebrow: "Upcoming · Phase 8 – 9",
-    title: "Flow & Map",
-    summary:
-      "Participation flows and the multi-asset map arrive after the macro layer is wired. Option-chain analytics are explicitly out of scope for Phase 5.",
-    cards: [
-      {
-        phase: "Phase 8",
-        title: "Participation flows",
-        detail: "FII / DII flows, delivery volumes, and block-deal tracking across Indian equities.",
-      },
-      {
-        phase: "Phase 9",
-        title: "Market map & derivatives flow",
-        detail: "Sector rotation heatmap, option-chain OI, and Greeks once Phase 9 lands.",
       },
     ],
   },
@@ -193,7 +178,7 @@ const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command">, TabMilestone> = {
   },
 };
 
-function TabPlaceholder({ tab }: { tab: Exclude<WorkflowTab, "command"> }) {
+function TabPlaceholder({ tab }: { tab: Exclude<WorkflowTab, "command" | "flow"> }) {
   const milestone = TAB_MILESTONES[tab];
   return (
     <section
@@ -414,23 +399,41 @@ export default function App() {
       <main className="flex flex-1 flex-col gap-4 px-3 py-4 lg:px-4">
         {tab === "command" ? (
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-            <MarketChart
-              canonicalId={active.canonicalId}
-              symbol={active.symbol}
-              timeframe={timeframe}
-              onTimeframeChange={setTimeframe}
-              adjusted={adjusted}
-              onAdjustedChange={setAdjusted}
-              theme={theme}
-            />
-            <WatchlistRail
-              activeCanonicalId={active.canonicalId}
-              activeSymbol={active.symbol}
-              activeAssetClass={active.assetClass}
-              mode={mode}
-              onSelect={handleWatchlistSelect}
-            />
+            {active.assetClass === "india_fno" ? (
+              <OptionChainWorkspace
+                key={active.canonicalId}
+                initialUnderlying={active.canonicalId}
+              />
+            ) : (
+              <MarketChart
+                canonicalId={active.canonicalId}
+                symbol={active.symbol}
+                timeframe={timeframe}
+                onTimeframeChange={setTimeframe}
+                adjusted={adjusted}
+                onAdjustedChange={setAdjusted}
+                theme={theme}
+              />
+            )}
+            <IntelligenceDock
+              title={active.assetClass === "india_fno" ? "F&O Intelligence Dock" : "Market Intelligence Dock"}
+              subtitle={
+                active.assetClass === "india_fno"
+                  ? "Option-chain workspace context and pinned instruments."
+                  : "Session status, pinned instruments, and chart context."
+              }
+            >
+              <WatchlistRail
+                activeCanonicalId={active.canonicalId}
+                activeSymbol={active.symbol}
+                activeAssetClass={active.assetClass}
+                mode={mode}
+                onSelect={handleWatchlistSelect}
+              />
+            </IntelligenceDock>
           </div>
+        ) : tab === "flow" ? (
+          <IndiaFlowPanel />
         ) : (
           <TabPlaceholder tab={tab} />
         )}

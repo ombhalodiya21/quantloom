@@ -165,3 +165,120 @@ export interface ActiveInstrument {
   venue?: string;
   assetClass: AssetClass;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 8: Indian F&O chain analytics (mirrors modules/derivatives/analytics.py)
+// ---------------------------------------------------------------------------
+
+/** Option leg side as exposed by the chain endpoints. */
+export type OptionType = "CE" | "PE";
+
+/** OI/price quadrant label for a single option leg. */
+export type BuildupLabel =
+  | "Long Buildup"
+  | "Short Buildup"
+  | "Long Unwinding"
+  | "Short Covering"
+  | "Neutral";
+
+/** One CE or PE leg of a strike in the API-facing option chain. */
+export interface OptionLegView {
+  canonical_id: string;
+  strike: number;
+  option_type: OptionType;
+  ltp: number | null;
+  bid: number | null;
+  ask: number | null;
+  volume: number | null;
+  open_interest: number | null;
+  oi_change: number | null;
+  price_change: number | null;
+  iv: number | null;
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null;
+  vega: number | null;
+  buildup: BuildupLabel;
+}
+
+/** Strike-grouped CE + PE row consumed by the option-chain table. */
+export interface OptionChainRow {
+  strike: number;
+  is_atm: boolean;
+  ce: OptionLegView | null;
+  pe: OptionLegView | null;
+  call_buildup: BuildupLabel | null;
+  put_buildup: BuildupLabel | null;
+}
+
+/** Per-strike open interest and dealer gamma exposure point. */
+export interface GexStrikePoint {
+  strike: number;
+  call_oi: number;
+  put_oi: number;
+  call_gex: number;
+  put_gex: number;
+  net_gex: number;
+}
+
+/** `/api/fno/chain` payload: summary metrics, GEX points, and chain rows. */
+export interface OptionChainPayload {
+  underlying: string;
+  expiry_date: string;
+  spot: number;
+  lot_size: number;
+  atm_strike: number;
+  atm_straddle_price: number;
+  expected_move_pct: number;
+  pcr_oi: number;
+  pcr_volume: number;
+  max_pain: number;
+  iv_skew_25d: number | null;
+  total_ce_oi: number;
+  total_pe_oi: number;
+  total_ce_volume: number;
+  total_pe_volume: number;
+  call_wall_strike: number | null;
+  put_wall_strike: number | null;
+  zero_gamma_flip: number | null;
+  total_net_gex: number;
+  rows: OptionChainRow[];
+  available_expiries: string[];
+  gex_points: GexStrikePoint[];
+  source: string;
+  delayed: boolean;
+  snapshot_ts: string | null;
+}
+
+/** `/api/fno/snapshots` entry (one archived timestamp per snapshot). */
+export interface OptionSnapshotEntry {
+  canonical_id: string;
+  snapshot_ts: string;
+}
+
+/** `/api/india/flow/delivery` item: delivery metric with 20-day baseline. */
+export interface DeliveryFlowItem {
+  canonical_id: string;
+  symbol: string;
+  trade_date: string;
+  close: number;
+  traded_qty: number;
+  deliverable_qty: number;
+  delivery_pct: number;
+  avg_20d_delivery_pct: number;
+  spike_ratio: number;
+  turnover_cr: number;
+  is_spike: boolean;
+}
+
+/** `/api/india/flow/fii-dii` day: FII / DII cash-market net activity (₹ Cr). */
+export interface FiiDiiDay {
+  trade_date: string;
+  fii_net_cr: number;
+  dii_net_cr: number;
+  fii_buy_cr: number | null;
+  fii_sell_cr: number | null;
+  dii_buy_cr: number | null;
+  dii_sell_cr: number | null;
+  source: string;
+}

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     Optional Cloudflare R2 credentials are read from the ``R2_*`` variables
     shown in ``.env.example`` (the ``QUANTLOOM_R2_*`` aliases are also accepted)
     and always default to ``None``.
+
+    ``SEC_USER_AGENT`` defaults to a descriptive EDGAR-compliant identifier,
+    while optional Tier 2 BYO-API keys (``FRED_API_KEY``, ``FINNHUB_API_KEY``,
+    ``EODHD_API_KEY``) default to ``None``.
     """
 
     model_config = SettingsConfigDict(
@@ -77,6 +81,37 @@ class Settings(BaseSettings):
     r2_bucket: str | None = Field(
         default=None,
         validation_alias=AliasChoices("R2_BUCKET", "QUANTLOOM_R2_BUCKET", "r2_bucket"),
+    )
+
+    # SEC EDGAR requires a descriptive User-Agent with contact information.
+    sec_user_agent: str = Field(
+        default="QuantLoom/2.0 (local-research@quantloom.local)",
+        validation_alias=AliasChoices(
+            "SEC_USER_AGENT", "QUANTLOOM_SEC_USER_AGENT", "sec_user_agent"
+        ),
+    )
+
+    # Optional Tier 2 BYO-API keys (never required, default None).
+    fred_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "FRED_API_KEY", "QUANTLOOM_FRED_API_KEY", "fred_api_key"
+        ),
+    )
+    finnhub_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "FINNHUB_API_KEY", "QUANTLOOM_FINNHUB_API_KEY", "finnhub_api_key"
+        ),
+    )
+    eodhd_api_key: str | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices(
+            "EODHD_API_KEY", "QUANTLOOM_EODHD_API_KEY", "eodhd_api_key"
+        ),
     )
 
     @property
