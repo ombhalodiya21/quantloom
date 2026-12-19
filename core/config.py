@@ -1,4 +1,4 @@
-"""QuantLoom v2.0 runtime configuration (dual-deploy mode contract)."""
+"""QuantLoom v3.0 runtime configuration (dual-deploy mode contract)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 QuantLoomMode = Literal["local", "public"]
 
-APP_VERSION = "2.0.0-alpha.1"
+APP_VERSION = "3.0.0"
 
 
 class Settings(BaseSettings):
@@ -85,9 +85,22 @@ class Settings(BaseSettings):
 
     # SEC EDGAR requires a descriptive User-Agent with contact information.
     sec_user_agent: str = Field(
-        default="QuantLoom/2.0 (local-research@quantloom.local)",
+        default="QuantLoom/3.0 (local-research@quantloom.local)",
         validation_alias=AliasChoices(
             "SEC_USER_AGENT", "QUANTLOOM_SEC_USER_AGENT", "sec_user_agent"
+        ),
+    )
+
+    # NSE archive RSS hosts reject bare bot identifiers and expect a
+    # browser-style User-Agent; SEC EDGAR keeps the descriptive UA above.
+    rss_user_agent: str = Field(
+        default=(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        validation_alias=AliasChoices(
+            "RSS_USER_AGENT", "QUANTLOOM_RSS_USER_AGENT", "rss_user_agent"
         ),
     )
 

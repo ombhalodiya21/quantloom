@@ -8,7 +8,7 @@ assignees: ""
 
 <!--
 Before opening a support request:
-- Read SUPPORT.md and the documentation at https://ai.quantloom.com.
+- Read the README and documentation at https://github.com/ombhalodiya21/quantloom#readme.
 - Search existing issues and discussions for the same question.
 - Remove credentials, account identifiers, trading keys, and other secrets.
 -->

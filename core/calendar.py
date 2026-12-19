@@ -1,4 +1,4 @@
-"""Pure, deterministic market calendar for QuantLoom v2.0.
+"""Pure, deterministic market calendar for QuantLoom v3.0.
 
 The calendar is intentionally offline and side-effect free: every query takes
 explicit dates/timestamps and returns immutable values. Timezone handling uses
@@ -6,9 +6,9 @@ Python's built-in :mod:`zoneinfo` only; on Windows the ``tzdata`` package
 supplies the IANA database and is declared as a project dependency.
 
 Consumers:
-- Phase 3 ``FeedRouter`` uses :meth:`MarketCalendar.is_market_open` to avoid
+- ``FeedRouter`` uses :meth:`MarketCalendar.is_market_open` to avoid
   polling exchanges while their markets are closed.
-- Later phases (F&O lot sizing, expiry-day ELM warnings, split-adjusted
+- Downstream modules (F&O lot sizing, expiry-day ELM warnings, split-adjusted
   backtests) use the holiday/session/trading-day helpers.
 """
 

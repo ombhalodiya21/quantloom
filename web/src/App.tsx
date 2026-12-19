@@ -1,11 +1,12 @@
 /**
- * QuantLoom v2.0 — Unified Decision OS shell (Phase 5).
+ * QuantLoom v3.0 — Unified Decision OS shell.
  *
  * Opens straight into the Command Center chart workspace with zero login wall
- * and zero Monaco/IDE dependency. The five workflow tabs share one TopBar,
- * one command palette (Ctrl+K), one broker drawer, and one dual-mode state
- * adapter; tabs beyond Command Center are structured placeholders for the
- * upcoming workflow phases.
+ * and zero Monaco/IDE dependency. The five workflow tabs share one TopBar, one
+ * Global Macro Driver Strip, one command palette (Ctrl+K), one broker drawer,
+ * and one dual-mode state adapter. The shell hosts the Macro Pulse workspace
+ * (deep macro drivers, deduplicated filings/news wire, and macro calendar) and
+ * the ticker-context Catalyst Drawer beside the Command Center chart.
  */
 
 import {
@@ -23,6 +24,8 @@ import { BrokerDrawer } from "./components/BrokerDrawer";
 import { CommandPalette } from "./components/CommandPalette";
 import { IndiaFlowPanel } from "./components/IndiaFlowPanel";
 import { IntelligenceDock } from "./components/IntelligenceDock";
+import { MacroPulseStrip, resolveAssetClassFromCanonical } from "./components/MacroPulseStrip";
+import { MacroWorkspace } from "./components/MacroWorkspace";
 import { MarketChart } from "./components/MarketChart";
 import { OptionChainWorkspace } from "./components/OptionChainWorkspace";
 import { TopBar } from "./components/TopBar";
@@ -109,7 +112,7 @@ export const DEFAULT_INSTRUMENTS: Record<AssetClass, ActiveInstrument> = {
 };
 
 interface MilestoneCard {
-  phase: string;
+  tag: string;
   title: string;
   detail: string;
 }
@@ -121,56 +124,40 @@ interface TabMilestone {
   cards: MilestoneCard[];
 }
 
-const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command" | "flow">, TabMilestone> = {
-  macro: {
-    eyebrow: "Upcoming · Phase 6 – 7",
-    title: "Macro Pulse",
-    summary:
-      "Deep news, exchange filings, and macro catalysts will be normalized per instrument in this tab. The Phase 5 shell reserves the surface without shipping scrapers.",
-    cards: [
-      {
-        phase: "Phase 6",
-        title: "News & filings pipeline",
-        detail: "Corporate announcements, exchange filings, and news sentiment keyed by canonical id.",
-      },
-      {
-        phase: "Phase 7",
-        title: "Macro calendar & catalysts",
-        detail: "RBI / Fed events, economic releases, and event-driven catalyst tags.",
-      },
-    ],
-  },
+type PlaceholderTab = Exclude<WorkflowTab, "command" | "macro" | "flow">;
+
+const TAB_MILESTONES: Record<PlaceholderTab, TabMilestone> = {
   validation: {
-    eyebrow: "Upcoming · Phase 10 – 12",
+    eyebrow: "Roadmap · Validation & Replay",
     title: "Validation & Replay",
     summary:
       "Signal validation and historical replay will consume the same canonical bars shown in the Command Center.",
     cards: [
       {
-        phase: "Phase 10",
+        tag: "Signals",
         title: "Signal & strategy validation",
         detail: "Rule checks, hit-rate summaries, and guardrail enforcement before any strategy is trusted.",
       },
       {
-        phase: "Phase 12",
+        tag: "Replay",
         title: "Backtest & walk-forward replay",
         detail: "Deterministic replay of signals against DuckDB/Parquet history.",
       },
     ],
   },
   journal: {
-    eyebrow: "Upcoming · Phase 15 – 18",
+    eyebrow: "Roadmap · Risk & Journal",
     title: "Risk & Journal",
     summary:
-      "Risk limits, paper P&L, and the trading journal close the decision loop. Broker execution stays disabled here until Phase 17 wires the vault.",
+      "Risk limits, paper P&L, and the trading journal close the decision loop. Broker execution stays disabled here until the local vault is enabled.",
     cards: [
       {
-        phase: "Phase 15",
+        tag: "Risk",
         title: "Risk limits & exposure",
         detail: "Position sizing, exposure caps, and drawdown guardrails per asset class.",
       },
       {
-        phase: "Phase 18",
+        tag: "Journal",
         title: "Trade journal & review",
         detail: "Annotated decisions, post-trade review, and compliance checks for 2026 SEBI/NSE rules.",
       },
@@ -178,7 +165,7 @@ const TAB_MILESTONES: Record<Exclude<WorkflowTab, "command" | "flow">, TabMilest
   },
 };
 
-function TabPlaceholder({ tab }: { tab: Exclude<WorkflowTab, "command" | "flow"> }) {
+function TabPlaceholder({ tab }: { tab: PlaceholderTab }) {
   const milestone = TAB_MILESTONES[tab];
   return (
     <section
@@ -197,11 +184,11 @@ function TabPlaceholder({ tab }: { tab: Exclude<WorkflowTab, "command" | "flow">
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {milestone.cards.map((card) => (
           <article
-            key={card.phase}
+            key={card.tag}
             className="rounded-xl border border-dashed border-[var(--ql-border-strong)] bg-[var(--ql-surface-muted)] p-4"
           >
             <span className="rounded-full border border-[var(--ql-border)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ql-subtle)]">
-              {card.phase}
+              {card.tag}
             </span>
             <h3 className="mt-2 text-sm font-semibold">{card.title}</h3>
             <p className="mt-1 text-xs leading-5 text-[var(--ql-muted)]">{card.detail}</p>
@@ -314,6 +301,23 @@ export default function App() {
     [active.assetClass],
   );
 
+  const handleSelectCanonical = useCallback(
+    (canonicalId: string) => {
+      const [venue, rawSymbol] = canonicalId.split(":");
+      const assetClass = resolveAssetClassFromCanonical(canonicalId) ?? active.assetClass;
+      setActive({
+        canonicalId,
+        symbol: rawSymbol || canonicalId,
+        name: rawSymbol || canonicalId,
+        venue,
+        assetClass,
+      });
+      setScope(assetClass);
+      setTab("command");
+    },
+    [active.assetClass],
+  );
+
   const handleFeedModeChange = useCallback(async (next: FeedMode) => {
     setFeedBusy(true);
     setFeedError(null);
@@ -339,6 +343,8 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
       />
+
+      <MacroPulseStrip onSelectSymbol={handleSelectCanonical} />
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ql-border)] bg-[var(--ql-surface)] px-3 lg:px-4">
         <div role="tablist" aria-label="Decision OS workflow" className="flex items-center gap-1 py-1.5">
@@ -398,29 +404,33 @@ export default function App() {
 
       <main className="flex flex-1 flex-col gap-4 px-3 py-4 lg:px-4">
         {tab === "command" ? (
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-            {active.assetClass === "india_fno" ? (
-              <OptionChainWorkspace
-                key={active.canonicalId}
-                initialUnderlying={active.canonicalId}
-              />
-            ) : (
-              <MarketChart
-                canonicalId={active.canonicalId}
-                symbol={active.symbol}
-                timeframe={timeframe}
-                onTimeframeChange={setTimeframe}
-                adjusted={adjusted}
-                onAdjustedChange={setAdjusted}
-                theme={theme}
-              />
-            )}
+          <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_390px]">
+            <div className="min-w-0">
+              {active.assetClass === "india_fno" ? (
+                <OptionChainWorkspace
+                  key={active.canonicalId}
+                  initialUnderlying={active.canonicalId}
+                />
+              ) : (
+                <MarketChart
+                  canonicalId={active.canonicalId}
+                  symbol={active.symbol}
+                  timeframe={timeframe}
+                  onTimeframeChange={setTimeframe}
+                  adjusted={adjusted}
+                  onAdjustedChange={setAdjusted}
+                  theme={theme}
+                />
+              )}
+            </div>
             <IntelligenceDock
+              activeSymbol={active.canonicalId}
+              activeName={active.name}
               title={active.assetClass === "india_fno" ? "F&O Intelligence Dock" : "Market Intelligence Dock"}
               subtitle={
                 active.assetClass === "india_fno"
-                  ? "Option-chain workspace context and pinned instruments."
-                  : "Session status, pinned instruments, and chart context."
+                  ? "Option-chain context, catalysts, fundamentals, and watchlist."
+                  : "Filings, macro catalysts, fundamentals, and pinned instruments."
               }
             >
               <WatchlistRail
@@ -432,6 +442,8 @@ export default function App() {
               />
             </IntelligenceDock>
           </div>
+        ) : tab === "macro" ? (
+          <MacroWorkspace onSelectSymbol={handleSelectCanonical} />
         ) : tab === "flow" ? (
           <IndiaFlowPanel />
         ) : (

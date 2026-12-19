@@ -7,16 +7,16 @@ changelog:
       labels:
         - feature
         - enhancement
+    - title: Market Data & Analytics
+      labels:
+        - analytics
+        - market-data
+        - fundamentals
+        - macro
     - title: Broker Adapters
       labels:
         - broker
-        - kotaksdk
         - binance
-        - alpaca
-    - title: AI Strategist
-      labels:
-        - ai-strategist
-        - backtest
     - title: Bug Fixes
       labels:
         - bug
@@ -25,7 +25,6 @@ changelog:
       labels:
         - security
         - devops
-        - docker
         - dependencies
     - title: Other Changes
       labels:

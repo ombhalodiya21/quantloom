@@ -1,8 +1,8 @@
-# QuantLoom v2.0 — API Contracts (Phase 1.5 Frozen)
+# QuantLoom v3.0 — API Contracts
 
-Status: **Phase 1.5 contract freeze**  
+Status: **Stable contract**  
 Scope: REST response envelope, REST error shape, and WebSocket `/ws/market` JSON protocol.  
-Implementation arrives in later phases; this document is the source of truth for backend routes and frontend clients.
+This document is the source of truth for backend routes and frontend clients.
 
 ## 1. REST Response Envelope (Mandatory)
 
@@ -39,7 +39,7 @@ Every successful JSON REST response under `/api/*` MUST return this top-level en
 
 - Do not place extra fields beside `data`, `provenance`, and `warnings` in the top-level success envelope.
 - Cached responses still return the full envelope with `tier: "cache"` and an appropriate `freshness` value (`cached` or `stale`).
-- `/api/health` remains the Phase 1 infrastructure liveness endpoint; all data-bearing REST endpoints from Phase 2 onward use this envelope.
+- `/api/health` remains the infrastructure liveness endpoint; all data-bearing REST endpoints use this envelope.
 - `warnings` entries are human-readable strings for partial degradation, fallback providers, or freshness issues; they never replace proper HTTP status codes.
 
 ## 2. REST Error Shape (Mandatory)
@@ -201,5 +201,5 @@ Error frame:
 - Server sends frames only for channels the connection is subscribed to (plus connection-level `pong`/`error`).
 - Subscriptions are per WebSocket connection and are discarded on disconnect.
 - `ts` reflects the server emission timestamp in UTC ISO 8601 format.
-- Phase 2+ may extend provider-specific `tick`/`alert` payload fields, but must not rename or remove the envelope keys `op`, `channel`, `payload`, `ts`.
+- Implementations may extend provider-specific `tick`/`alert` payload fields, but must not rename or remove the envelope keys `op`, `channel`, `payload`, `ts`.
 - No authentication/login handshake is part of this protocol; public mode is read-only and local mode may enable broker execution only through REST under its own guardrails.

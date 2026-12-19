@@ -369,11 +369,62 @@ class MarketStore:
             )
         return catalyst.id
 
+    def upsert_catalysts(
+        self,
+        events: Iterable[CatalystEvent | Mapping[str, Any]],
+    ) -> list[str]:
+        """Upsert many catalysts in one transaction, deduplicated by id.
+
+        A single connection/transaction avoids thousands of per-row commits
+        during macro feed refreshes while keeping the explicit-connection
+        concurrency contract.
+        """
+        batch: dict[str, CatalystEvent] = {}
+        for event in events:
+            catalyst = (
+                event
+                if isinstance(event, CatalystEvent)
+                else CatalystEvent.model_validate(event)
+            )
+            batch[catalyst.id] = catalyst
+        if not batch:
+            return []
+        rows = [
+            (
+                catalyst.id,
+                catalyst.canonical_ids,
+                catalyst.category,
+                catalyst.title,
+                catalyst.summary,
+                catalyst.occurred_at,
+                catalyst.source,
+                catalyst.source_url,
+                json.dumps(
+                    catalyst.payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    default=str,
+                ),
+            )
+            for catalyst in batch.values()
+        ]
+        with self._lock, self._connect() as con:
+            con.execute("BEGIN TRANSACTION")
+            try:
+                con.executemany(_CATALYST_UPSERT_SQL, rows)
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+            con.execute("COMMIT")
+        return list(batch)
+
     def query_catalysts(
         self,
         canonical_id: str | None = None,
         category: str | None = None,
         limit: int = 50,
+        *,
+        q: str | None = None,
     ) -> list[dict[str, Any]]:
         """Query catalysts with parameterized filters and VARIANT extraction."""
         if limit <= 0:
@@ -392,6 +443,21 @@ class MarketStore:
         if category is not None:
             sql += " AND category = ?"
             params.append(category)
+        if q is not None and q.strip():
+            escaped = (
+                q.strip()
+                .lower()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            like = f"%{escaped}%"
+            sql += (
+                " AND (lower(title) LIKE ? ESCAPE '\\'"
+                " OR lower(COALESCE(summary, '')) LIKE ? ESCAPE '\\'"
+                " OR lower(array_to_string(canonical_ids, ' ')) LIKE ? ESCAPE '\\')"
+            )
+            params.extend([like, like, like])
         sql += " ORDER BY occurred_at DESC, id ASC LIMIT ?"
         params.append(int(limit))
 

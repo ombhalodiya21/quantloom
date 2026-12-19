@@ -1,6 +1,6 @@
-"""Phase 4 dynamic contract master, holidays, sessions, and expiry calendar.
+"""Dynamic contract master, holidays, sessions, and expiry calendar.
 
-This module deliberately complements (rather than replaces) the pure Phase 3
+This module deliberately complements (rather than replaces) the pure
 :mod:`core.calendar` helpers. It adds:
 
 - JSON-backed 2026-2027 exchange holidays (``data/holidays_2026_2027.json``)

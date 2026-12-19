@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantloom"
-version = "2.0.0a1"
-description = "QuantLoom v2.0 — Local-First, Dual-Deploy Multi-Asset Decision OS"
+version = "3.0.0"
+description = "QuantLoom v3.0 — Local-First, Dual-Deploy Multi-Asset Market Intelligence & Decision OS"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -44,12 +44,12 @@ py-modules = ["app"]
 
 [tool.setuptools.packages.find]
 include = ["core*", "modules*"]
-exclude = ["salvaged*", "tests*", "web*"]
+exclude = ["tests*", "web*"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["salvaged", "web", ".venv", "backend", ".pytest_cache"]
+extend-exclude = ["web", ".venv", "backend", ".pytest_cache"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import Request, WebSocket
 
 from core.calendar_master import ContractMaster
@@ -92,7 +94,7 @@ def get_feed_router(request: Request) -> FeedRouter:
 
 
 def get_calendar_master(request: Request) -> CalendarMaster:
-    """Return the lifespan-managed Phase 4 market calendar."""
+    """Return the lifespan-managed market calendar."""
     calendar: CalendarMaster | None = getattr(
         request.app.state, "calendar_master", None
     )
@@ -122,7 +124,7 @@ def get_contract_master(request: Request) -> ContractMaster:
 
 
 def get_derivatives_service(request: Request) -> IndiaDerivativesService:
-    """Return the lifespan-managed Phase 8 Indian derivatives service."""
+    """Return the lifespan-managed Indian derivatives service."""
     service: IndiaDerivativesService | None = getattr(
         request.app.state, "derivatives_service", None
     )
@@ -137,7 +139,7 @@ def get_derivatives_service(request: Request) -> IndiaDerivativesService:
 
 
 def get_india_flow_service(request: Request) -> IndiaEquityFlowService:
-    """Return the lifespan-managed Phase 8 India cash-flow service."""
+    """Return the lifespan-managed India cash-flow service."""
     service: IndiaEquityFlowService | None = getattr(
         request.app.state, "india_flow_service", None
     )
@@ -146,6 +148,32 @@ def get_india_flow_service(request: Request) -> IndiaEquityFlowService:
             503,
             "INDIA_FLOW_UNAVAILABLE",
             "India delivery / FII-DII flow service is unavailable.",
+            retryable=True,
+        )
+    return service
+
+
+def get_macro_service(request: Request) -> Any:
+    """Return the lifespan-managed macro intelligence service."""
+    service: Any = getattr(request.app.state, "macro_service", None)
+    if service is None:
+        raise ApiError(
+            503,
+            "MACRO_SERVICE_UNAVAILABLE",
+            "Macro intelligence service is unavailable.",
+            retryable=True,
+        )
+    return service
+
+
+def get_fundamentals_service(request: Request) -> Any:
+    """Return the lifespan-managed fundamentals service."""
+    service: Any = getattr(request.app.state, "fundamentals_service", None)
+    if service is None:
+        raise ApiError(
+            503,
+            "FUNDAMENTALS_SERVICE_UNAVAILABLE",
+            "Fundamentals service is unavailable.",
             retryable=True,
         )
     return service

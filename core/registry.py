@@ -1,7 +1,7 @@
-"""Canonical 8-asset-class instrument registry for QuantLoom v2.0.
+"""Canonical 8-asset-class instrument registry for QuantLoom v3.0.
 
 The catalog is intentionally in-memory and read-mostly. Each :class:`Instrument`
-uses the frozen Phase 1.5 contract, while provider-specific symbol mappings live
+uses the frozen API contract, while provider-specific symbol mappings live
 in a parallel ``provider_map`` keyed by canonical id so the shared contract does
 not grow provider-specific fields.
 """
@@ -17,7 +17,7 @@ ProviderMap = dict[str, dict[str, str]]
 
 
 def _build_default_catalog() -> list[tuple[Instrument, dict[str, str]]]:
-    """Return the built-in QuantLoom Phase 3 multi-asset catalog."""
+    """Return the built-in QuantLoom multi-asset catalog."""
 
     catalog: list[tuple[Instrument, dict[str, str]]] = []
 
@@ -31,6 +31,8 @@ def _build_default_catalog() -> list[tuple[Instrument, dict[str, str]]]:
         providers: dict[str, str],
         currency: str | None = None,
         timezone: str | None = None,
+        sector: str | None = None,
+        peers: Iterable[str] = (),
     ) -> None:
         catalog.append(
             (
@@ -42,29 +44,83 @@ def _build_default_catalog() -> list[tuple[Instrument, dict[str, str]]]:
                     name=name,
                     currency=currency,
                     timezone=timezone,
+                    sector=sector,
+                    peers=list(peers),
                 ),
                 providers,
             )
         )
 
-    # India equities (NSE)
-    for symbol, name, yf_symbol in (
-        ("RELIANCE", "Reliance Industries Limited", "RELIANCE.NS"),
-        ("TCS", "Tata Consultancy Services Limited", "TCS.NS"),
-        ("HDFCBANK", "HDFC Bank Limited", "HDFCBANK.NS"),
-        ("INFY", "Infosys Limited", "INFY.NS"),
-        ("ICICIBANK", "ICICI Bank Limited", "ICICIBANK.NS"),
-    ):
-        add(
-            f"NSE:{symbol}",
-            symbol=symbol,
-            venue="NSE",
-            asset_class=AssetClass.INDIA_EQUITY,
-            name=name,
-            providers={"yfinance": yf_symbol, "kotak": symbol},
-            currency="INR",
-            timezone="Asia/Kolkata",
-        )
+    def add_equity_group(
+        venue: str,
+        asset_class: AssetClass,
+        sector: str,
+        members: Iterable[tuple[str, str, str]],
+        *,
+        kotak: bool = False,
+        currency: str | None = None,
+        timezone: str | None = None,
+    ) -> None:
+        entries = list(members)
+        canonical_ids = [f"{venue}:{symbol}" for symbol, _, _ in entries]
+        for symbol, name, yf_symbol in entries:
+            canonical_id = f"{venue}:{symbol}"
+            providers = {"yfinance": yf_symbol}
+            if kotak:
+                providers["kotak"] = symbol
+            add(
+                canonical_id,
+                symbol=symbol,
+                venue=venue,
+                asset_class=asset_class,
+                name=name,
+                providers=providers,
+                currency=currency,
+                timezone=timezone,
+                sector=sector,
+                peers=[peer for peer in canonical_ids if peer != canonical_id],
+            )
+
+    # India equities (NSE), grouped so peer comparisons work out of the box.
+    add_equity_group(
+        "NSE",
+        AssetClass.INDIA_EQUITY,
+        "India Energy",
+        (
+            ("RELIANCE", "Reliance Industries Limited", "RELIANCE.NS"),
+            ("ONGC", "Oil and Natural Gas Corporation Limited", "ONGC.NS"),
+            ("IOC", "Indian Oil Corporation Limited", "IOC.NS"),
+        ),
+        kotak=True,
+        currency="INR",
+        timezone="Asia/Kolkata",
+    )
+    add_equity_group(
+        "NSE",
+        AssetClass.INDIA_EQUITY,
+        "India IT",
+        (
+            ("TCS", "Tata Consultancy Services Limited", "TCS.NS"),
+            ("INFY", "Infosys Limited", "INFY.NS"),
+            ("WIPRO", "Wipro Limited", "WIPRO.NS"),
+        ),
+        kotak=True,
+        currency="INR",
+        timezone="Asia/Kolkata",
+    )
+    add_equity_group(
+        "NSE",
+        AssetClass.INDIA_EQUITY,
+        "India Banking",
+        (
+            ("HDFCBANK", "HDFC Bank Limited", "HDFCBANK.NS"),
+            ("ICICIBANK", "ICICI Bank Limited", "ICICIBANK.NS"),
+            ("SBIN", "State Bank of India", "SBIN.NS"),
+        ),
+        kotak=True,
+        currency="INR",
+        timezone="Asia/Kolkata",
+    )
 
     # India F&O underlyings (index derivatives)
     for symbol, name, yf_symbol in (
@@ -153,24 +209,43 @@ def _build_default_catalog() -> list[tuple[Instrument, dict[str, str]]]:
             timezone=timezone,
         )
 
-    # US markets
-    for symbol, name in (
-        ("NVDA", "NVIDIA Corporation"),
-        ("AAPL", "Apple Inc."),
-        ("MSFT", "Microsoft Corporation"),
-        ("SPY", "SPDR S&P 500 ETF Trust"),
-        ("QQQ", "Invesco QQQ Trust"),
-    ):
-        add(
-            f"US:{symbol}",
-            symbol=symbol,
-            venue="US",
-            asset_class=AssetClass.US_EQUITY,
-            name=name,
-            providers={"yfinance": symbol},
-            currency="USD",
-            timezone="America/New_York",
-        )
+    # US markets, grouped by sector for peer comparison tables.
+    add_equity_group(
+        "US",
+        AssetClass.US_EQUITY,
+        "US Tech",
+        (
+            ("NVDA", "NVIDIA Corporation", "NVDA"),
+            ("AMD", "Advanced Micro Devices, Inc.", "AMD"),
+            ("AVGO", "Broadcom Inc.", "AVGO"),
+        ),
+        currency="USD",
+        timezone="America/New_York",
+    )
+    add_equity_group(
+        "US",
+        AssetClass.US_EQUITY,
+        "US Tech",
+        (
+            ("AAPL", "Apple Inc.", "AAPL"),
+            ("MSFT", "Microsoft Corporation", "MSFT"),
+            ("GOOGL", "Alphabet Inc.", "GOOGL"),
+        ),
+        currency="USD",
+        timezone="America/New_York",
+    )
+    add_equity_group(
+        "US",
+        AssetClass.US_EQUITY,
+        "US Index ETF",
+        (
+            ("SPY", "SPDR S&P 500 ETF Trust", "SPY"),
+            ("QQQ", "Invesco QQQ Trust", "QQQ"),
+            ("DIA", "SPDR Dow Jones Industrial Average ETF Trust", "DIA"),
+        ),
+        currency="USD",
+        timezone="America/New_York",
+    )
 
     # Crypto (public Binance spot pairs)
     for symbol, base, name in (
@@ -266,6 +341,62 @@ class InstrumentRegistry:
 
     # Friendly alias for callers that prefer a getter name.
     get_provider_symbol = provider_symbol
+
+    def get_sector(self, canonical_id: str) -> str | None:
+        """Return the sector tag for a canonical instrument id, if any."""
+        instrument = self._instruments.get(canonical_id)
+        return instrument.sector if instrument is not None else None
+
+    # Friendly alias matching ``provider_symbol``-style callers.
+    sector = get_sector
+
+    def peer_ids(self, canonical_id: str) -> list[str]:
+        """Return registered peer canonical ids for an instrument."""
+        instrument = self._instruments.get(canonical_id)
+        if instrument is None:
+            return []
+        return [
+            peer_id
+            for peer_id in instrument.peers
+            if peer_id in self._instruments and peer_id != canonical_id
+        ]
+
+    def get_peers(self, canonical_id: str) -> list[Instrument]:
+        """Return resolved peer instruments for a canonical instrument id."""
+        return [
+            self._instruments[peer_id] for peer_id in self.peer_ids(canonical_id)
+        ]
+
+    def list_peers(self, canonical_id: str) -> list[Instrument]:
+        """Return registered peers, falling back to same-sector instruments.
+
+        Sector comparisons use this helper so instruments declared
+        without an explicit ``peers`` array still compare against their sector
+        cohort.
+        """
+        resolved = self.get_peers(canonical_id)
+        if resolved:
+            return resolved
+        instrument = self._instruments.get(canonical_id)
+        if instrument is None or not instrument.sector:
+            return []
+        return [
+            item
+            for item in self._instruments.values()
+            if item.canonical_id != canonical_id and item.sector == instrument.sector
+        ]
+
+    def list_by_sector(self, sector: str) -> list[Instrument]:
+        """Return instruments matching a sector tag (case-insensitive)."""
+        needle = sector.strip().casefold()
+        if not needle:
+            return []
+        return [
+            instrument
+            for instrument in self._instruments.values()
+            if instrument.sector is not None
+            and instrument.sector.casefold() == needle
+        ]
 
 
 @lru_cache(maxsize=1)

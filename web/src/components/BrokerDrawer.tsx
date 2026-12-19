@@ -3,7 +3,7 @@
  *
  * A left slide-over that explains the active deployment mode, the Tier 1 free
  * data feeds, the Tier 2 BYO-API toggle (local mode only), and the broker
- * connection cards wired in Phase 17. Public mode is explicitly read-only:
+ * connection cards wired to the local broker vault. Public mode is explicitly read-only:
  * the BYO-API switch is disabled and the server rejects vault/execution routes
  * with HTTP 403.
  */
@@ -213,7 +213,7 @@ export function BrokerDrawer({
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-semibold">{broker.name}</p>
                     <span className="rounded-full border border-[var(--ql-border)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ql-subtle)]">
-                      Phase 17
+                      Broker Vault
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] leading-5 text-[var(--ql-muted)]">{broker.detail}</p>

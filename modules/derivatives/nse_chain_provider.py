@@ -1,7 +1,7 @@
 """NSE option-chain provider with browser-like session warm-up.
 
 The provider is intentionally isolated behind :class:`BaseOptionChainProvider`
-so Phase 17 broker adapters (Kotak Neo / Dhan / FYERS) can be dropped in
+so future broker adapters (Kotak Neo / Dhan / FYERS) can be dropped in
 without touching analytics or React components.
 """
 

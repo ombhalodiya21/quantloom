@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * QuantLoom v2.0 Design Tokens
+ * QuantLoom v3.0 Design Tokens
  * Canonical visual specification: docs/BRAND_AND_UI.md
  *
  * Daylight Light Theme is the :root default. Black-Glass Dark Theme is applied
@@ -193,7 +193,7 @@ body {
   border-color: var(--ql-provenance-stale-border);
 }
 
-/* Shell helpers (Phase 5 Decision OS workspace). */
+/* Shell helpers (Decision OS workspace). */
 .ql-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--ql-border-strong) transparent;

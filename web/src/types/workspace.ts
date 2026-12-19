@@ -1,5 +1,5 @@
 /**
- * QuantLoom v2.0 workspace contracts (Phase 5).
+ * QuantLoom v3.0 workspace contracts.
  *
  * These types mirror `docs/API_CONTRACTS.md` (REST envelope + `/ws/market`
  * frames) and the Pydantic records in `core/contracts.py`. Keep them in sync
@@ -116,7 +116,7 @@ export interface WatchlistItem {
   notes?: string | null;
 }
 
-/** `/api/health` liveness payload (Phase 1 contract, extended in Phase 2). */
+/** `/api/health` liveness payload. */
 export interface HealthPayload {
   status: string;
   version: string;
@@ -167,7 +167,7 @@ export interface ActiveInstrument {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 8: Indian F&O chain analytics (mirrors modules/derivatives/analytics.py)
+// Indian F&O chain analytics (mirrors modules/derivatives/analytics.py)
 // ---------------------------------------------------------------------------
 
 /** Option leg side as exposed by the chain endpoints. */
@@ -281,4 +281,316 @@ export interface FiiDiiDay {
   dii_buy_cr: number | null;
   dii_sell_cr: number | null;
   source: string;
+}
+
+// ---------------------------------------------------------------------------
+// Macro pulse, news wire, filings calendar, and fundamentals
+// ---------------------------------------------------------------------------
+
+/** Impact ranking shared by macro news and calendar events. */
+export type MacroImpact = "low" | "medium" | "high";
+
+/** One item in the Global Macro Driver Strip (`/api/macro/pulse`). */
+export interface MacroDriverItem {
+  canonical_id: string;
+  symbol: string;
+  label: string;
+  name: string;
+  value: number | null;
+  change_pct: number | null;
+  delta: number | null;
+  unit: string | null;
+  asset_class: AssetClass | null;
+  tradable: boolean;
+  freshness: Freshness | "missing";
+  source: string;
+  as_of: string | null;
+  provenance: Provenance;
+}
+
+/** Deduplicated catalyst/news/filing row (`/api/macro/news`). */
+export interface CatalystItem {
+  id: string;
+  canonical_ids: string[];
+  category: string;
+  title: string;
+  summary: string | null;
+  occurred_at: string;
+  source: string | null;
+  source_url: string | null;
+  impact: MacroImpact;
+  region: string | null;
+  feed_id: string | null;
+  attachment_url: string | null;
+  payload?: Record<string, unknown>;
+}
+
+/** Upcoming macro/central-bank event (`/api/macro/calendar`). */
+export interface MacroCalendarEvent {
+  event_id: string;
+  date_utc: string;
+  region: "INDIA" | "US" | "GLOBAL" | string;
+  title: string;
+  category: string;
+  impact: MacroImpact;
+  previous: string | null;
+  forecast: string | null;
+  actual: string | null;
+  countdown_hours: number;
+  countdown_days: number;
+}
+
+/** Result payload for `POST /api/macro/refresh`. */
+export interface MacroRefreshSummary {
+  ingested_count: number;
+  sources_ok: number;
+  warnings: string[];
+}
+
+/** Query parameters for `GET /api/macro/news`. */
+export interface MacroNewsParams {
+  canonical_id?: string | null;
+  category?: string | null;
+  impact?: string | null;
+  q?: string | null;
+  limit?: number;
+}
+
+/** Query parameters for `GET /api/macro/calendar`. */
+export interface MacroCalendarParams {
+  region?: string | null;
+  impact?: string | null;
+  days_ahead?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Fundamentals, forensic quality, valuation bands, peers
+// ---------------------------------------------------------------------------
+
+export type PeriodType = "annual" | "quarterly";
+export type ForensicSeverity = "pass" | "watch" | "red_flag" | "na";
+export type ValuationMetric = "PE" | "EV_EBITDA";
+export type ValuationZone = "undervalued" | "fair" | "stretched" | "na";
+
+/** One normalized annual or quarterly statement period. */
+export interface FinancialPeriod {
+  period_end: string;
+  period_type: PeriodType;
+  currency: string;
+  revenue: number | null;
+  ebit: number | null;
+  ebitda: number | null;
+  net_income: number | null;
+  eps: number | null;
+  operating_cash_flow: number | null;
+  capex: number | null;
+  free_cash_flow: number | null;
+  total_assets: number | null;
+  current_liabilities: number | null;
+  total_debt: number | null;
+  cash_and_equivalents: number | null;
+  shareholders_equity: number | null;
+  accounts_receivable: number | null;
+  interest_expense: number | null;
+  shares_outstanding: number | null;
+}
+
+/** Derived quality/profitability ratios. */
+export interface KeyRatios {
+  roe_pct: number | null;
+  roce_pct: number | null;
+  debt_to_equity: number | null;
+  interest_coverage: number | null;
+  fcf_conversion_pct: number | null;
+  cfo_to_pat_pct: number | null;
+  revenue_cagr_3y_pct: number | null;
+  pat_cagr_3y_pct: number | null;
+}
+
+/** One deterministic forensic-accounting quality check. */
+export interface ForensicFlag {
+  code: string;
+  label: string;
+  severity: ForensicSeverity;
+  value_display: string;
+  explanation: string;
+}
+
+/** Historical valuation distribution for the latest P/E or EV/EBITDA. */
+export interface ValuationBand {
+  metric: ValuationMetric;
+  current: number | null;
+  min_val: number | null;
+  median: number | null;
+  max_val: number | null;
+  minus_1sd: number | null;
+  plus_1sd: number | null;
+  percentile_rank: number | null;
+  zone: ValuationZone;
+}
+
+/** Insider/promoter and institutional ownership summary. */
+export interface OwnershipSummary {
+  promoter_or_insider_pct: number | null;
+  institutional_pct: number | null;
+  recent_insider_filings_count: number;
+  note: string;
+}
+
+/** Full fundamentals + forensic quality payload. */
+export interface FundamentalsPayload {
+  canonical_id: string;
+  sector: string | null;
+  currency: string | null;
+  supported: boolean;
+  note: string | null;
+  annual_periods: FinancialPeriod[];
+  quarterly_periods: FinancialPeriod[];
+  key_ratios: KeyRatios;
+  forensic_flags: ForensicFlag[];
+  valuation_bands: ValuationBand[];
+  ownership_summary: OwnershipSummary;
+}
+
+/** One row of the same-sector peer comparison table. */
+export interface PeerRow {
+  canonical_id: string;
+  symbol: string;
+  name: string;
+  sector: string | null;
+  currency: string | null;
+  is_active: boolean;
+  supported: boolean;
+  as_of: string | null;
+  cached: boolean;
+  roe_pct: number | null;
+  roce_pct: number | null;
+  debt_to_equity: number | null;
+  cfo_to_pat_pct: number | null;
+  revenue_cagr_3y_pct: number | null;
+  pat_cagr_3y_pct: number | null;
+  pe: number | null;
+  ev_ebitda: number | null;
+  pe_zone: ValuationZone;
+  ev_ebitda_zone: ValuationZone;
+}
+
+// ---------------------------------------------------------------------------
+// Multi-leg payoff & expiry-day margin simulator
+// ---------------------------------------------------------------------------
+
+/** Option/futures instrument type for a strategy leg. */
+export type StrategyInstrumentType = "CE" | "PE" | "FUT";
+
+/** Buy/sell direction for a strategy leg. */
+export type StrategyAction = "BUY" | "SELL";
+
+/** One editable leg of a multi-leg F&O strategy. */
+export interface StrategyLeg {
+  leg_id: string;
+  instrument_type: StrategyInstrumentType;
+  action: StrategyAction;
+  strike: number | null;
+  expiry: string;
+  lots: number;
+  lot_size: number | null;
+  entry_price: number;
+  iv: number | null;
+  enabled: boolean;
+}
+
+/** Transparent 2026 margin estimate (always tagged `is_estimate: true`). */
+export interface MarginEstimate {
+  upfront_premium_required: number;
+  net_credit_received: number;
+  estimated_base_span_elm: number;
+  expiry_day_extra_elm: number;
+  calendar_benefit_lost_on_expiry: boolean;
+  total_estimated_margin: number;
+  margin_warnings: string[];
+  is_estimate: boolean;
+  disclaimer: string;
+}
+
+/** Round-trip 2026 transaction-cost preview. */
+export interface CostPreview {
+  brokerage: number;
+  stt: number;
+  exchange_charges: number;
+  sebi_charges: number;
+  stamp_duty: number;
+  gst: number;
+  total_charges: number;
+  assume_square_off: boolean;
+  notes: string[];
+  disclaimer: string;
+}
+
+/** One spot-grid point of the expiry and What-If payoff curves. */
+export interface PayoffPoint {
+  spot: number;
+  expiry_pnl: number;
+  t_plus_pnl: number;
+}
+
+/** Net portfolio Greeks at the What-If spot. */
+export interface NetGreeks {
+  delta: number;
+  gamma: number;
+  theta_daily: number;
+  vega: number;
+}
+
+/** Request body for `POST /api/fno/payoff/simulate`. */
+export interface PayoffSimulationRequest {
+  underlying: string;
+  spot: number;
+  legs: StrategyLeg[];
+  spot_shift_pct?: number;
+  iv_shift_pct?: number;
+  days_forward?: number;
+  risk_free_rate?: number;
+  evaluation_date?: string | null;
+  call_wall?: number | null;
+  put_wall?: number | null;
+  default_iv?: number;
+}
+
+/** Response payload for `POST /api/fno/payoff/simulate`. */
+export interface PayoffSimulationResult {
+  underlying: string;
+  spot: number;
+  shifted_spot: number;
+  nearest_expiry: string;
+  grid: PayoffPoint[];
+  breakevens: number[];
+  max_profit: number | null;
+  max_loss: number | null;
+  unlimited_profit: boolean;
+  unlimited_loss: boolean;
+  max_profit_display: string;
+  max_loss_display: string;
+  risk_reward_ratio: number | null;
+  net_cost_adjusted_max_profit: number | null;
+  net_cost_adjusted_max_loss: number | null;
+  total_charges: number;
+  net_greeks: NetGreeks;
+  pop_pct: number;
+  pop_net_pct: number;
+  margin: MarginEstimate;
+  costs: CostPreview;
+  warnings: string[];
+  call_wall: number | null;
+  put_wall: number | null;
+  resolved_legs: StrategyLeg[];
+  is_estimate: boolean;
+}
+
+/** One-click strategy preset metadata from `GET /api/fno/payoff/presets`. */
+export interface StrategyPresetMeta {
+  id: string;
+  name: string;
+  bias: string;
+  risk_profile: string;
+  description: string;
 }

@@ -1,14 +1,15 @@
 /**
- * Phase 8 F&O Command Center.
+ * F&O Command Center.
  *
  * Consumes `/api/fno/chain` and renders the enriched option-chain analytics:
  * summary metrics, per-strike GEX / OI profile, and the deep CE/PE chain table.
- * `onSelectStrike` is the only integration point exposed for the upcoming
- * Phase 9 Strategy Payoff Builder; no payoff UI is implemented here.
+ * Strategy tools add inline B/S quick-add buttons on every CE/PE row and a docked
+ * Strategy Builder drawer for multi-leg payoff, What-If, margin, and STT
+ * simulation. The drawer stays closed until explicitly opened.
  */
 
 import { RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { fetchOptionChain } from "../services/apiClient";
 import type {
@@ -18,9 +19,12 @@ import type {
   OptionChainRow,
   OptionLegView,
   OptionType,
+  StrategyAction,
+  StrategyLeg,
 } from "../types/workspace";
 import { GexOiChart } from "./GexOiChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { StrategyBuilderDrawer } from "./StrategyBuilderDrawer";
 
 export const FNO_UNDERLYINGS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "NFO:NIFTY", label: "NIFTY 50" },
@@ -32,7 +36,7 @@ export const FNO_UNDERLYINGS: ReadonlyArray<{ id: string; label: string }> = [
 export interface OptionChainWorkspaceProps {
   /** Canonical underlying selected in the shell (defaults to NFO:NIFTY). */
   initialUnderlying?: string;
-  /** Phase 9 hook fired when the user selects a strike row. */
+  /** Hook fired when the user selects a strike row. */
   onSelectStrike?: (strike: number, row: OptionChainRow) => void;
 }
 
@@ -101,9 +105,13 @@ function BuildupPill({ label }: { label: BuildupLabel | null }) {
 function SideCells({
   leg,
   side,
+  strike,
+  onQuickAdd,
 }: {
   leg: OptionLegView | null;
   side: OptionType;
+  strike: number;
+  onQuickAdd: (side: OptionType, action: StrategyAction) => void;
 }) {
   const cells =
     side === "CE"
@@ -137,6 +145,40 @@ function SideCells({
       ))}
       <td className="px-2 py-1.5 text-center">
         <BuildupPill label={leg?.buildup ?? null} />
+      </td>
+      <td className="whitespace-nowrap px-1.5 py-1.5">
+        <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            aria-label={`Buy ${side} ${strike}`}
+            title={`Buy ${side} ${strike}`}
+            data-testid={`quick-buy-${side}-${strike}`}
+            disabled={!leg}
+            onClick={(event) => {
+              event.stopPropagation();
+              onQuickAdd(side, "BUY");
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+            className="rounded-md border border-[var(--ql-success-border)] bg-[var(--ql-success-soft)] px-1.5 py-0.5 text-[9px] font-bold leading-3 text-[var(--ql-success)] transition-colors hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ql-focus-ring)] disabled:opacity-40"
+          >
+            B
+          </button>
+          <button
+            type="button"
+            aria-label={`Sell ${side} ${strike}`}
+            title={`Sell ${side} ${strike}`}
+            data-testid={`quick-sell-${side}-${strike}`}
+            disabled={!leg}
+            onClick={(event) => {
+              event.stopPropagation();
+              onQuickAdd(side, "SELL");
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+            className="rounded-md border border-[var(--ql-danger-border)] bg-[var(--ql-danger-soft)] px-1.5 py-0.5 text-[9px] font-bold leading-3 text-[var(--ql-danger)] transition-colors hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ql-focus-ring)] disabled:opacity-40"
+          >
+            S
+          </button>
+        </div>
       </td>
     </>
   );
@@ -186,6 +228,9 @@ export function OptionChainWorkspace({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedStrike, setSelectedStrike] = useState<number | null>(null);
+  const [legs, setLegs] = useState<StrategyLeg[]>([]);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const legIdCounter = useRef(0);
 
   const underlyingOptions = useMemo(() => {
     if (FNO_UNDERLYINGS.some((item) => item.id === initial)) {
@@ -234,6 +279,8 @@ export function OptionChainWorkspace({
     setExpiry("");
     setSelectedStrike(null);
     setEnvelope(null);
+    setLegs([]);
+    setBuilderOpen(false);
   }, []);
 
   const handleSelectRow = useCallback(
@@ -242,6 +289,32 @@ export function OptionChainWorkspace({
       onSelectStrike?.(row.strike, row);
     },
     [onSelectStrike],
+  );
+
+  const handleQuickAdd = useCallback(
+    (row: OptionChainRow, side: OptionType, action: StrategyAction) => {
+      if (!payload) return;
+      const legExpiry = activeExpiry || payload.expiry_date;
+      if (!legExpiry) return;
+      const legView = side === "CE" ? row.ce : row.pe;
+      if (!legView) return;
+      legIdCounter.current += 1;
+      const nextLeg: StrategyLeg = {
+        leg_id: `quick-${legIdCounter.current}-${row.strike}-${side}-${action}`,
+        instrument_type: side,
+        action,
+        strike: row.strike,
+        expiry: legExpiry,
+        lots: 1,
+        lot_size: payload.lot_size > 0 ? payload.lot_size : null,
+        entry_price: Math.max(legView.ltp ?? 0, 0),
+        iv: legView.iv ?? null,
+        enabled: true,
+      };
+      setLegs((previous) => [...previous, nextLeg]);
+      setBuilderOpen(true);
+    },
+    [payload, activeExpiry],
   );
 
   return (
@@ -264,6 +337,20 @@ export function OptionChainWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ProvenanceBadge provenance={envelope?.provenance ?? null} />
+          <button
+            type="button"
+            data-testid="toggle-strategy-builder"
+            aria-pressed={builderOpen}
+            disabled={!payload}
+            onClick={() => setBuilderOpen((previous) => !previous)}
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ql-focus-ring)] disabled:opacity-50 ${
+              builderOpen
+                ? "border-[var(--ql-accent)] bg-[var(--ql-accent-soft)] text-[var(--ql-accent)]"
+                : "border-[var(--ql-border)] bg-[var(--ql-surface-muted)] hover:border-[var(--ql-accent)] hover:text-[var(--ql-accent)]"
+            }`}
+          >
+            Strategy Builder
+          </button>
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}
@@ -356,7 +443,14 @@ export function OptionChainWorkspace({
       ) : null}
 
       {payload ? (
-        <>
+        <div
+          className={
+            builderOpen
+              ? "grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(360px,440px)]"
+              : "flex min-w-0 flex-col gap-3"
+          }
+        >
+          <div className="flex min-w-0 flex-col gap-3">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
             <SummaryCard
               label="Spot"
@@ -451,7 +545,7 @@ export function OptionChainWorkspace({
               <thead className="bg-[var(--ql-surface-muted)]">
                 <tr className="border-b border-[var(--ql-border)]">
                   <th
-                    colSpan={8}
+                    colSpan={9}
                     scope="colgroup"
                     className="px-2 py-1.5 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ql-success)]"
                   >
@@ -464,7 +558,7 @@ export function OptionChainWorkspace({
                     Strike
                   </th>
                   <th
-                    colSpan={8}
+                    colSpan={9}
                     scope="colgroup"
                     className="px-2 py-1.5 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ql-danger)]"
                   >
@@ -481,12 +575,15 @@ export function OptionChainWorkspace({
                     "Delta",
                     "Gamma",
                     "Buildup",
+                    "Add",
                   ].map((label) => (
                     <th
                       key={`ce-${label}`}
                       scope="col"
                       className={`whitespace-nowrap px-2 py-1.5 ${
-                        label === "Buildup" ? "text-center" : "text-right"
+                        label === "Buildup" || label === "Add"
+                          ? "text-center"
+                          : "text-right"
                       }`}
                     >
                       {label}
@@ -522,13 +619,16 @@ export function OptionChainWorkspace({
                   <th scope="col" className="whitespace-nowrap px-2 py-1.5 text-center">
                     Buildup
                   </th>
+                  <th scope="col" className="whitespace-nowrap px-2 py-1.5 text-center">
+                    Add
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {payload.rows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={17}
+                      colSpan={19}
                       className="px-3 py-6 text-center text-xs text-[var(--ql-muted)]"
                     >
                       No option contracts were returned for this expiry.
@@ -558,7 +658,14 @@ export function OptionChainWorkspace({
                             : "hover:bg-[var(--ql-surface-muted)]"
                       }`}
                     >
-                      <SideCells leg={row.ce} side="CE" />
+                      <SideCells
+                        leg={row.ce}
+                        side="CE"
+                        strike={row.strike}
+                        onQuickAdd={(side, action) =>
+                          handleQuickAdd(row, side, action)
+                        }
+                      />
                       <th
                         scope="row"
                         className="border-x border-[var(--ql-border)] px-2 py-1.5 text-center align-middle"
@@ -572,14 +679,37 @@ export function OptionChainWorkspace({
                           </span>
                         ) : null}
                       </th>
-                      <SideCells leg={row.pe} side="PE" />
+                      <SideCells
+                        leg={row.pe}
+                        side="PE"
+                        strike={row.strike}
+                        onQuickAdd={(side, action) =>
+                          handleQuickAdd(row, side, action)
+                        }
+                      />
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        </>
+          </div>
+
+          <StrategyBuilderDrawer
+            open={builderOpen}
+            onClose={() => setBuilderOpen(false)}
+            underlying={payload.underlying || underlying}
+            spot={payload.spot}
+            expiry={activeExpiry}
+            availableExpiries={expiries}
+            lotSize={payload.lot_size}
+            rows={payload.rows}
+            legs={legs}
+            onLegsChange={setLegs}
+            callWall={payload.call_wall_strike}
+            putWall={payload.put_wall_strike}
+          />
+        </div>
       ) : null}
     </section>
   );

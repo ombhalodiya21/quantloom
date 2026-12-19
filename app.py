@@ -1,4 +1,4 @@
-"""QuantLoom v2.0 FastAPI application (Phase 2 storage core + WebSocket hub)."""
+"""QuantLoom v3.0 FastAPI application (REST decision APIs + WebSocket hub)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,9 @@ from core.deps import (
     get_contract_master,
     get_derivatives_service,
     get_feed_router,
+    get_fundamentals_service,
     get_india_flow_service,
+    get_macro_service,
     get_market_store,
     get_user_state_store,
 )
@@ -60,6 +62,12 @@ from modules.derivatives.india_flow import (
     IndiaEquityFlowService,
 )
 from modules.derivatives.nse_chain_provider import NSEOptionChainProvider
+from modules.derivatives.payoff_engine import (
+    PayoffSimulationRequest,
+    PayoffSimulationResult,
+    simulate_payoff,
+)
+from modules.derivatives.presets import StrategyPresetMeta, list_presets
 from modules.derivatives.service import (
     IndiaDerivativesService,
     OptionChainPayload,
@@ -67,6 +75,12 @@ from modules.derivatives.service import (
     normalize_underlying,
 )
 from modules.derivatives.snapshot_store import FnOSnapshotStore
+from modules.fundamentals.normalize import FundamentalsPayload, PeerRow
+from modules.fundamentals.service import (
+    FundamentalsService,
+    FundamentalsServiceError,
+)
+from modules.macro.service import MacroIntelligenceService
 
 logger = logging.getLogger("quantloom.app")
 
@@ -79,6 +93,7 @@ LOCAL_ORIGINS = [
 
 _CHANNEL_RE = re.compile(CHANNEL_PATTERN)
 _MAX_WS_VIOLATIONS = 3
+MACRO_REFRESH_COOLDOWN_SECONDS = 60.0
 
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 MarketStoreDep = Annotated[MarketStore, Depends(get_market_store)]
@@ -92,6 +107,8 @@ DerivativesServiceDep = Annotated[
 IndiaFlowServiceDep = Annotated[
     IndiaEquityFlowService, Depends(get_india_flow_service)
 ]
+MacroServiceDep = Annotated[MacroIntelligenceService, Depends(get_macro_service)]
+FundamentalsServiceDep = Annotated[FundamentalsService, Depends(get_fundamentals_service)]
 
 _HTTP_ERROR_MAP: dict[int, tuple[str, bool]] = {
     400: ("BAD_REQUEST", False),
@@ -193,6 +210,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.fno_snapshots = fno_snapshots
         application.state.india_flow_service = india_flow_service
         application.state.derivatives_service = derivatives_service
+        application.state.macro_service = MacroIntelligenceService(
+            store=market_store,
+            registry=registry,
+            feed_router=feed_router,
+            settings=resolved,
+        )
+        application.state.fundamentals_service = FundamentalsService(
+            store=market_store,
+            registry=registry,
+            settings=resolved,
+        )
+        application.state.macro_refresh_last_monotonic = None
         try:
             yield
         finally:
@@ -255,7 +284,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     # ------------------------------------------------------------------
-    # Health (Phase 1 liveness contract, extended for Phase 2)
+    # Health and deployment-mode liveness
     # ------------------------------------------------------------------
 
     @application.get("/api/health")
@@ -279,7 +308,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     # ------------------------------------------------------------------
-    # Market data (Phase 3: canonical registry + feed router)
+    # Market data (canonical registry + feed router)
     # ------------------------------------------------------------------
 
     @application.get(
@@ -390,7 +419,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return ApiResponse(data=bars, provenance=provenance, warnings=warnings)
 
     # ------------------------------------------------------------------
-    # Market calendar, expiries, and dynamic contract master (Phase 4)
+    # Market calendar, expiries, and dynamic contract master
     # ------------------------------------------------------------------
 
     @application.get(
@@ -556,6 +585,237 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     # ------------------------------------------------------------------
+    # Macro Pulse, deduplicated news wire, filings, and calendar
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/macro/pulse",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    def get_macro_pulse(
+        macro: MacroServiceDep,
+        extended: bool = False,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        started_at = time.perf_counter()
+        items = macro.get_macro_pulse(extended=extended)
+        return ApiResponse(
+            data=items,
+            provenance=_provenance(
+                started_at,
+                source="macro-pulse",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.get(
+        "/api/macro/news",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    def get_macro_news(
+        macro: MacroServiceDep,
+        canonical_id: str | None = None,
+        category: str | None = None,
+        impact: str | None = None,
+        q: str | None = None,
+        limit: int = 50,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        started_at = time.perf_counter()
+        if limit <= 0 or limit > 200:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "limit must be between 1 and 200.",
+                retryable=False,
+            )
+        if (
+            impact is not None
+            and impact.strip()
+            and impact.strip().lower() not in {"low", "medium", "high", "all"}
+        ):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "impact must be one of low, medium, high, or all.",
+                retryable=False,
+            )
+        items = macro.get_news(
+            canonical_id=canonical_id,
+            category=category,
+            impact=impact,
+            q=q,
+            limit=limit,
+        )
+        return ApiResponse(
+            data=items,
+            provenance=_provenance(
+                started_at,
+                source="duckdb-catalysts",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.get(
+        "/api/macro/calendar",
+        response_model=ApiResponse[list[dict[str, Any]]],
+    )
+    def get_macro_calendar(
+        macro: MacroServiceDep,
+        region: str | None = None,
+        impact: str | None = None,
+        days_ahead: int = 30,
+    ) -> ApiResponse[list[dict[str, Any]]]:
+        started_at = time.perf_counter()
+        if days_ahead < 0 or days_ahead > 1000:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "days_ahead must be between 0 and 1000.",
+                retryable=False,
+            )
+        if (
+            region is not None
+            and region.strip()
+            and region.strip().upper() not in {"INDIA", "US", "GLOBAL", "ALL"}
+        ):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "region must be one of INDIA, US, GLOBAL, or ALL.",
+                retryable=False,
+            )
+        if (
+            impact is not None
+            and impact.strip()
+            and impact.strip().lower() not in {"low", "medium", "high", "all"}
+        ):
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "impact must be one of low, medium, high, or all.",
+                retryable=False,
+            )
+        events = macro.get_calendar(
+            region=region,
+            impact=impact,
+            days_ahead=days_ahead,
+        )
+        return ApiResponse(
+            data=events,
+            provenance=_provenance(
+                started_at,
+                source="macro-calendar",
+                tier="cache",
+                freshness="cached",
+            ),
+            warnings=[],
+        )
+
+    @application.post(
+        "/api/macro/refresh",
+        response_model=ApiResponse[dict[str, Any]],
+    )
+    async def refresh_macro(
+        request: Request,
+        macro: MacroServiceDep,
+        app_settings: SettingsDep,
+    ) -> ApiResponse[dict[str, Any]]:
+        started_at = time.perf_counter()
+        if app_settings.mode == "public":
+            now_mono = time.monotonic()
+            last_refresh = getattr(
+                request.app.state, "macro_refresh_last_monotonic", None
+            )
+            if (
+                last_refresh is not None
+                and (now_mono - float(last_refresh)) < MACRO_REFRESH_COOLDOWN_SECONDS
+            ):
+                remaining = max(
+                    1,
+                    int(
+                        MACRO_REFRESH_COOLDOWN_SECONDS
+                        - (now_mono - float(last_refresh))
+                    ),
+                )
+                raise ApiError(
+                    429,
+                    "MACRO_REFRESH_COOLDOWN",
+                    f"Macro refresh is cooling down; retry in {remaining}s.",
+                    retryable=True,
+                )
+            request.app.state.macro_refresh_last_monotonic = now_mono
+
+        summary = await macro.refresh_all()
+        warnings = [str(item) for item in summary.get("warnings") or []]
+        freshness: Literal["live", "delayed", "cached", "stale"] = (
+            "live" if int(summary.get("sources_ok") or 0) > 0 else "stale"
+        )
+        return ApiResponse(
+            data=summary,
+            provenance=_provenance(
+                started_at,
+                source="macro-refresh",
+                tier="free",
+                freshness=freshness,
+            ),
+            warnings=warnings,
+        )
+
+    # ------------------------------------------------------------------
+    # Equity fundamentals, forensic quality, peers
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/fundamentals/{canonical_id}",
+        response_model=ApiResponse[FundamentalsPayload],
+    )
+    async def get_fundamentals(
+        canonical_id: str,
+        service: FundamentalsServiceDep,
+        refresh: bool = False,
+    ) -> ApiResponse[FundamentalsPayload]:
+        try:
+            result = await service.get_fundamentals(canonical_id, refresh=refresh)
+        except FundamentalsServiceError as exc:
+            raise ApiError(
+                exc.status_code,
+                exc.code,
+                exc.message,
+                retryable=exc.retryable,
+            ) from None
+        return ApiResponse(
+            data=result.payload,
+            provenance=result.provenance,
+            warnings=result.warnings,
+        )
+
+    @application.get(
+        "/api/fundamentals/{canonical_id}/peers",
+        response_model=ApiResponse[list[PeerRow]],
+    )
+    async def get_fundamental_peers(
+        canonical_id: str,
+        service: FundamentalsServiceDep,
+    ) -> ApiResponse[list[PeerRow]]:
+        try:
+            result = await service.get_peer_comparison(canonical_id)
+        except FundamentalsServiceError as exc:
+            raise ApiError(
+                exc.status_code,
+                exc.code,
+                exc.message,
+                retryable=exc.retryable,
+            ) from None
+        return ApiResponse(
+            data=result.rows,
+            provenance=result.provenance,
+            warnings=result.warnings,
+        )
+
+    # ------------------------------------------------------------------
     # Local user state (SQLite) -- 403 in public mode via dependency
     # ------------------------------------------------------------------
 
@@ -614,7 +874,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     # ------------------------------------------------------------------
-    # Phase 8: Indian F&O chain + cash-market flow
+    # Indian F&O chain + cash-market flow
     # ------------------------------------------------------------------
 
     @application.get(
@@ -771,6 +1031,72 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 freshness="delayed" if fresh else "stale",
             ),
             warnings=warnings,
+        )
+
+    # ------------------------------------------------------------------
+    # Multi-leg payoff, What-If, and margin simulator
+    # ------------------------------------------------------------------
+
+    @application.get(
+        "/api/fno/payoff/presets",
+        response_model=ApiResponse[list[StrategyPresetMeta]],
+    )
+    def get_payoff_presets() -> ApiResponse[list[StrategyPresetMeta]]:
+        started_at = time.perf_counter()
+        return ApiResponse(
+            data=list_presets(),
+            provenance=_provenance(
+                started_at,
+                source="payoff-engine",
+                tier="free",
+                freshness="live",
+            ),
+            warnings=[],
+        )
+
+    @application.post(
+        "/api/fno/payoff/simulate",
+        response_model=ApiResponse[PayoffSimulationResult],
+    )
+    def simulate_fno_payoff(
+        payload: PayoffSimulationRequest,
+        contracts: ContractMasterDep,
+    ) -> ApiResponse[PayoffSimulationResult]:
+        started_at = time.perf_counter()
+        try:
+            canonical = normalize_underlying(payload.underlying)
+            enriched_legs = []
+            for leg in payload.legs:
+                if leg.lot_size is None:
+                    resolved_lot = contracts.get_lot_size(canonical, leg.expiry)
+                    leg = leg.model_copy(
+                        update={"lot_size": max(int(resolved_lot), 1)}
+                    )
+                enriched_legs.append(leg)
+            enriched_request = payload.model_copy(
+                update={"underlying": canonical, "legs": enriched_legs}
+            )
+            result = simulate_payoff(
+                enriched_request,
+                contract_master=contracts,
+            )
+        except ValueError:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Invalid underlying, expiry, or strategy legs for payoff simulation.",
+                retryable=False,
+            ) from None
+
+        return ApiResponse(
+            data=result,
+            provenance=_provenance(
+                started_at,
+                source="payoff-engine",
+                tier="free",
+                freshness="live",
+            ),
+            warnings=list(result.warnings),
         )
 
     # ------------------------------------------------------------------

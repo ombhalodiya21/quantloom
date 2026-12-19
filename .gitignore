@@ -1,5 +1,5 @@
 # ============================================================
-# QuantLoom v2.0 .gitignore
+# QuantLoom v3.0 .gitignore
 # ============================================================
 
 # Environment & secrets
@@ -12,6 +12,8 @@
 # Local runtime data (SQLite, Parquet, exports)
 data/*
 !data/holidays_2026_2027.json
+!data/rss_sources.json
+!data/macro_calendar_2026_2027.json
 
 # Python
 __pycache__/
@@ -21,6 +23,7 @@ __pycache__/
 venv/
 build/
 dist/
+.pytest_cache/
 .pytest_cache*/
 .pytest-tmp-cleanup/
 .ruff_cache/
@@ -47,9 +50,7 @@ yarn-error.log*
 *.bak
 *.old
 
-# Tooling & OS artifacts
-.agents/
-skills-lock.json
+# OS & editor artifacts
 .DS_Store
 Thumbs.db
 *.swp

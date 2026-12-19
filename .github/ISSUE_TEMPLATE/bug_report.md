@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a reproducible QuantLoom IDE, backtester, paper trading, or broker adapter defect
+about: Report a reproducible QuantLoom backend, frontend, data feed, or analytics defect
 title: "[Bug] "
 labels: bug
 ---
@@ -9,8 +9,8 @@ labels: bug
 - **NEVER** paste API keys, API secrets, TOTP secrets, MPINs, Bearer tokens, or `.env` files in this issue.
 
 ## Environment
-- OS / Container: (e.g. Ubuntu 24.04 OCI VM, Windows 11, Docker Compose)
-- QuantLoom Component: (e.g. Frontend IDE, Backtester, Paper Engine, AI Strategist, Broker Adapter)
+- OS: (e.g. Windows 11, Ubuntu 24.04, macOS 15)
+- QuantLoom Component: (e.g. Backend API, Frontend workspace, Feed Router, F&O Engine, Fundamentals, Macro Intelligence)
 - Python / Node Version:
 
 ## Steps to Reproduce

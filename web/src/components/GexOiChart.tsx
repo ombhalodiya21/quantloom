@@ -1,5 +1,5 @@
 /**
- * Phase 8 F&O GEX / OI chart.
+ * F&O GEX / OI chart.
  *
  * Clean-room SVG visualisation (zero extra dependencies, crisp at every zoom)
  * with two aligned panels per strike: net dealer gamma exposure around a zero

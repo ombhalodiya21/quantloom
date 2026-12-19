@@ -1,0 +1,85 @@
+[
+  {
+    "id": "nse-announcements",
+    "name": "NSE Official Announcements",
+    "url": "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    "category": "filing",
+    "region": "INDIA",
+    "timezone": "Asia/Kolkata",
+    "enabled": true
+  },
+  {
+    "id": "nse-financial-results",
+    "name": "NSE Financial Results",
+    "url": "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml",
+    "category": "earnings",
+    "region": "INDIA",
+    "timezone": "Asia/Kolkata",
+    "enabled": true
+  },
+  {
+    "id": "rbi-press",
+    "name": "RBI Press Releases",
+    "url": "https://www.rbi.org.in/pressreleases_rss.xml",
+    "category": "macro",
+    "region": "INDIA",
+    "timezone": "Asia/Kolkata",
+    "enabled": true
+  },
+  {
+    "id": "fed-press",
+    "name": "Federal Reserve Press Releases",
+    "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+    "category": "macro",
+    "region": "US",
+    "enabled": true
+  },
+  {
+    "id": "cnbc-markets",
+    "name": "CNBC Markets",
+    "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+    "category": "news",
+    "region": "GLOBAL",
+    "enabled": true
+  },
+  {
+    "id": "yahoo-finance",
+    "name": "Yahoo Finance News",
+    "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA&region=US&lang=en-US",
+    "category": "news",
+    "region": "US",
+    "enabled": true
+  },
+  {
+    "id": "oilprice-main",
+    "name": "OilPrice News",
+    "url": "https://oilprice.com/rss/main",
+    "category": "news",
+    "region": "GLOBAL",
+    "enabled": true
+  },
+  {
+    "id": "fxstreet-news",
+    "name": "FXStreet Forex News",
+    "url": "https://www.fxstreet.com/rss/news",
+    "category": "news",
+    "region": "GLOBAL",
+    "enabled": true
+  },
+  {
+    "id": "coindesk",
+    "name": "CoinDesk",
+    "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+    "category": "news",
+    "region": "GLOBAL",
+    "enabled": true
+  },
+  {
+    "id": "cointelegraph",
+    "name": "Cointelegraph",
+    "url": "https://cointelegraph.com/rss",
+    "category": "news",
+    "region": "GLOBAL",
+    "enabled": true
+  }
+]

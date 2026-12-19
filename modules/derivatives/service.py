@@ -1,4 +1,4 @@
-"""Phase 8 service orchestration for Indian F&O chains and cash-market flow.
+"""Service orchestration for Indian F&O chains and cash-market flow.
 
 The service is the only layer allowed to coordinate the NSE provider, the
 Parquet snapshot archive, the DuckDB contract master, and the pure analytics

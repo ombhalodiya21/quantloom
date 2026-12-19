@@ -12,15 +12,26 @@ import type {
   ApiResponse,
   AssetClass,
   CalendarStatusMap,
+  CatalystItem,
   DeliveryFlowItem,
   FeedMode,
   FiiDiiDay,
+  FundamentalsPayload,
   HealthPayload,
   Instrument,
+  MacroCalendarEvent,
+  MacroCalendarParams,
+  MacroDriverItem,
+  MacroNewsParams,
+  MacroRefreshSummary,
   OptionChainPayload,
   OptionSnapshotEntry,
+  PayoffSimulationRequest,
+  PayoffSimulationResult,
+  PeerRow,
   Provenance,
   RawBar,
+  StrategyPresetMeta,
   Timeframe,
   WatchlistItem,
 } from "../types/workspace";
@@ -206,7 +217,7 @@ export function removeWatchlistItem(canonicalId: string): Promise<ApiResponse<un
 }
 
 // ---------------------------------------------------------------------------
-// Phase 8: Indian F&O chain + cash-market flow
+// Indian F&O chain + cash-market flow
 // ---------------------------------------------------------------------------
 
 /** `GET /api/fno/chain` — enriched option chain with OI/GEX analytics. */
@@ -249,4 +260,100 @@ export function fetchFiiDiiFlow(
 ): Promise<ApiResponse<FiiDiiDay[]>> {
   const query = buildQuery({ days });
   return requestApi<FiiDiiDay[]>(`/api/india/flow/fii-dii${query}`, { signal });
+}
+
+// ---------------------------------------------------------------------------
+// Macro pulse, news wire, filings calendar, and fundamentals
+// ---------------------------------------------------------------------------
+
+/** `GET /api/macro/pulse` — cross-asset Global Macro Driver Strip. */
+export function fetchMacroPulse(
+  extended = false,
+  signal?: AbortSignal,
+): Promise<ApiResponse<MacroDriverItem[]>> {
+  const query = buildQuery({ extended: extended ? true : undefined });
+  return requestApi<MacroDriverItem[]>(`/api/macro/pulse${query}`, { signal });
+}
+
+/** `GET /api/macro/news` — deduplicated filings, macro events, earnings, and news. */
+export function fetchMacroNews(
+  params: MacroNewsParams = {},
+  signal?: AbortSignal,
+): Promise<ApiResponse<CatalystItem[]>> {
+  const query = buildQuery({
+    canonical_id: params.canonical_id ?? undefined,
+    category: params.category ?? undefined,
+    impact: params.impact ?? undefined,
+    q: params.q ?? undefined,
+    limit: params.limit,
+  });
+  return requestApi<CatalystItem[]>(`/api/macro/news${query}`, { signal });
+}
+
+/** `GET /api/macro/calendar` — upcoming macro and central-bank events. */
+export function fetchMacroCalendar(
+  params: MacroCalendarParams = {},
+  signal?: AbortSignal,
+): Promise<ApiResponse<MacroCalendarEvent[]>> {
+  const query = buildQuery({
+    region: params.region ?? undefined,
+    impact: params.impact ?? undefined,
+    days_ahead: params.days_ahead,
+  });
+  return requestApi<MacroCalendarEvent[]>(`/api/macro/calendar${query}`, { signal });
+}
+
+/** `POST /api/macro/refresh` — ingest enabled RSS, SEC EDGAR, and FRED updates. */
+export function triggerMacroRefresh(): Promise<ApiResponse<MacroRefreshSummary>> {
+  return requestApi<MacroRefreshSummary>("/api/macro/refresh", { method: "POST" });
+}
+
+/**
+ * `GET /api/fundamentals/{canonical_id}` — normalized statements, ratios,
+ * forensic flags, valuation bands, and ownership for one equity.
+ */
+export function fetchFundamentals(
+  canonicalId: string,
+  refresh = false,
+  signal?: AbortSignal,
+): Promise<ApiResponse<FundamentalsPayload>> {
+  const query = buildQuery({ refresh: refresh ? true : undefined });
+  return requestApi<FundamentalsPayload>(
+    `/api/fundamentals/${encodeURIComponent(canonicalId)}${query}`,
+    { signal },
+  );
+}
+
+/** `GET /api/fundamentals/{canonical_id}/peers` — same-sector peer rows. */
+export function fetchFundamentalPeers(
+  canonicalId: string,
+  signal?: AbortSignal,
+): Promise<ApiResponse<PeerRow[]>> {
+  return requestApi<PeerRow[]>(
+    `/api/fundamentals/${encodeURIComponent(canonicalId)}/peers`,
+    { signal },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Multi-leg payoff & expiration-day margin simulator
+// ---------------------------------------------------------------------------
+
+/** `GET /api/fno/payoff/presets` — supported one-click strategy templates. */
+export function fetchPayoffPresets(
+  signal?: AbortSignal,
+): Promise<ApiResponse<StrategyPresetMeta[]>> {
+  return requestApi<StrategyPresetMeta[]>("/api/fno/payoff/presets", { signal });
+}
+
+/** `POST /api/fno/payoff/simulate` — payoff curve, Greeks, margin, and costs. */
+export function simulatePayoff(
+  request: PayoffSimulationRequest,
+  signal?: AbortSignal,
+): Promise<ApiResponse<PayoffSimulationResult>> {
+  return requestApi<PayoffSimulationResult>("/api/fno/payoff/simulate", {
+    method: "POST",
+    body: JSON.stringify(request),
+    signal,
+  });
 }

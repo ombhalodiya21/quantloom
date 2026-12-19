@@ -102,13 +102,12 @@ class FeedRouter:
         if resolved_calendar is not None and not hasattr(
             resolved_calendar, "market_for_instrument"
         ):
-            # Phase 4 master calendar injected through the legacy ``calendar`` arg.
+            # Master calendar injected through the legacy ``calendar`` arg.
             if master_calendar is None:
                 master_calendar = cast(MasterCalendar, resolved_calendar)
             resolved_calendar = CoreMarketCalendar()
-        self.calendar: CoreMarketCalendar = resolved_calendar or CoreMarketCalendar()
+        self.calendar = resolved_calendar or CoreMarketCalendar()
         self.master_calendar: MasterCalendar = master_calendar or MasterCalendar()
-        self._legacy_is_custom = type(self.calendar) is not CoreMarketCalendar
         if corp_actions is not None:
             self.corp_actions: CorporateActionEngine | None = corp_actions
         else:
@@ -127,6 +126,15 @@ class FeedRouter:
         self.live_providers: dict[AssetClass, BaseFeedProvider] = dict(
             live_providers or {}
         )
+
+    @property
+    def calendar(self) -> CoreMarketCalendar:
+        return self._calendar
+
+    @calendar.setter
+    def calendar(self, value: CoreMarketCalendar) -> None:
+        self._calendar = value
+        self._legacy_is_custom = type(value) is not CoreMarketCalendar
 
     def set_mode(self, mode: str) -> None:
         """Switch between free and BYO API provider selection."""
@@ -153,7 +161,7 @@ class FeedRouter:
     def _is_market_open(
         self, instrument: Instrument, current: datetime
     ) -> bool:
-        """Combine Phase 4 session status with the Phase 3 calendar."""
+        """Combine master session status with the market calendar."""
         master_open = True
         try:
             raw = self.master_calendar.is_market_open(

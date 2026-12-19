@@ -4,13 +4,13 @@ QuantLoom is clean-room open-source software built on permissive open-source lib
 
 ## TradingView Lightweight Charts Attribution
 
-- **Component:** TradingView Lightweight Charts (`lightweight-charts`) 5.4.0
+- **Component:** TradingView Lightweight Charts™ (`lightweight-charts`) 5.4.0
 - **License:** Apache License 2.0
 - **Copyright:** TradingView, Inc. — <https://www.tradingview.com>
 - **Website:** <https://www.tradingview.com>
 - **Compliance:** All chart instances must use the Lightweight Charts 5.4 `addSeries` API with `attributionLogo: true`, and the QuantLoom UI must retain the visible attribution link to <https://www.tradingview.com>.
 
-TradingView Lightweight Charts is licensed under the Apache License, Version 2.0. You may obtain a copy of the License at <https://www.apache.org/licenses/LICENSE-2.0>.
+TradingView Lightweight Charts™ is licensed under the Apache License, Version 2.0. You may obtain a copy of the License at <https://www.apache.org/licenses/LICENSE-2.0>.
 
 ## Frontend Dependencies (`web/`)
 
@@ -20,7 +20,7 @@ TradingView Lightweight Charts is licensed under the Apache License, Version 2.0
 | Vite (`vite`) | MIT | VoidZero Inc. & Vite Contributors |
 | TypeScript (`typescript`) | Apache-2.0 | Microsoft Corporation |
 | Tailwind CSS (`tailwindcss`, `@tailwindcss/vite`) | MIT | Tailwind Labs, Inc. |
-| TradingView Lightweight Charts (`lightweight-charts`) | Apache-2.0 | TradingView, Inc. — <https://www.tradingview.com> |
+| TradingView Lightweight Charts™ (`lightweight-charts`) | Apache-2.0 | TradingView, Inc. — <https://www.tradingview.com> |
 | Dexie.js (`dexie`) | Apache-2.0 | David Fahlander / Dexie Contributors |
 | Lucide (`lucide-react`) | ISC | Lucide Contributors |
 | Vitest (`vitest`) | MIT | VoidZero Inc. & Vitest Contributors |

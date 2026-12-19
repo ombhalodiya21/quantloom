@@ -1,7 +1,7 @@
-"""Frozen QuantLoom v2.0 contracts shared by REST, WebSocket, and storage layers.
+"""Frozen QuantLoom v3.0 contracts shared by REST, WebSocket, and storage layers.
 
 These Pydantic v2 models implement the envelopes and WebSocket frames defined in
-``docs/API_CONTRACTS.md`` plus the domain records persisted by Phase 2 stores.
+``docs/API_CONTRACTS.md`` plus the domain records persisted by local stores.
 """
 
 from __future__ import annotations
@@ -117,6 +117,8 @@ class Instrument(BaseModel):
     tick_size: float | None = Field(default=None, gt=0)
     lot_size: int | None = Field(default=None, gt=0)
     isin: str | None = None
+    sector: str | None = None
+    peers: list[str] = Field(default_factory=list)
     active: bool = True
 
 
@@ -174,7 +176,7 @@ class OptionContractSnapshot(BaseModel):
     theta: float | None = None
     vega: float | None = None
     rho: float | None = None
-    # Session change fields normalized by Phase 8 option-chain providers.
+    # Session change fields normalized by option-chain providers.
     price_change: float | None = None
     oi_change: float | None = None
     timestamp: datetime = Field(default_factory=utc_now)

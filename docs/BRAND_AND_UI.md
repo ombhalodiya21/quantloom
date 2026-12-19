@@ -1,7 +1,7 @@
-# QuantLoom v2.0 — Brand & UI Specification
+# QuantLoom v3.0 — Brand & UI Specification
 
-Status: **Phase 1.5 contract (frozen)**  
-Scope: design tokens, typography/numeric rules, provenance badges, and logo usage for the QuantLoom v2.0 Decision OS.  
+Status: **Stable design contract**  
+Scope: design tokens, typography/numeric rules, provenance badges, and logo usage for the QuantLoom v3.0 Decision OS.  
 Canonical token implementation: `web/src/index.css`.  
 Canonical mark: `web/public/logo.svg`.
 

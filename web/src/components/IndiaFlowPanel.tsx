@@ -1,5 +1,5 @@
 /**
- * Phase 8 India cash-market flow panel (Flow & Map tab).
+ * India cash-market flow panel (Flow & Map tab).
  *
  * Two independent data panels, each with exactly one provenance badge:
  *  - `/api/india/flow/delivery`: delivery-% spikes versus a 20-session baseline

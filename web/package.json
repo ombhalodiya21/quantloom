@@ -1,9 +1,9 @@
 {
   "name": "quantloom-web",
   "private": true,
-  "version": "2.0.0-alpha.1",
+  "version": "3.0.0",
   "type": "module",
-  "description": "QuantLoom v2.0 Decision OS frontend shell",
+  "description": "QuantLoom v3.0 Market Intelligence and Decision OS frontend",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
